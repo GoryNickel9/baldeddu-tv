@@ -1266,7 +1266,14 @@ export function settingsPage(page) {
   timeLabel();
   const clock = setInterval(timeLabel, 30000);
   pageCleanup.push(() => clearInterval(clock));
+  const homeControls = () => {
+    $('[data-k="homeTrending"]', page).disabled = !!S.homeFocused;
+    $('[data-k="homeShorts"]', page).disabled = !!S.hideShorts;
+    $('[data-k="homeStart"]', page).disabled = !!S.calm;
+  };
+  homeControls();
   const reflectPreferences = ({ detail }) => {
+    homeControls();
     for (const t of page.querySelectorAll(".sx [data-k]")) {
       const k = t.dataset.k;
       if (!detail.includes(k)) continue;
@@ -1287,9 +1294,11 @@ export function settingsPage(page) {
   };
   addEventListener("preferences-applied", reflectPreferences);
   pageCleanup.push(() => removeEventListener("preferences-applied", reflectPreferences));
+  const events = new AbortController();
+  pageCleanup.push(() => events.abort());
   page.addEventListener("input", (e) => {
     if (e.target.dataset.buf != null) e.target.nextElementSibling.textContent = bufLabel(BUF_STOPS[+e.target.value] || 0);
-  });
+  }, { signal: events.signal });
   page.addEventListener("change", (e) => {
     const t = e.target;
     if (t.dataset.buf != null) {
@@ -1308,11 +1317,12 @@ export function settingsPage(page) {
     S[k] = t.type === "checkbox" ? t.checked : (/^\d+$/.test(t.value) && k !== "quality") || k === "speed" ? +t.value : t.value;
 
     if (k === "aiSlop") aiStatus();
+    if (k === "homeFocused" || k === "hideShorts") homeControls();
     if (k === "sponsor") $(".sx-cats", page).classList.toggle("off", !t.checked);
     if (k === "theme") page.querySelectorAll(".sx-systh").forEach((r) => r.classList.toggle("off", S.theme !== "system"));
     if (k === "lang" || k === "calm") return location.reload();     // the whole interface changes
     toast($t("저장됨"));
-  });
+  }, { signal: events.signal });
   $(".unhide", page).onclick = () => {
     state.hidden.clear();
     local.set("hidden", []);
@@ -1333,7 +1343,7 @@ export function settingsPage(page) {
   };
   // signed-in account on an instance that requires one
   api("/api/p/auth/me", { quiet: true }).then((d) => {
-    if (!d?.accounts || !d.user) return;
+    if (events.signal.aborted || !d?.accounts || !d.user) return;
     const r = el(`<div class="sx-row sx-acct"><span class="sx-tx"><b>${esc($t("{0} 으로 로그인했어요", d.user))}</b></span>${d.sso && !d.sso_linked ? `<a class="pill ghost" href="/api/p/auth/oidc?link=1&r=%2Fsettings">${esc($t("{0} 연결", d.sso))}</a>` : ""}${d.code_sign_in ? `<a class="pill ghost" href="/activate">${esc($t("TV나 다른 기기 로그인"))}</a>` : ""}<button class="pill ghost chpw">${$t("비밀번호 바꾸기")}</button><button class="pill ghost signins">${$t("최근 로그인")}</button><button class="pill ghost logout">${$t("로그아웃")}</button></div>`);
     $("#sx-data .sx-rows", page).prepend(r);
     if (!PUBLIC) {

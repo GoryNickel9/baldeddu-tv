@@ -26,11 +26,14 @@ def _mix_filter(lib, libv, pools):
     pos = lib.get("pos", {})
     ids = {v["id"] for pool in pools for v in pool if v}
 
-    def resume(vid):
+    check = []
+    for vid in ids - libv["skip"]:
         p = pos.get(vid)
-        return isinstance(p, list) and len(p) >= 2 and isinstance(p[1], (int, float)) and p[1] > 0
-
-    check = [vid for vid in ids if vid not in libv["skip"] and not resume(vid)]
+        if (isinstance(p, list) and len(p) >= 2 and all(type(x) in (int, float) for x in p[:2]) and p[1] > 0):
+            if p[0] / p[1] >= 0.93:
+                libv["skip"].add(vid)
+        else:
+            check.append(vid)
     seen = {v.get("id") for v in lib.get("hist", []) if isinstance(v, dict)}
     with yt_lock:
         for i in range(0, len(check), 400):

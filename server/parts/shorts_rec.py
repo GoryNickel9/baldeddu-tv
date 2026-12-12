@@ -482,5 +482,8 @@ def shorts_next(qs):
     items = [v for pool in pools for v in pool]
     if "_personal" in d:
         _personal_more(d, lib, items, skip, region, n)
+    if lib:
+        skip = set(skip)
+        _mix_filter(lib, {"skip": skip}, [items])
     return {**({"personal": True} if "_personal" in d else {}), "items": shorts_rank(d, items, n, skip, blocked=lib.get("blocked", ())),
             "learned": {"channels": len([1 for s in d["ch"].values() if s > 0]), "keywords": len(d["kw"])}}

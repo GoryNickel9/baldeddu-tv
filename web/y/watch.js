@@ -965,7 +965,11 @@ export async function shorts(page, m, alive) {
   try { ids = JSON.parse(sessionStorage.getItem("yt.shortsCtx") || "[]"); } catch { }
   let i0 = ids.indexOf(first);
   if (i0 < 0) { ids = [first, ...ids.filter((x) => x !== first)]; i0 = 0; }
-  ids = ids.slice(i0);
+  // Keep the explicitly opened Short. Recheck the remaining suggestions from the saved list.
+  const filterShorts = unseenFilter("related");
+  const pending = ids.slice(i0 + 1).map(id => known.get(id) || { id });
+  ids = [first, ...(pending.length ? await filterShorts(pending) : []).map(v => v.id)];
+  if (!alive()) return;
   const slides = new Map();
   const reasons = new Map();
   for (const id of ids) {
@@ -1042,16 +1046,19 @@ export async function shorts(page, m, alive) {
     try {
       // learned on this server from what you watch; popular Shorts if it has nothing yet
       const r = await lib(`shorts/next?n=10&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys()].slice(-200).join(",")}`, { quiet: true });
-      r.items.forEach((v) => {
+      const fresh = await filterShorts(r.items);
+      if (!alive()) return;
+      fresh.forEach((v) => {
         if(v.recReason) reasons.set(v.id,{recReason:v.recReason,mixSource:v.mixSource});
         addSlide(v.id);
       });
-      if (!r.items.length && !r.personal) throw 0;
+      if (!fresh.length && !r.personal) throw 0;
     } catch {
       try {
         const pg = 1 + Math.floor(slides.size / 15);
         const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${pg}`, { ttl: 600000 }));
-        r.forEach((v) => addSlide(v.id));
+        const fresh = await filterShorts(r);
+        if (alive()) fresh.forEach((v) => addSlide(v.id));
       } catch { }
     }
     loadingMore = false;

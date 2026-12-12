@@ -1,6 +1,7 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
 import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
 import { dialog } from "./core.js";
+import { startViewingClock } from "./content-options.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
 import * as MU from "./music.js";
@@ -57,23 +58,29 @@ routes.push(
   [/^\/$/, P.home, { name: "home" }],
   [/^\/watch$/, watch, { name: "watch" }],
   [/^\/shorts\/([\w-]{11})$/, (page, m, alive) => (settings.calm || settings.hideShorts ? navigate(`/watch?v=${m[1]}`, { replace: true }) : shorts(page, m, alive)), { name: "shorts" }],
-  [/^\/shorts\/?$/, async (page) => {
+  [/^\/shorts\/?$/, async (page, m, alive) => {
     if (settings.calm || settings.hideShorts) return navigate("/", { replace: true });
     // Shorts tab: recommendations learned on this server -> Shorts from the subscription feed -> popular Shorts
+    await state.libReady;
+    const filter = P.unseenFilter("related");
+    const unseen = async items => (await filter(items.map(normVideo))).map(v => v.id);
     let id = null;
     try {
       const r = await lib(`shorts/next?n=10&region=${REGION}`, { quiet: true });
-      const s = r.items.map((x) => x.id);
+      const s = await unseen(r.items);
+      if (!alive()) return;
       if (s.length) { sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s)); id = s[0]; }
     } catch { }
     if (!id) try {
       const f = await lib("feed", { ttl: 120000 });
-      const s = f.items.filter((x) => x.short).map((x) => x.id);
+      const s = await unseen(f.items.filter(x => x.short));
+      if (!alive()) return;
       if (s.length) { sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s)); id = s[0]; }
     } catch { }
     if (!id) {
       const r = await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 600000 });
-      const s = r.filter((x) => x.videoId).map((x) => x.videoId);
+      const s = await unseen(r.filter(x => x.videoId));
+      if (!alive()) return;
       sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
       id = s[0];
     }
@@ -368,7 +375,6 @@ function step(name, fn) {
   try { fn(); } catch (e) { console.error(name, e); window.__beacon?.({ ev: "initfail", step: name, msg: e && (e.stack || e.message || e) }); }
 }
 step("mini", initMini);
-import { startViewingClock } from "./content-options.js";
 step("viewing", () => startViewingClock(player, settings, local, incognito, daily => toast(
   daily ? (LANG === "it" ? "Hai raggiunto il tempo di visione giornaliero." : "Daily watch time reached.")
     : (LANG === "it" ? "È il momento di fare una pausa." : "Time for a break."), null, null, 10000)));

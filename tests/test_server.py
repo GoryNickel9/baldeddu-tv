@@ -1173,6 +1173,17 @@ class ShortsLibrary(unittest.TestCase):
     def ids(self):
         return {v["id"] for v in ts.shorts_next({"n": "30"})["items"]}
 
+    def test_shorts_suggestions_exclude_completed_and_history_only_but_keep_partial(self):
+        library = dict(self.LIB, hist=[{"id": "subshort001"}, {"id": "popular0001"}],
+                       pos={"popular0001": [5, 20, 1]})
+        ts.jsave(ts.YTLIB, library)
+        self.assertEqual(self.ids(), {"popular0001"})
+        library["pos"]["popular0001"] = [93, 100, 2]
+        ts.jsave(ts.YTLIB, library)
+        self.assertEqual(self.ids(), set())
+        ts.PUBLIC_MODE = True
+        self.assertIn("popular0001", self.ids())
+
     def test_without_accounts_the_owner_gets_subscription_shorts(self):
         self.assertIn("subshort001", self.ids())
 
