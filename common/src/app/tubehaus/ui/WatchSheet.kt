@@ -179,12 +179,13 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
 
         val c = MaterialTheme.colorScheme
         val fade = { 1f - kotlin.math.abs(swipe.value) / w * 0.9f }
+        val ambient = LocalVideoAmbient.current
         // the page behind the video: fades as the sheet folds away, and holds the touches while open
         if (!mini) Box(
-            Modifier.fillMaxSize().graphicsLayer { alpha = (1f - f.value * 1.15f).coerceIn(0f, 1f) }.background(c.background)
+            Modifier.fillMaxSize().graphicsLayer { alpha = (1f - f.value * 1.15f).coerceIn(0f, 1f) }.background(if (ambient) c.background else androidx.compose.ui.graphics.Color.Black)
                 .pointerInput(Unit) { detectTapGestures { } },
         ) {
-            if (LocalLook.current == 3 && !app.store.settings.state.collectAsState().value.hideThumbs) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
+            if (ambient && LocalLook.current == 3 && !app.store.settings.state.collectAsState().value.hideThumbs) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
         }
         // what is under the video: comes along down and fades out early
         if (!mini) Box(

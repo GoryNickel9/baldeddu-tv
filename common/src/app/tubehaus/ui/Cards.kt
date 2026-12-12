@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -342,25 +344,70 @@ fun ResumeCard(app: AppState) {
             app.go(Screen.NowPlaying)
         } else app.watch(v)
     }
-    Row(
-        Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp).widthIn(max = 760.dp).fillMaxWidth()
-            .clip(Round(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvClickable(Round(18.dp)) { go() }.padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 12)
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(tr("Pick up where you left off"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = arrowLines(app),
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-            // "0:00 / 12:34" in every language: right to left the two times swapped places (#390)
-            Text(duration(p[0].toInt()).ifEmpty { "0:00" } + " / " + duration(p[1].toInt()), style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-            androidx.compose.material3.FilledTonalButton(onClick = { go() }, modifier = Modifier.padding(top = 8.dp)) {
-                Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
-                Text(tr("Continue"), Modifier.padding(start = 6.dp))
-            }
+    val surface = Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp)
+        .widthIn(max = 760.dp).fillMaxWidth().clip(Round(18.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainer).tvClickable(Round(18.dp)) { go() }
+    val compact = phone && app.platform.name == "android"
+    @Composable fun Heading(modifier: Modifier = Modifier) {
+        Text(tr("Pick up where you left off"), modifier, style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    @Composable fun Details() {
+        Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+            maxLines = arrowLines(app), overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        // Preserve the order of the two times in right-to-left languages.
+        Text(duration(p[0].toInt()).ifEmpty { "0:00" } + " / " + duration(p[1].toInt()),
+            style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+    }
+    @Composable fun ContinueButton() {
+        androidx.compose.material3.FilledTonalButton(
+            onClick = { go() },
+            modifier = Modifier.padding(top = 8.dp).then(if (compact) Modifier.fillMaxWidth() else Modifier),
+        ) {
+            Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
+            Text(tr("Continue"), Modifier.padding(start = 6.dp), maxLines = 1, softWrap = false)
         }
-        IconButton(onClick = { app.store.settings.update { it.copy(resumeHidden = v.id) } }) { Icon(Sym.Close.outline, tr("Close")) }
+    }
+    @Composable fun CloseButton() {
+        IconButton(onClick = { app.store.settings.update { it.copy(resumeHidden = v.id) } }) {
+            Icon(Sym.Close.outline, tr("Close"))
+        }
+    }
+    if (compact) {
+        // Keep both actions away from the title. In very narrow windows or at large font
+        // scales, give the title the entire width instead of a sliver beside the picture.
+        Column(surface.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Heading(Modifier.weight(1f))
+                CloseButton()
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 264.dp * LocalDensity.current.fontScale) {
+                    Column {
+                        Thumb(v, app, Modifier.fillMaxWidth(), rounded = 12)
+                        Spacer(Modifier.height(6.dp))
+                        Details()
+                    }
+                } else {
+                    val thumbWidth = minOf(136.dp, maxWidth * 0.38f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Thumb(v, app, Modifier.width(thumbWidth), rounded = 12)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) { Details() }
+                    }
+                }
+            }
+            ContinueButton()
+        }
+    } else {
+        Row(surface.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Thumb(v, app, Modifier.width(if (phone) 136.dp else 200.dp), rounded = 12)
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Heading()
+                Details()
+                ContinueButton()
+            }
+            CloseButton()
+        }
     }
 }

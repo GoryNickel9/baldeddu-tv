@@ -106,9 +106,11 @@ fun WatchScreen(app: AppState) {
     // which list the mouse wheel moves: the list box or the page (WheelLatch)
     val latch = remember { WheelLatch() }
     androidx.compose.runtime.CompositionLocalProvider(LocalWheelLatch provides latch) {
-    BoxWithConstraints(Modifier.fillMaxSize().wheelLatch(latch)) {
+    val ambient = LocalVideoAmbient.current
+    val backdrop = if (ambient) Modifier else Modifier.background(Color.Black)
+    BoxWithConstraints(Modifier.fillMaxSize().wheelLatch(latch).then(backdrop)) {
         // the 2.0 design: the video's colours, soft, behind the top of the page
-        if (LocalLook.current == 3 && !app.platform.tv && !app.store.settings.state.collectAsState().value.hideThumbs) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
+        if (ambient && LocalLook.current == 3 && !app.platform.tv && !app.store.settings.state.collectAsState().value.hideThumbs) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
         val tablet = app.platform.touch
         // a tablet held upright stacks like a phone (the video across the top, everything under it);
         // side by side would leave the video small in the middle of a tall screen
@@ -197,7 +199,7 @@ fun WatchScreen(app: AppState) {
                     }
                 }
                 val tabs = buildList {
-                    if (hasRelated && !focus) add("next" to tr("Up next"))
+                    if (hasRelated && !focus) add("next" to relatedHeading(app))
                     // with the count, as the phone's panel has it (Discord: a tablet never showed it)
                     if (token != null && !deskComments) add("comments" to (pb.details?.takeIf { it.commentsToken == token }?.commentsCount.orEmpty()
                         .takeIf { it.isNotEmpty() && !set.calm }?.let { tr("Comments") + " " + it } ?: tr("Comments")))
@@ -323,20 +325,22 @@ internal fun PlayerBox(
     val pb = app.playback
     val st by app.player.state.collectAsState()
     val touch = app.platform.touch
-    // Blend the current frame around the player in every theme when the device supplies one.
+    val playerSize = sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(streamRatio(pb.stream))
     val showing = pb.error == null && !pb.loading && st.videoId == pb.video?.id
-    var glow by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(showing, st.videoId) {
-        glow = null
-        if (!showing) return@LaunchedEffect
-        while (true) {
-            app.player.frame()?.let { glow = it }
-            // paused: the picture only changes when you seek
-            delay(if (app.player.state.value.playing) 1000 else 2500)
+    // Leaving this branch discards the old frame and its crossfade immediately.
+    // Dark mode never requests frames, even if a video is already playing.
+    val surface = if (LocalVideoAmbient.current && showing) {
+        var glow by remember(st.videoId) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(st.videoId) {
+            while (true) {
+                app.player.frame()?.let { glow = it }
+                delay(if (app.player.state.value.playing) 1000 else 2500)
+            }
         }
-    }
+        playerSize.ambientGlow(glow)
+    } else playerSize
     Box(
-        (sheet ?: size ?: Modifier.fillMaxWidth().aspectRatio(streamRatio(pb.stream))).ambientGlow(glow).background(Color.Black)
+        surface.background(Color.Black)
             // touch screens: swipe the video down to keep it playing in the mini player and go back,
             // up to watch it full screen (#64)
             .pointerInput(touch, sheet != null) {

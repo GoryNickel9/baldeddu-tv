@@ -380,6 +380,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** someone else uses the app now: their library, recommendations, settings and server login */
     fun switchPerson(id: String) {
         if (id == store.people.value.current) return
+        reminder = null
         playback.close()
         store.switchPerson(id)
         sync.personChanged()

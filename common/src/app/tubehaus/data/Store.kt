@@ -163,19 +163,27 @@ class Store(dir: Path) {
     val queue = JsonFile(dir / "sync-queue.json", ListSerializer(SyncOp.serializer()), emptyList(), scope)
     /** channel id -> its picture, for cards whose list came without one (see channelAvatar) */
     val avatars = JsonFile(dir / "avatars.json", MapSerializer(String.serializer(), String.serializer()), emptyMap(), scope)
-    /** watch time by day (Wellbeing, the recap) */
-    val stats = JsonFile(dir / "stats.json", WatchStats.serializer(), WatchStats(), scope)
+    init { retireLocalCounters(dir, Sys.today()) }
+    internal val reminders = JsonFile(dir / REMINDER_FILE, ReminderState.serializer(), ReminderState(), scope)
     /** the music tab's recent songs, searches and pages */
     val music = JsonFile(dir / "music.json", MusicData.serializer(), MusicData(), scope)
     val people = JsonFile(dir / "people.json", People.serializer(), People(), scope)
     private val base = dir
     /** what each person has of their own; the channel pictures stay shared */
     private val own get() = listOf(lib to "library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
-        queue to "sync-queue.json", stats to "stats.json", statsDevices to "stats-devices.json",
+        queue to "sync-queue.json", reminders to REMINDER_FILE, statsDevices to "stats-devices.json",
         music to "music.json", ownTaste to "taste-own.json")
     private fun folder(id: String) = base / "people" / id
 
-    init { filterStoredInterests() }
+    init { filterStoredInterests(); expireKidsLimit() }
+
+    private fun expireKidsLimit() {
+        val today = Sys.today()
+        reminders.update {
+            if (it.kidsDay.isNotEmpty() && it.kidsDay != today) it.copy(kidsDay = "", kidsSeconds = 0)
+            else it
+        }
+    }
 
     private fun filterStoredInterests() {
         taste.update { it.filterItalianWords() }
@@ -197,6 +205,7 @@ class Store(dir: Path) {
         for ((f, name) in own) f.copyTo(folder(cur.ifEmpty { "_first" }) / name)
         for ((f, name) in own) f.takeFrom(folder(id.ifEmpty { "_first" }) / name)
         filterStoredInterests()
+        expireKidsLimit()
         // a new person starts in the device's language and look, not the defaults
         if (fresh) settings.update { it.copy(lang = shared.first, region = shared.second, dark = shared.third) }
         people.update { it.copy(current = id) }
@@ -233,7 +242,7 @@ class Store(dir: Path) {
 
     fun flush() {
         lib.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
-        stats.flushNow(); statsDevices.flushNow(); music.flushNow(); ownTaste.flushNow()
+        reminders.flushNow(); statsDevices.flushNow(); music.flushNow(); ownTaste.flushNow()
     }
 
     companion object {
@@ -251,23 +260,6 @@ class Store(dir: Path) {
     }
 
     private fun JsonObjectBuilder.video(m: Meta) = put("video", storeJson.encodeToJsonElement(Meta.serializer(), m))
-
-    // ---------------------------------------------------------- watch time
-    /** [sec] more seconds of [v] played today; music counts by artist, videos by channel */
-    fun addWatch(v: Video, sec: Long, music: Boolean, started: Boolean = false) {
-        if (noHistory || (sec <= 0 && !started)) return
-        val day = Sys.today()
-        stats.update { s ->
-            val d = s.days[day] ?: DayStats()
-            val nd = if (music) d.copy(music = d.music + sec, art = if (v.author.isEmpty()) d.art else d.art + (v.author to (d.art[v.author] ?: 0) + sec))
-            else d.copy(video = d.video + sec, ch = if (v.channelId.isEmpty()) d.ch else d.ch + (v.channelId to (d.ch[v.channelId] ?: 0) + sec))
-            var days = s.days + (day to nd.copy(n = nd.n + if (started) 1 else 0))
-            // a year and a bit, so last year's month can still be compared
-            if (days.size > 400) days = days.entries.sortedByDescending { it.key }.take(400).associate { it.key to it.value }
-            val names = if (!music && v.channelId.isNotEmpty() && v.author.isNotEmpty() && s.names[v.channelId] != v.author) s.names + (v.channelId to v.author) else s.names
-            s.copy(days = days, names = names)
-        }
-    }
 
     // ---------------------------------------------------------- music
     fun rememberSong(m: SongMeta) {
@@ -455,8 +447,7 @@ class Store(dir: Path) {
     fun clearHistory() {
         lib.update { it.copy(hist = emptyList(), pos = emptyMap()) }
         if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("all", true) }
-        // what was watched when goes too, and the music tab's recent songs
-        stats.update { WatchStats() }
+        // The parental limit survives clearing the watch history.
         music.update { it.copy(recent = emptyList(), searches = emptyList()) }
     }
 
@@ -466,7 +457,7 @@ class Store(dir: Path) {
      */
     fun eraseAll() {
         val keep = settings.value.let { Triple(it.lang, it.region, it.dark) }
-        for (f in listOf(lib, taste, profiles, ownTaste, queue, stats, statsDevices, music, avatars, settings)) f.reset()
+        for (f in listOf(lib, taste, profiles, ownTaste, queue, reminders, statsDevices, music, avatars, settings)) f.reset()
         settings.update { it.copy(lang = keep.first, region = keep.second, dark = keep.third) }
         settings.flushNow()
     }

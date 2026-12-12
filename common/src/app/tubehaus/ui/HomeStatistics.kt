@@ -7,6 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.tubehaus.data.Settings
 import app.tubehaus.engine.Sys
@@ -105,6 +108,45 @@ private suspend fun requestStats(app: AppState, s: Settings, period: String?, en
     else if (period != null) check(data.string("period") == period && data.string("device").orEmpty() == device && data["totals"].obj != null)
     StatsConsent.update(s, active)
     return data
+}
+
+@Composable
+internal fun ReminderOption(app: AppState, s: Settings, title: String, daily: Boolean = false,
+                            content: @Composable () -> Unit) {
+    val owner = StatsConsent.account(s)
+    val privateTab by app.store.incognito.collectAsState()
+    val reason = when {
+        owner == null || !app.sync.connected -> daText("Accedi con il profilo principale per usare i promemoria.",
+            "Sign in with the main profile to use reminders.")
+        privateTab -> daText("Esci dalla modalità in incognito per usare i promemoria.",
+            "Leave incognito mode to use reminders.")
+        daily && s.historyOff -> daText("Riattiva la cronologia per contare il tempo di visione.",
+            "Resume watch history to count watch time.")
+        daily -> {
+            var message by remember(owner) { mutableStateOf<String?>(daText("Verifica delle statistiche…", "Checking statistics…")) }
+            LaunchedEffect(owner, s.serverToken, s.serverPass, s.serverHeaders) {
+                message = try {
+                    val control = requestStats(app, s, null)
+                    when {
+                        control.flag("enabled") != true -> daText("Attiva le statistiche dell’account in I tuoi dati.",
+                            "Enable account statistics in Your data.")
+                        control["todaySeconds"] == null -> daText("Aggiorna il server per usare il totale giornaliero.",
+                            "Update the server to use daily totals.")
+                        else -> null
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    daText("Impossibile verificare il tempo di visione dell’account.",
+                        "Could not check the account’s watch time.")
+                }
+            }
+            message
+        }
+        else -> null
+    }
+    if (reason == null) key(owner) { content() }
+    else Box(Modifier.alpha(0.7f).semantics { disabled() }) { SItem(title, reason) }
 }
 
 @Composable

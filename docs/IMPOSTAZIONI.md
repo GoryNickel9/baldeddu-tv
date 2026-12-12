@@ -42,7 +42,7 @@ In **DeArrow → Generale** trovi due interruttori. Attivando DeArrow, attivi an
 
 In **Riproduci** puoi scegliere Generale, Qualità, Controlli o Funzioni avanzate. **I tuoi dati** separa account e sincronizzazione, cronologia, personalizzazione, importazione ed esportazione e privacy.
 
-Il design rimane **Baldeddu TV** per tutti e tre i temi. Chi usava il tema automatico conserva l’aspetto del sistema al primo avvio. Il vecchio Vetro chiaro diventa Vetro. Il bagliore del video si attiva automaticamente quando il lettore può campionare i fotogrammi. Sul web resta escluso per HDR e risoluzioni oltre 1440p.
+Il design rimane **Baldeddu TV** per tutti e tre i temi. Chi usava il tema automatico conserva l’aspetto del sistema al primo avvio. Il vecchio Vetro chiaro diventa Vetro. In **Scuro** lo sfondo attorno al video rimane nero, anche quando cambiano i colori della scena. In **Chiaro** e **Vetro** il bagliore si attiva quando il lettore può campionare i fotogrammi. Sul web resta escluso per HDR e risoluzioni oltre 1440p.
 
 ### Amministrazione e accessi
 
@@ -60,6 +60,14 @@ Google Takeout conserva gli ID visti anche oltre le 20.000 aperture per cui l’
 
 Il filtro italiano scarta parole comuni come «siamo», «devi» e «delle» sia dai nuovi suggerimenti sia dai punteggi automatici già salvati. Il filtro considera parole intere. Conserva le espressioni composte e le preferenze che hai impostato a mano nell’account. La sigla «AI» resta distinta dalla preposizione «ai» nei nuovi titoli. Le vecchie chiavi «ai» rimangono perché l’archivio non conservava le maiuscole.
 
+### Promemoria e limite Bambini
+
+In **Contenuti e pause → Tempo di visione** puoi attivare i promemoria dopo l’accesso. In incognito sono sospesi. La pausa dopo una visione continua usa il tempo della sessione corrente in memoria. L’orario per andare a dormire si imposta nell’app.
+
+Il promemoria giornaliero usa il tempo totale confermato dal server per l’account a partire dalla mezzanotte di Roma. Richiede la raccolta delle statistiche attiva. Le attività in attesa di invio contano dopo la conferma. Ogni dispositivo ricorda la data dell’ultimo avviso per evitare di ripeterlo sullo stesso dispositivo. È un avviso e puoi continuare la riproduzione.
+
+Il limite **Bambini** rimane attivo anche senza account e senza connessione. L’app conserva per ciascuna persona solo il tempo necessario al limite di oggi, secondo l’ora del dispositivo. Se il limite era già attivo, l’aggiornamento mantiene il tempo consumato oggi.
+
 ### Statistiche dell’account
 
 1. Apri **Statistiche** e scegli Panoramica, Abitudini, Canali, Algoritmo o Funzionalità. Puoi confrontare il tempo di riproduzione con quello del periodo precedente. I periodi seguono il fuso orario di Roma e comprendono la giornata in corso. L’opzione per l’intero storico parte dalla prima attività registrata.
@@ -68,7 +76,7 @@ Il filtro italiano scarta parole comuni come «siamo», «devi» e «delle» sia
 4. I dati dei canali includono solo le riproduzioni per cui è disponibile un identificativo del canale. L’app raggruppa i canali in base alle iscrizioni attuali. Le apparizioni senza apertura sono una stima. Le metriche della personalizzazione delle ultime 48 ore restano separate e continuano a dipendere dall’apprendimento dei consigli.
 5. Il filtro **Dispositivo** permette di scegliere **Tutti i dispositivi**, **Questo dispositivo** o un’altra installazione dell’account. Due browser sullo stesso computer contano come due installazioni. Ogni account ha un codice casuale distinto. Cancellare i dati dell’app o del browser genera un nuovo codice.
 
-Le attività già registrate sul server prima del filtro e quelle inviate da app precedenti restano in **Tutti i dispositivi**. I vecchi minuti locali possono appartenere a più account e rimangono esclusi dal report. Il contatore locale serve ancora al promemoria giornaliero. Su Android e desktop alimenta anche i limiti e il riepilogo della modalità Bambini. La pausa dopo una visione continuativa usa un contatore in memoria. Sospendere la raccolta per l’account lascia attivi questi controlli locali. Google Takeout registra le aperture senza specificare il tempo di visione. La chiusura forzata o un periodo offline prolungato possono far perdere le ultime attività in attesa di invio.
+Le attività già registrate sul server prima del filtro e quelle inviate da app precedenti restano in **Tutti i dispositivi**. Le statistiche provengono esclusivamente dall’account. Al primo avvio della versione aggiornata ogni dispositivo elimina il vecchio storico dei contatori locali senza sommarlo ai dati del server. La cronologia dei video e le posizioni di ripresa rimangono disponibili. Google Takeout registra le aperture senza specificare il tempo di visione. La chiusura forzata o un periodo offline prolungato possono far perdere le ultime attività in attesa di invio.
 
 ## Opzioni condivise
 
@@ -81,7 +89,7 @@ Le attività già registrate sul server prima del filtro e quelle inviate da app
 | Integrazioni | SponsorBlock e categorie da saltare automaticamente, conteggio dei Non mi piace |
 | DeArrow | Attivazione, titoli e miniature, proposte della comunità, originali, formato ed emoji, traduzioni, numero di righe, scelta della miniatura mancante, avatar, test A/B, caricamento, saturazione, generazione remota, modalità Casual e soglie, memorizzazione dei voti, confronto al passaggio del mouse e visibilità del pulsante |
 
-Restano sul dispositivo il contatore dei promemoria e i vecchi totali di visione, le parole bloccate e l’attivazione del filtro AiSList e della traduzione dei titoli. Le quote e le lingue dei consigli usano direttamente il profilo sul server.
+Restano sul dispositivo le parole bloccate e l’attivazione del filtro AiSList e della traduzione dei titoli. Le quote e le lingue dei consigli usano direttamente il profilo sul server.
 
 La lingua automatica del browser resta locale. Sul web alcune scelte, tra cui la lingua, diventano visibili al ricaricamento. La preferenza per memorizzare i voti DeArrow si sincronizza. I voti effettivi, l’identificativo del votante, le eccezioni per canale, le opzioni in incognito e gli indirizzi personalizzati dei servizi restano locali. Lo scambio delle preferenze esclude credenziali, certificati, PIN, cronologia e dati dei video.
 

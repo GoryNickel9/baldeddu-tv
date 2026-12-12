@@ -373,7 +373,7 @@ fun TvWatch(app: AppState) {
                     }
                 } }
                 if (nextOpen && upNext.isNotEmpty()) {
-                    Text(tr("Up next"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, top = 22.dp, bottom = 6.dp))
+                    Text(relatedHeading(app), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, top = 22.dp, bottom = 6.dp))
                     TvPinned(lead = 56.dp) {
                         LazyRow(
                             Modifier.fillMaxWidth().onFocusChanged { nextFocused = it.hasFocus; if (!it.hasFocus && nextOpen && want == 0) nextOpen = false }

@@ -154,6 +154,13 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
     }
 }
 
+/** Keep “Up next” for an actual queue and the autoplay countdown. */
+internal fun relatedHeading(app: AppState): String {
+    val pb = app.playback
+    val hasQueue = pb.queue.isNotEmpty() || pb.list.size > 1 && pb.list.any { it.id == pb.video?.id }
+    return if (!hasQueue && app.platform.name == "android" && L.lang == "it") "Correlati" else tr("Up next")
+}
+
 /** big: phones show related videos as full-width cards, wide screens as rows with larger pictures */
 internal fun LazyListScope.related(app: AppState, library: app.tubehaus.data.Library, big: Boolean, thumb: Dp = 200.dp, heading: Boolean = false) {
     val pb = app.playback
@@ -163,7 +170,7 @@ internal fun LazyListScope.related(app: AppState, library: app.tubehaus.data.Lib
     if (boxed) item(key = "list") { ListBox(app, thumb, if (big) 360.dp else 520.dp) }
     if (app.store.settings.value.hideRelated) return
     // a phone's list under the video starts with its name, so it reads apart from the video's own details
-    if (heading && !boxed) item(key = "upnext") { SectionTitle(tr("Up next")) }
+    if (heading && !boxed) item(key = "upnext") { SectionTitle(relatedHeading(app)) }
     val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
     val pages = pb.related
     val hidden = app.store.taste.value.hiddenChannels.toSet()

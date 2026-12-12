@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -108,12 +109,18 @@ internal fun ImportAskDialog(ask: ImportAsk) {
 /** Settings → Wellbeing: time for a break, or today's amount reached */
 @Composable
 internal fun ReminderDialog(app: AppState, msg: String) {
+    val settings by app.store.settings.state.collectAsState()
+    val privateTab by app.store.incognito.collectAsState()
     AlertDialog(
         onDismissRequest = { app.reminder = null },
         icon = { Icon(Sym.Wellbeing.outline, null) },
         title = { Text(tr("Wellbeing")) },
         text = { Text(msg) },
         confirmButton = { TextButton(onClick = { app.reminder = null }) { Text(tr("OK")) } },
-        dismissButton = { TextButton(onClick = { app.reminder = null; app.go(Screen.Stats) }) { Text(daText("Statistiche", "Statistics")) } },
+        dismissButton = {
+            if (!privateTab && StatsConsent.account(settings) != null && app.sync.connected) {
+                TextButton(onClick = { app.reminder = null; app.go(Screen.Stats) }) { Text(daText("Statistiche", "Statistics")) }
+            }
+        },
     )
 }

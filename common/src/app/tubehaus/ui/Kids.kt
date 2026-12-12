@@ -52,8 +52,7 @@ fun AppState.kidsAllow(channelId: String): Boolean {
 fun AppState.kidsTimeUp(): Boolean {
     val s = store.settings.value
     if (!s.kids || s.kidsMinutes <= 0) return false
-    val d = store.stats.value.days[Sys.today()] ?: return false
-    return d.video + d.music >= s.kidsMinutes * 60L
+    return store.reminders.value.kidsUsed(Sys.today()) >= s.kidsMinutes * 60L
 }
 
 /** turns kids mode on with these channels, PIN and limit, or off (the hidden tabs and comments as before) */
@@ -87,15 +86,15 @@ fun KidsBlocked(app: AppState) {
 @Composable
 fun KidsLock(app: AppState) {
     val s by app.store.settings.state.collectAsState()
-    val stats by app.store.stats.state.collectAsState()
+    val limits by app.store.reminders.state.collectAsState()
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
-    val today = stats.days[Sys.today()]?.let { (it.video + it.music) / 60 } ?: 0
+    val today = limits.kidsUsed(Sys.today()) / 60
     FeedOff(
         tr("Kids mode is on"),
-        tr("Only the {n} chosen channels can be watched.").replace("{n}", "${s.kidsChannels.size}") + "\n" +
-            (if (s.kidsMinutes > 0) tr("Today: {t} of {m} minutes").replace("{t}", "$today").replace("{m}", "${s.kidsMinutes}")
-            else tr("Today: {t}").replace("{t}", minutesText(today))),
+        tr("Only the {n} chosen channels can be watched.").replace("{n}", "${s.kidsChannels.size}") +
+            (if (s.kidsMinutes > 0) "\n" + tr("Today: {t} of {m} minutes").replace("{t}", "$today").replace("{m}", "${s.kidsMinutes}")
+            else ""),
     ) {
         OutlinedTextField(
             pin, { pin = it.filter(Char::isDigit).take(8); wrong = false }, singleLine = true,

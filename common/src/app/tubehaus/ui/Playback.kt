@@ -342,7 +342,7 @@ class Playback(private val app: AppState) {
                 if (abB > 0 && s.playing && s.positionMs >= abB) player.seekTo(abA.coerceAtLeast(0))
                 val now = Sys.nowMs()
                 app.accountActivity.tick(s, now)
-                countTime(v, s.playing, now)
+                countTime(s.playing && !s.buffering && !s.ended && s.error == null, now)
                 if (s.playing && now - lastSave > 5000) {
                     lastSave = now
                     val posSec = s.positionMs / 1000
@@ -375,7 +375,7 @@ class Playback(private val app: AppState) {
         withVideo = false
         mvJob?.cancel(); mvStream = null
         abA = -1L; abB = -1L
-        countedStart = false
+        lastTick = 0L
         // another video starts at its own speed; the same one again keeps the one picked for it
         if (picked?.id != v.id) picked = null
         video = v
@@ -880,8 +880,10 @@ class Playback(private val app: AppState) {
         replay(player.state.value.positionMs, autoplay = player.state.value.playing)
     }
 
-    // ------------------------------------------------------------------ watch time
-    private var countedStart = false
+    // Break and bedtime reminders are session-only. Daily totals come from AccountActivity.
+    private var timerAccount: Triple<String, String, String>? = null
+    private var timerPerson = ""
+    private var timingKids = false
     private var lastTick = 0L
     private var pending = 0L
     /** when the bedtime reminder last came up (once a night) */
@@ -890,22 +892,52 @@ class Playback(private val app: AppState) {
     private var streakMs = 0L
     private var lastPlaying = 0L
 
-    private fun countTime(v: Video, playing: Boolean, now: Long) {
+    private fun countTime(playing: Boolean, now: Long) {
+        val s = store.settings.value
+        val person = store.people.value.current
+        val kids = s.kids && s.kidsMinutes > 0
+        val account = if (store.incognito.value) null else StatsConsent.account(s)
+        if (person != timerPerson || account != timerAccount || kids != timingKids) {
+            timerAccount = account
+            timerPerson = person
+            timingKids = kids
+            lastTick = 0L
+            pending = 0L
+            streakMs = 0L
+            lastPlaying = 0L
+            bedSaid = 0L
+        }
+        if (!kids && account == null) return
         if (!playing) { lastTick = 0L; return }
-        if (!countedStart) { countedStart = true; store.addWatch(v, 0, music, started = true) }
+        if (kids && lastTick == 0L && app.kidsTimeUp()) {
+            player.pause()
+            app.reminder = tr(KIDS_TIME_UP)
+            return
+        }
         if (lastPlaying > 0 && now - lastPlaying > 5 * 60_000L) streakMs = 0
         lastPlaying = now
         val step = if (lastTick == 0L) 0L else (now - lastTick).coerceIn(0, 3000)
         lastTick = now
         pending += step
+        if (kids) {
+            if (pending >= 1000L) {
+                val today = Sys.today()
+                store.reminders.update { it.addKidsTime(today, pending / 1000) }
+                pending %= 1000
+                if (app.kidsTimeUp()) {
+                    player.pause()
+                    app.reminder = tr(KIDS_TIME_UP)
+                }
+            }
+            return
+        }
         streakMs += step
-        if (pending >= 30_000) { store.addWatch(v, pending / 1000, music); pending %= 1000; checkReminders() }
+        if (pending >= 30_000) { pending %= 1000; checkReminders() }
     }
 
-    /** the reminders of Settings → Wellbeing: a break after so long in a row, a daily amount */
+    /** A break after continuous playback and a reminder at bedtime. */
     private fun checkReminders() {
         val set = store.settings.value
-        if (app.kidsTimeUp()) { player.pause(); app.reminder = tr(KIDS_TIME_UP); return }
         if (set.breakMinutes > 0 && streakMs >= set.breakMinutes * 60_000L) {
             streakMs = 0
             if (!music) player.pause()
@@ -914,15 +946,6 @@ class Playback(private val app: AppState) {
         if (bedtimeNow(set.bedStart, set.bedEnd, Sys.hour()) && Sys.nowMs() - bedSaid > 6 * 3600_000L) {
             bedSaid = Sys.nowMs()
             app.reminder = tr("It's your bedtime. Time to wind down?")
-        }
-        if (set.dailyMinutes > 0) {
-            val today = Sys.today()
-            val st = store.stats.value
-            val d = st.days[today]
-            if (st.remindedOn != today && d != null && (d.video + d.music) >= set.dailyMinutes * 60L) {
-                store.stats.update { it.copy(remindedOn = today) }
-                app.reminder = tr("You've reached today's {n} minutes.").replace("{n}", "${set.dailyMinutes}")
-            }
         }
     }
 }

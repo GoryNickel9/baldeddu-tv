@@ -391,6 +391,8 @@ data class Settings(
     /** the bedtime reminder: from this hour (-1 off) to [bedEnd], local time */
     val bedStart: Int = -1,
     val bedEnd: Int = 6,
+    /** Inactive accounts' reminder options, indexed by server and account hash. */
+    val savedReminders: Map<String, ReminderOptions> = emptyMap(),
     /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;
      *  [kidsSaved] the Music tab, Shorts and comments switches as they were before it */
     val kids: Boolean = false,
@@ -429,29 +431,6 @@ data class Settings(
 
     fun withHiddenThumbnails(hidden: Boolean) = copy(dearrow = hidden && dearrow, hideOriginals = hidden)
 }
-
-/** One day of watching, kept on this device only: seconds of video and music, per channel and artist. */
-@Serializable
-data class DayStats(
-    val video: Long = 0,
-    val music: Long = 0,
-    /** channel id -> seconds (videos) */
-    val ch: Map<String, Long> = emptyMap(),
-    /** artist -> seconds (music) */
-    val art: Map<String, Long> = emptyMap(),
-    /** how many videos and songs were started */
-    val n: Int = 0,
-)
-
-/** Watch time by day ("2026-11-07"), for Settings → Wellbeing and the monthly recap; a year is kept. */
-@Serializable
-data class WatchStats(
-    val days: Map<String, DayStats> = emptyMap(),
-    /** channel id -> its name, for the lists */
-    val names: Map<String, String> = emptyMap(),
-    /** the day the daily reminder was last shown */
-    val remindedOn: String = "",
-)
 
 /** a song as the music tab remembers it */
 @Serializable

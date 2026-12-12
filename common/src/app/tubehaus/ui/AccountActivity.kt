@@ -4,6 +4,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import app.tubehaus.data.Settings
+import app.tubehaus.data.ReminderState
+import app.tubehaus.data.reminderOwner
 import app.tubehaus.engine.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
@@ -14,10 +16,23 @@ private const val BATCH_SIZE = 100
 private const val TICK_LIMIT_MS = 3000L
 private const val REPORT_MS = 30_000L
 private val channelPattern = Regex("UC[A-Za-z0-9_-]{22}")
+private val serverDay = Regex("""[0-9]{4}-[0-9]{2}-[0-9]{2}""")
 
 internal fun activityAllowed(s: Settings, privateTab: Boolean) =
     !privateTab && !s.historyOff && !s.kids && s.profile.isEmpty() && !s.recAccount.isNullOrBlank() &&
         s.server.isNotBlank() && (s.serverToken.isNotBlank() || s.serverUser.isNotBlank()) && StatsConsent.allowed(s)
+
+/** The server total already includes this device. Retrying a batch must never advance the clock twice. */
+internal fun dailyReminder(s: Settings, privateTab: Boolean, reply: JsonObject, prior: ReminderState): ReminderState? {
+    if (s.dailyMinutes <= 0 || !activityAllowed(s, privateTab)) return null
+    if (reply["account"] != JsonPrimitive(s.recAccount) || reply["enabled"] != JsonPrimitive(true)) return null
+    val day = reply["today"].str?.takeIf(serverDay::matches) ?: return null
+    val elapsed = (reply["todaySeconds"] as? JsonPrimitive)?.longOrNull ?: return null
+    if (elapsed < s.dailyMinutes * 60L) return null
+    val owner = s.reminderOwner() ?: return null
+    if (prior.notifiedDay == day && owner in prior.notified) return null
+    return prior.markNotified(day, owner)
+}
 
 private fun JsonObjectBuilder.channel(v: Video) {
     if (!channelPattern.matches(v.channelId)) return
@@ -178,6 +193,13 @@ internal class AccountActivity(private val app: AppState) {
                     val enabled = (response["enabled"] as? JsonPrimitive)?.booleanOrNull ?: break
                     StatsConsent.update(store.settings.value, enabled)
                     if (!enabled) { checkSession(); return }
+                    if (app.reminder == null && events.any { it.containsKey("views") || it.containsKey("seconds") }) {
+                        val s = store.settings.value
+                        dailyReminder(s, store.incognito.value, response, store.reminders.value)?.let { next ->
+                            store.reminders.update { next }
+                            app.reminder = tr("You've reached today's {n} minutes.").replace("{n}", "${s.dailyMinutes}")
+                        }
+                    }
                     break
                 } catch (e: CancellationException) { throw e }
                 catch (e: HttpError) { if (e.code in 400..499 && e.code != 429) break }

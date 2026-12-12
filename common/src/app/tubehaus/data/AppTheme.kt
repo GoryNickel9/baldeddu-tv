@@ -6,6 +6,9 @@ internal enum class AppTheme(val id: Int, val wire: String) {
     DARK(2, "dark"),
     GLASS(5, "spatial");
 
+    /** Both the thumbnail backdrop and live player glow must obey the same theme. */
+    val videoAmbient: Boolean get() = this != DARK
+
     companion object {
         fun fromId(id: Int) = entries.firstOrNull { it.id == id }
 

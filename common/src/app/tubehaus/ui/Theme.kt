@@ -41,6 +41,7 @@ val accentSoft: Color
 
 /** Existing responsive layouts all use the Baldeddu TV design, including Glass. */
 val LocalLook = androidx.compose.runtime.compositionLocalOf { 3 }
+internal val LocalVideoAmbient = androidx.compose.runtime.compositionLocalOf { false }
 
 private val auroraDark by lazy { dark.copy(
     background = Color(0xFF0F0F0F), surface = Color(0xFF0F0F0F), surfaceContainerLowest = Color(0xFF0F0F0F),
@@ -179,5 +180,7 @@ internal fun TubeTheme(theme: AppTheme, font: FontFamily? = null, corners: Int =
     }
     val typography = androidx.compose.runtime.remember(font) { type(font) }
     val shapes = androidx.compose.runtime.remember(Corners.k) { shapes() }
-    MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
+    androidx.compose.runtime.CompositionLocalProvider(LocalVideoAmbient provides theme.videoAmbient) {
+        MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
+    }
 }

@@ -309,8 +309,14 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         // this device's taste just went to the account: read it again at once, to take what the server made of it
         if (RecSync.pulled(store, base, headers(), RecSync.shorts(text), asOf)) return pull(base)
         // whose account it is, once (connected before the app knew to ask), so that signing in again keeps its state
-        if (store.settings.value.recAccount == null)
-            account(base, store.settings.value)?.let { a -> store.settings.update { it.copy(recAccount = a) } }
+        val before = store.settings.value
+        if (before.recAccount == null) account(base, before)?.let { a ->
+            store.settings.update { now ->
+                if (now.recAccount == null && now.server == before.server && headers(now) == headers(before))
+                    now.copy(recAccount = a).switchReminders(now)
+                else now
+            }
+        }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()
     }
@@ -435,7 +441,11 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
                 val same = who != null && who == store.settings.value.recAccount && normalize(store.settings.value.server) == base
                 pushAll(base, s)
                 store.queue.update { q -> if (same) q.filter { it.path.startsWith("/yt/rec") } else emptyList() }
-                store.settings.update { if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false, recAccount = who, preferenceBaseline = null) }
+                store.settings.update { previous ->
+                    val next = if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false,
+                        recAccount = who, preferenceBaseline = null)
+                    next.switchReminders(previous)
+                }
                 if (!same) RecSync.restore(store)
                 // (one the server can't take now waits, and the account's taste with it: RecSync.pulled)
                 runCatching { flush(base) }
@@ -464,7 +474,9 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** this device keeps its copy of the library and goes back to being on its own */
     fun disconnect() {
-        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", serverHeaders = "", recHome = false, recLearn = true, recMerged = false, recAccount = null, preferenceBaseline = null) }
+        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "",
+            serverHeaders = "", recHome = false, recLearn = true, recMerged = false, recAccount = null,
+            preferenceBaseline = null).switchReminders(it) }
         RecSync.restore(store)
         store.queue.update { emptyList() }
         problem.value = null

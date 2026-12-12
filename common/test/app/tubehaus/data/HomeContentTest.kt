@@ -19,6 +19,13 @@ class HomeContentTest {
     private val fresh = Video("ddddddddddd", "New")
     private val all = listOf(done, part, past, fresh)
 
+    @Test fun videoAmbientIsDisabledOnlyForTheDarkTheme() {
+        assertFalse(AppTheme.DARK.videoAmbient)
+        assertFalse(AppTheme.resolve(3, false).videoAmbient)
+        assertTrue(AppTheme.LIGHT.videoAmbient)
+        assertTrue(AppTheme.GLASS.videoAmbient)
+    }
+
     @Test fun themesMigrateAndSyncWithoutRestoringRetiredControls() {
         assertEquals(AppTheme.DARK, AppTheme.resolve(3, false))
         for (old in listOf(0, 4)) {

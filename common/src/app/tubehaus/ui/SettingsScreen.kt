@@ -76,7 +76,7 @@ val UNDER_PARTS = listOf(
     "description" to "Description",
 )
 
-const val VERSION = "1.0.9"
+const val VERSION = "1.0.10"
 
 /** The same sections drive the phone pills, tablet menu, TV cards and search results. */
 private class Cat(val key: String, val sub: String) {
@@ -833,16 +833,22 @@ private fun SettingsRows(
         if (activeFocus != "filters") {
             val mins = listOf(0, 15, 30, 45, 60, 90, 120)
             r.row("focus", tr("Remind me to take a break") + " break reminder") {
-                Choice(tr("Remind me to take a break"), if (s.breakMinutes == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(s.breakMinutes.toLong())),
-                    mins.map { "$it" to if (it == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(breakMinutes = c.toInt()) } }
+                ReminderOption(app, s, tr("Remind me to take a break")) {
+                    Choice(tr("Remind me to take a break"), if (s.breakMinutes == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(s.breakMinutes.toLong())),
+                        mins.map { "$it" to if (it == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(breakMinutes = c.toInt()) } }
+                }
             }
             r.row("focus", tr("Remind me when it's bedtime") + " bedtime sleep night") {
-                BedtimeRows(s.bedStart, s.bedEnd) { a, b -> set { it.copy(bedStart = a, bedEnd = b) } }
+                ReminderOption(app, s, tr("Remind me when it's bedtime")) {
+                    BedtimeRows(s.bedStart, s.bedEnd) { a, b -> set { it.copy(bedStart = a, bedEnd = b) } }
+                }
             }
             val daily = listOf(0, 30, 60, 90, 120, 180, 240)
             r.row("focus", tr("Daily reminder") + " limit") {
-                Choice(tr("Daily reminder"), if (s.dailyMinutes == 0) tr("Off") else tr("After {t} a day").replace("{t}", minutesText(s.dailyMinutes.toLong())),
-                    daily.map { "$it" to if (it == 0) tr("Off") else tr("After {t} a day").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(dailyMinutes = c.toInt()) } }
+                ReminderOption(app, s, tr("Daily reminder"), daily = true) {
+                    Choice(tr("Daily reminder"), if (s.dailyMinutes == 0) tr("Off") else tr("After {t} a day").replace("{t}", minutesText(s.dailyMinutes.toLong())),
+                        daily.map { "$it" to if (it == 0) tr("Off") else tr("After {t} a day").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(dailyMinutes = c.toInt()) } }
+                }
             }
             r.row("focus", tr("Kids mode") + " children child parental pin lock") {
                 SItem(tr("Kids mode"), tr("Only the channels you pick, a daily time limit, and a PIN to leave it")) { dialog = "kids" }
