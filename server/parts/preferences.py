@@ -1,15 +1,14 @@
 """Shared presentation and playback settings for an authenticated account."""
 PREF_SWITCHES = frozenset("""
-    smart autoplay calm captions ambient sponsor dislikes heatmap dearrow dearrowThumbs
-    hideMusic hideShorts hideLogo homeShorts homeContinue homeRelated soundNorm soundVideo
+    autoplay calm captions ambient sponsor dislikes heatmap dearrow dearrowThumbs
+    hideMusic hideShorts homeShorts homeContinue homeRelated soundNorm soundVideo
     homeTrending homeMusic homeFocused homeGreeting hideComments hideRelated hideThumbs
-    speedPerChannel resume autoTranslate
+    resume autoTranslate
     daTitles daCrowd daOriginal daFormatOriginal daFormatCustom daEmoji daUntranslated daAvatar
     daNoAB daHide daCasual daCasualThumb daCasualFormat daRemember daHover daAlways
 """.split())
 PREF_CHOICES = {
     "lang": "ko en ja zh es pt fr de ru hi id tr bn vi pl uk it ar".split(),
-    "watchedLists": ["show", "dim", "hide"],
     "homeStart": ["all", "discover", "new", "recent"],
     "theme": ["light", "dark", "system"],
     "fpsPref": ["", "res"],
@@ -70,7 +69,8 @@ def sync_preferences(body):
     with _pref_lock:
         previous = jload(path, {})
         # A new device fills missing options only. Subsequent writes replace just the edited keys.
-        current = {**seed, **previous, **changes}
+        retained = {k: v for k, v in previous.items() if _pref_valid(k, v)}
+        current = {**seed, **retained, **changes}
         if current != previous:
             jsave(path, current)
     return 200, {"account": user, "values": current}

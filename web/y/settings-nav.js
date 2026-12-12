@@ -25,3 +25,25 @@ export function setupSettingsNav(page) {
   const linked = location.hash.startsWith("#sx-") ? location.hash.slice(4) : null;
   selectCategory(history.state?.settingsCategory || linked);
 }
+
+export function setupSubnav(page) {
+  const { history } = window;
+  for (const nav of page.querySelectorAll(".sx-subnav")) {
+    const category = nav.closest("[data-sx]").dataset.sx;
+    const buttons = [...nav.querySelectorAll("[data-part]")];
+    const select = chosen => {
+      for (const button of buttons) {
+        const panel = page.querySelector("#" + button.getAttribute("aria-controls"));
+        button.setAttribute("aria-pressed", String(button === chosen));
+        panel.hidden = button !== chosen;
+      }
+    };
+    const saved = history.state?.settingsParts?.[category];
+    select(buttons.find(button => button.dataset.part === saved) || buttons[0]);
+    for (const button of buttons) button.onclick = () => {
+      select(button);
+      const parts = { ...history.state?.settingsParts, [category]: button.dataset.part };
+      history.replaceState({ ...history.state, settingsParts: parts }, "");
+    };
+  }
+}

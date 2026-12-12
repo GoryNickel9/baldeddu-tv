@@ -96,11 +96,6 @@ export function mountHomeMix(box, data, { lang, save, notify }) {
       redraw();
     }
   };
-  const sync = () => {
-    section.hidden = !box.querySelector('[data-rec="learn"]').checked || !box.querySelector('[data-rec="home"]').checked;
-  };
-  section.syncMix = sync;
   set(data.homeMix, data.mixEnabled);
   box.append(section);
-  sync();
 }

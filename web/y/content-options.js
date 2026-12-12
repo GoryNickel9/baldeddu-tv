@@ -1,4 +1,3 @@
-// Home and suggestion exclusions are independent of the optional subscription/search setting.
 export function words(input) {
   return [...new Set(input.split(/[,\n]/).map(s => s.trim().toLowerCase()).filter(Boolean))];
 }
@@ -44,21 +43,6 @@ export async function loadChannelLists(settings, local, privateTab) {
     pending = null;
   });
   return pending;
-}
-
-export function channelRate(info, settings, local) {
-  const id = info.authorId;
-  const r = id && settings.speedPerChannel ? local.get("speedByChannel", {})[id] : null;
-  return Number.isFinite(r) && r >= 0.1 && r <= 5 ? r : settings.speed;
-}
-export function keepRate(info, rate, s, local, privateTab) {
-  if (privateTab) return;
-  if (s.speedPerChannel && /^UC[\w-]{22}$/.test(info.authorId)) {
-    const speeds = local.get("speedByChannel", {});
-    delete speeds[info.authorId];
-    if (rate !== s.speed) speeds[info.authorId] = rate;
-    local.set("speedByChannel", Object.fromEntries(Object.entries(speeds).slice(-1000)));
-  } else if (s.rememberSpeed) s.speed = rate;
 }
 
 export function tickViewing(day, previous, seconds, s) {

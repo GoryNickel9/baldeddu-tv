@@ -1,7 +1,6 @@
 // YouTube-style player: controls, captions, storyboards, chapters and SponsorBlock drawn on top of Shaka (DASH/HLS).
 // Built once and reused (moving between pages continues seamlessly in the mini player).
-import { channelRate, keepRate } from "./content-options.js";
-import { local, incognito, $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
+import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
 // a track's quality is its shorter side: 1080p is 1920 x 1080 and, on its side, 1080 x 1920
 const Q = (t) => (t.width && t.height ? Math.min(t.width, t.height) : t.height || 0);
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
@@ -9,7 +8,7 @@ import { preferredAudio } from "./audio-choice.js";
 import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
 import { installDashCapabilities } from "./dash-capabilities.js";
-import { SPEEDS, startRate, isPick, readPick } from "./speed.js";
+import { SPEEDS, startRate, isPick } from "./speed.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const SB_CATS = {
@@ -59,7 +58,7 @@ function parseVtt(txt) {
 
 // ---------------------------------------------------------------- caption files
 /** a caption file's text. When YouTube refuses the usual way (it does, for hours, from one address) the
- *  server fetches the same track itself; the player, the transcript and "at a glance" all come here. */
+ *  server fetches the same track itself; the player and the transcript both come here. */
 export async function capText(c, vid) {
   let st = "net";
   try {
@@ -357,12 +356,8 @@ export class Player {
         }
       }
     }
-    // the default speed, or the one picked for this same video in this tab (#367); the default rate too,
-    // so a reset by the media element lands on it
-    // (storage that can't be read, blocked or turned off, just has no pick)
-    let pick = null;
-    try { pick = readPick(sessionStorage.getItem("yt.speed")); } catch { }
-    this.rate = startRate(info.videoId, channelRate(info,settings,local), pick);
+    // A player adjustment lasts only until another load.
+    this.rate = startRate(settings.speed);
     this.rateLoading = false;
     this.video.defaultPlaybackRate = this.video.playbackRate = this.rate;
     this.startAudio();
@@ -972,9 +967,6 @@ export class Player {
       // held down for 2x, still loading or a late event for the rate the load set: not a speed to keep
       if (!this.info || !isPick(v.playbackRate, this.rate, { loading: this.rateLoading, held: this.root.classList.contains("held2x") })) return;
       this.rate = v.playbackRate;
-      // for this video only; with "remember playback speed" it becomes the default speed too
-      try { sessionStorage.setItem("yt.speed", JSON.stringify({ id: this.info.videoId, r: this.rate })); } catch { }
-      keepRate(this.info, this.rate, settings, local, incognito.on);
     });
     v.addEventListener("ended", () => {
       if (v.loop) return;

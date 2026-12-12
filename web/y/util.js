@@ -66,7 +66,6 @@ const DEFAULTS = {
   ...daDefaults,
   lang: "auto",           // interface language: auto = the browser's
   look: "2",              // design: 2 = TubeHaus 2.0 (as in the apps), 1 = the Flow look before it
-  smart: true,            // "this video at a glance" under a video
   theme: "light",         // light | dark | system | spatial | spatial-light (default: light, like classic YouTube)
   themeLight: "light",    // following the system: the light theme it uses (light | spatial-light) (#78)
   themeDark: "dark",      // ... and the dark one (dark | spatial)
@@ -85,7 +84,6 @@ const DEFAULTS = {
   capBg: 75,              // background opacity %
   autoTranslate: true,    // translated captions when a video has none in your language
   speed: 1,
-  rememberSpeed: false,
   volume: 1,
   muted: false,
   ambient: true,
@@ -102,7 +100,6 @@ const DEFAULTS = {
   trTitles: false,        // video titles written in another script, shown in the interface language (asked through the server)
   hideMusic: false,       // no Music tab
   hideShorts: false,      // no Shorts tab, shelf or Shorts in lists (#143)
-  hideLogo: false,        // no logo in the top bar and the side menu
   homeShorts: true,       // Home: the Shorts row (#259)
   homeContinue: true,     // Home: "Continue watching" under the greeting
   homeRelated: true,      // Home: videos like the ones you watched
@@ -110,13 +107,11 @@ const DEFAULTS = {
   homeFocused: false,
   homeStart: "all",
   homeGreeting: true,
-  watchedLists: "show",
+  aiSlop: false,
   blockWords: [],
   hideComments: false,
   hideRelated: false,
   hideThumbs: false,
-  speedPerChannel: false,
-  aiSlop: false,
   breakMinutes: 0,
   dailyMinutes: 0,
   homeMusic: true,        // Home: music videos (off = songs, music channels and VEVO left out)
@@ -126,14 +121,6 @@ const DEFAULTS = {
 };
 let SET = {};
 try { SET = JSON.parse(localStorage.getItem("yt.settings") || "{}"); } catch { }
-// the speed used to count only with "remember playback speed" on, and stayed when that was turned off; now it's the
-// default speed of every video (#367), so one kept from back then goes back to normal, once
-try {
-  if (localStorage.getItem("yt.defaultSpeed") == null) {
-    if (SET.speed != null && !SET.rememberSpeed) { delete SET.speed; localStorage.setItem("yt.settings", JSON.stringify(SET)); }
-    localStorage.setItem("yt.defaultSpeed", "1");
-  }
-} catch { }
 // nothing set in this browser yet: the server's defaults for new devices apply once they arrive (#245)
 let FIRST = true;
 try { FIRST = localStorage.getItem("yt.settings") == null; } catch { }

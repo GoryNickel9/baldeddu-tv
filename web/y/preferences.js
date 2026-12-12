@@ -1,10 +1,10 @@
 // Only account preferences belong here. In particular, never copy endpoints, votes,
 // private browsing choices, credentials or hardware settings from yt.settings.
 const keys = `
-  smart autoplay calm captions ambient sponsor dislikes heatmap dearrow dearrowThumbs
-  hideMusic hideShorts hideLogo homeShorts homeContinue homeRelated soundNorm soundVideo
-  homeTrending homeMusic homeFocused homeStart homeGreeting watchedLists hideComments hideRelated hideThumbs
-  speedPerChannel resume autoTranslate breakMinutes dailyMinutes
+  autoplay calm captions ambient sponsor dislikes heatmap dearrow dearrowThumbs
+  hideMusic hideShorts homeShorts homeContinue homeRelated soundNorm soundVideo
+  homeTrending homeMusic homeFocused homeStart homeGreeting hideComments hideRelated hideThumbs
+  resume autoTranslate breakMinutes dailyMinutes
   daTitles daCrowd daOriginal daFormatOriginal daFormatCustom daEmoji daUntranslated daAvatar
   daNoAB daHide daCasual daCasualThumb daCasualFormat daRemember daHover daAlways
   lang theme quality fpsPref speed capLang capSize capBg audioLang sponsorCats

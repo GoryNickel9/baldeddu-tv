@@ -296,7 +296,7 @@ export async function watch(page, m, alive) {
     <div class="w-cols">
       <div class="w-primary">
         <div class="w-playerbox"><canvas id="ambient" width="64" height="36" class="${settings.ambient ? "" : "off"}"></canvas><div class="w-slot"></div></div>
-        <div class="w-info"><div class="sk-title"></div></div><div class="w-glance"></div>
+        <div class="w-info"><div class="sk-title"></div></div>
         <div class="w-comments"></div>
       </div>
       <div class="w-secondary"><div class="w-panel"></div><div class="w-plpanel"></div><div class="w-related"></div></div>
@@ -463,8 +463,6 @@ export async function watch(page, m, alive) {
   // TVs show only the full-page player, so skip description, related videos and comments (less work for a weak TV)
   if (document.documentElement.classList.contains("tv")) return;
   renderInfo(page, W.info);
-  const gl = $(".w-glance", page);
-  if (gl) { gl.innerHTML = ""; if (settings.smart !== false && !info.liveNow) import("./glance.js").then((m) => m.glance(gl, info)).catch(() => { }); }
   if (!PUBLIC) import("./party.js").then((m) => m.onWatch(id, sp.get("party"))).catch(() => { });
   renderPlaylistPanel(page);
   renderComments(page, info);

@@ -6,7 +6,7 @@ import { Player, audioName } from "./player.js";
 import { knownAvatar } from "./avatars.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
 import { acceptsVideo, channelLists } from "./content-options.js";
-import { isWatchedPos, isVideoWatched, progressFraction, createPosStore } from "./watched.js";
+import { isVideoWatched, progressFraction, createPosStore } from "./watched.js";
 
 export const player = new Player();
 export const routes = [];        // [regex, handler]
@@ -141,8 +141,7 @@ function paintCardProgress(c) {
   if (!id) return;
   const p = posStore.get(id);
   const watched = isVideoWatched(p, c.dataset.inHistory === "1");
-  const optional = c.matches(".filter-list");
-  if (watched && (c.closest("[data-home-unseen], .w-related, .sr-sugg") || (optional && settings.watchedLists === "hide"))) {
+  if (watched && c.closest("[data-home-unseen], .w-related, .sr-sugg")) {
     const row = c.closest(".shorts-shelf,.topic-shelf");
     c.remove();
     if (row && !row.querySelector(".card")) row.remove();
@@ -150,8 +149,14 @@ function paintCardProgress(c) {
   }
   const f = progressFraction(p);
   c.classList.toggle("watched", watched);
-  c.classList.toggle("dim-watched", watched && optional && settings.watchedLists === "dim");
   const th = c.querySelector(".th");
+  // If thumbnails are hidden, keep the watched tag next to the title.
+  const target = th || c.querySelector(".tx");
+  if (target) {
+    const badge = target.querySelector(".watched-badge");
+    if (watched && !badge) target.append(el(`<span class="watched-badge">${icon("check")}<span>${$t("시청함")}</span></span>`));
+    if (!watched) badge?.remove();
+  }
   if (!th) return;
   let bar = th.querySelector(".resume");
   if (f > 0.01) {
@@ -159,12 +164,6 @@ function paintCardProgress(c) {
     bar.firstElementChild.style.width = `${f * 100}%`;
   } else {
     bar?.remove();
-  }
-  let badgeEl = th.querySelector(".watched-badge");
-  if (watched) {
-    if (!badgeEl) th.append(el(`<span class="watched-badge">${icon("check")}<span>${$t("시청함")}</span></span>`));
-  } else {
-    badgeEl?.remove();
   }
 }
 export function paintVideoProgress(id) {
@@ -198,9 +197,10 @@ export async function fetchPositions(ids, history = null) {
     const tokens = new Map(batch.map((id) => [id, posStore.token(id)]));
     try {
       const d = await lib("pos?ids=" + batch.join(",") + (history && !PUBLIC ? "&history=1" : ""), { quiet: true });
-      if (history && Array.isArray(d?.history)) for (const id of d.history) history.add(id);
+      const seen = history && Array.isArray(d?.history) ? new Set(d.history) : null;
       for (const id of batch) {
-        posStore.applyFetched(id, (d && d[id]) || null, tokens.get(id));
+        const accepted = posStore.applyFetched(id, d?.[id] || null, tokens.get(id));
+        if (accepted && seen?.has(id)) history.add(id);
       }
     } catch { return false; }
   }
@@ -231,14 +231,16 @@ document.addEventListener("visibilitychange", () => {
 });
 export async function fillProgress(root) {
   const cards = $$(".card[data-vid]", root).filter((c) => !c.dataset.pos);
-  const withHistory = settings.watchedLists !== "show" && cards.some(c => c.matches(".filter-list"));
-  const history = withHistory ? new Set(PUBLIC ? localLibrary().hist.map(v => v.id) : []) : null;
-  const ids = [...new Set(cards.map(c => c.dataset.vid))].filter(id => withHistory || !posStore.has(id));
+  if (!cards.length) return;
+  // Takeout history has no resume position. Request both even for cached null positions.
+  const history = new Set(PUBLIC ? localLibrary().hist.map(v => v.id) : []);
+  const ids = [...new Set(cards.filter(c => !c.closest("[data-home-unseen], .w-related, .sr-sugg") ||
+    !posStore.has(c.dataset.vid)).map(c => c.dataset.vid))];
   await fetchPositions(ids, history);
   if (root !== document && !root.isConnected) return;
   for (const c of cards) {
     if (!posStore.has(c.dataset.vid)) continue; // batch failed: leave the card unmarked so the next call retries it
-    if (history?.has(c.dataset.vid)) c.dataset.inHistory = "1";
+    if (history.has(c.dataset.vid)) c.dataset.inHistory = "1";
     c.dataset.pos = "1";
     paintCardProgress(c);
   }
@@ -330,7 +332,6 @@ export function card(v, kind = "grid", extra = "") {
   if (v.authorId && state.blockedCh[v.authorId] && state.route !== "channel") return "";
   const scope = kind === "compact" && state.route === "watch" ? "related" : state.route;
   if (!acceptsVideo(v, settings, scope, state.lib.subs, channelLists().block)) return "";
-  const classes = ["subs", "search"].includes(scope) ? "filter-list" : "";
   const warn = settings.aiSlop && (channelLists().warn.has(v.authorId) || channelLists().block.has(v.authorId));
   const href = v.short ? `/shorts/${v.id}` : `/watch?v=${v.id}${extra}`;
   const by = (warn ? '<small class="ai-notice">AiSList · </small>' : "") + (v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="by" dir="auto">${esc(v.author)}${v.verified ? icon("verified", "vf") : ""}</a>` : `<span class="by" dir="auto">${esc(v.author)}</span>`);
@@ -340,18 +341,18 @@ export function card(v, kind = "grid", extra = "") {
   const th = settings.hideThumbs ? "" : `<a href="${href}" data-nav class="th"><img loading="lazy" src="${thumb(v.id)}" alt="">${badge(v)}</a>`;
   if (kind === "short" && settings.hideThumbs) kind = "grid";
   if (kind === "short") {
-    return `<div class="card short ${classes}" data-vid="${esc(v.id)}" ${da}><a href="/shorts/${esc(v.id)}" data-nav class="th"><img loading="lazy" src="${thumb(v.id, "oar2")}" onerror="this.onerror=null;this.classList.add('lb');this.src='${thumb(v.id)}'" onload="if(this.naturalWidth<=120&&!this.classList.contains('lb')){this.classList.add('lb');this.src='${thumb(v.id)}'}" alt=""></a>
+    return `<div class="card short" data-vid="${esc(v.id)}" ${da}><a href="/shorts/${esc(v.id)}" data-nav class="th"><img loading="lazy" src="${thumb(v.id, "oar2")}" onerror="this.onerror=null;this.classList.add('lb');this.src='${thumb(v.id)}'" onload="if(this.naturalWidth<=120&&!this.classList.contains('lb')){this.classList.add('lb');this.src='${thumb(v.id)}'}" alt=""></a>
       <div class="meta"><a href="/shorts/${esc(v.id)}" data-nav class="t" dir="auto">${esc(v.title)}</a><div class="s">${v.views != null ? fmtViews(v.views) : ""}</div></div>${more}</div>`;
   }
   if (kind === "grid") {
     const av = chAvatar(v);
-    return `<div class="card grid ${classes}" data-vid="${esc(v.id)}" ${da}>${th}
+    return `<div class="card grid" data-vid="${esc(v.id)}" ${da}>${th}
       <div class="meta">${v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="avl">${avatar(av)}</a>` : ""}
       <div class="tx"><a href="${href}" data-nav class="t" dir="auto" title="${esc(v.title)}">${esc(v.title)}</a>${by}<div class="s">${metaLine(v)}</div></div>${more}</div></div>`;
   }
   if (kind === "row") {
     const av = chAvatar(v);
-    return `<div class="card row ${classes}" data-vid="${esc(v.id)}" ${da}>${th}
+    return `<div class="card row" data-vid="${esc(v.id)}" ${da}>${th}
       <div class="tx"><a href="${href}" data-nav class="t" dir="auto" title="${esc(v.title)}">${esc(v.title)}</a><div class="s">${metaLine(v)}</div>
       <div class="chl">${v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav>${avatar(av, "sm")}</a>` : ""}${by}</div>
       ${v.desc ? `<div class="d">${esc(v.desc.slice(0, 160))}</div>` : ""}
@@ -490,7 +491,8 @@ export function closePopup(restoreFocus = false) {
 export const mi = (a, ic, label) => `<div class="mi" data-a="${a}">${icon(ic)}<span>${label}</span></div>`;
 
 export function videoMenu(anchor, v, ctx = {}) {
-  const inHist = !!ctx.hist && !anchor.closest?.(".card")?.dataset.unwatched;
+  const card = anchor.closest?.(".card");
+  const inHist = (!!ctx.hist || card?.dataset.inHistory === "1") && !card?.dataset.unwatched;
   let watched = isWatched(v.id, inHist);
   const items = [
     player.info && player.info.videoId !== v.id && player.mode !== "shorts" && !queue.otherList ? mi("next", "next", $t("다음에 재생")) : "",

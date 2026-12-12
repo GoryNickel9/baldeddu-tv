@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { acceptsVideo, homeView, words, parseIds, keepRate, channelRate, tickViewing, loadChannelLists } from "../web/y/content-options.js";
+import { acceptsVideo, homeView, words, parseIds, tickViewing, loadChannelLists } from "../web/y/content-options.js";
 import { sharedSettings, preferenceRequest } from "../web/y/preferences.js";
 
 for (const key of ["all", "recent", "new", "discover"]) assert.equal(homeView(null, { homeStart: key }), key);
@@ -27,19 +27,13 @@ try {
   await loadChannelLists({aiSlop:true},local,true);
   assert.equal(requests, 0);
 } finally { globalThis.fetch = originalFetch; }
-const s = { speed: 1, speedPerChannel: true, dailyMinutes: 1 };
-keepRate(v, 1.5, s, local, false);
-keepRate(v, 2, s, local, true);
-assert.equal(channelRate(v, s, local), 1.5);
-assert.equal(channelRate({}, s, local), 1);
-keepRate(v, 1, s, local, false);
-assert.deepEqual(data.speedByChannel, {});
+const s = { speed: 1, dailyMinutes: 1 };
 const today = tickViewing("day", null, 60, s);
 assert(today.remind);
 assert(!tickViewing("day", today.record, 60, s).remind);
 assert.equal(tickViewing("next", today.record, 2, s).record.seconds, 2);
-const prefs = sharedSettings({ ...s, watchedLists:"hide", blockWords, watchedHome:true, aiSlop:true });
-for (const k of ["blockWords","watchedHome","aiSlop"]) assert(!(k in prefs));
-assert.deepEqual(preferenceRequest("a", { watchedLists:"hide", speed:2 }, { speed:1 }), {
-  account:"a", changes:{ speed:2 }, seed:{ watchedLists:"hide" }
+const prefs = sharedSettings({ ...s, blockWords, watchedHome:true, hideLogo:true, speedPerChannel:true, smart:true, watchedLists:"hide" });
+for (const k of ["blockWords","watchedHome","hideLogo","speedPerChannel","smart","watchedLists"]) assert(!(k in prefs));
+assert.deepEqual(preferenceRequest("a", { homeStart:"recent", speed:2 }, { speed:1 }), {
+  account:"a", changes:{ speed:2 }, seed:{ homeStart:"recent" }
 });

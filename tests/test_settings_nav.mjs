@@ -1,6 +1,6 @@
 // node tests/test_settings_nav.mjs
 import assert from "node:assert/strict";
-import { setupSettingsNav } from "../web/y/settings-nav.js";
+import { setupSettingsNav, setupSubnav } from "../web/y/settings-nav.js";
 
 const ids = ["look", "play", "dearrow"];
 const cards = ids.map((sx) => ({ dataset: { sx } }));
@@ -42,3 +42,22 @@ history.state = null;
 window.location.hash = "#sx-play";
 setupSettingsNav(page);
 assertOnly("play");
+
+const tabs = ["home", "content"].map((category,i) => ({
+  closest: () => ({dataset:{sx:category}}),
+  buttons: (i ? ["filters","time"] : ["look","sources","personal"]).map(part => ({
+    dataset:{part}, getAttribute: () => part, setAttribute(name, value) { this[name]=value; },
+  })),
+  querySelectorAll() { return this.buttons; },
+}));
+const panels = {};
+const groups = {querySelectorAll:()=>tabs, querySelector:id=>panels[id] ??= {}};
+setupSubnav(groups);
+tabs[0].buttons[2].onclick();
+tabs[1].buttons[1].onclick();
+setupSubnav(groups);
+for (const group of tabs) {
+  const active = group.buttons.filter(b => b["aria-pressed"] === "true");
+  assert.deepEqual(active, [group.buttons.at(-1)]);
+  assert.deepEqual(group.buttons.filter(b => !panels["#"+b.dataset.part].hidden), active);
+}

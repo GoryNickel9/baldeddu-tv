@@ -1,8 +1,8 @@
 import { acceptsVideo, homeView, words, channelLists, loadChannelLists } from "./content-options.js";
 import { daControls, setupDeArrow } from "./dearrow-settings.js";
-import { setupSettingsNav } from "./settings-nav.js";
+import { setupSettingsNav, setupSubnav } from "./settings-nav.js";
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, releaseUrl } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
 import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, fetchPositions, getPos, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { SPEEDS } from "./speed.js";
@@ -1025,23 +1025,27 @@ export function hashtag(page, m) {
 // the account's recommendation switches (#267): kept on this server for the account, so not in settings
 // (those are per device). Only when the server says it has them (state.lib.rec), never on public instances
 const l = (it, en) => LANG.startsWith("it") ? it : en;
-const heading = title => `<h4 class="sx-heading">${title}</h4>`;
+function subnav(id, entries) {
+  return `<div class="sx-subnav" role="group" aria-labelledby="sx-title-${id}">${entries.map(([key,label]) =>
+    `<button type="button" data-part="${key}" aria-controls="sx-${id}-${key}">${esc(label)}</button>`).join("")}</div>`;
+}
 function recSettings(page) {
   state.libReady.then(() => {
     if (PUBLIC || !state.lib.rec) return;
-    const box = $("#sx-home .sx-rows", page);
+    const box = $("#sx-home-personal", page);
+    const dataRows = $("#sx-data .sx-rows", page);
     if (!box || box.querySelector("[data-profile-slot]")) return;
     const sw = (k, label, s) => `<label class="sx-row"><span class="sx-tx"><b>${label}</b><small>${s}</small></span><input type="checkbox" class="sw" data-rec="${k}"></label>`;
-    box.insertAdjacentHTML("beforeend", `
-      ${heading(l("Consigli personalizzati","Personal recommendations"))}
+    box.innerHTML = `
       ${sw("learn", $t("보는 영상에서 배우기"), $t("취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요"))}
       ${sw("home", $t("맞춤 추천"), $t("일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요"))}
-      <div data-profile-slot></div>
-      <details class="sx-advanced" hidden><summary>${l("Personalizzazione avanzata","Advanced personalization")}</summary><div data-advanced-slot></div></details>
-      ${heading(l("Gestione dati","Manage data"))}
+      <div data-profile-slot></div>`;
+    dataRows.insertAdjacentHTML("beforeend", `
+      <details class="sx-advanced"><summary>${l("Personalizzazione avanzata","Advanced personalization")}</summary><div data-advanced-slot></div></details>
+      <h4 class="sx-heading">${l("Gestione dati","Manage data")}</h4>
       <div class="sx-row wide"><span class="sx-tx"><b data-recn hidden></b></span><button class="pill ghost" data-recreset>${$t("추천 초기화")}</button></div>
       `);
-    const learn = $('[data-rec="learn"]', box), home = $('[data-rec="home"]', box), n = $("[data-recn]", box);
+    const learn = $('[data-rec="learn"]', box), home = $('[data-rec="home"]', box), n = $("[data-recn]", dataRows);
     const paint = () => {
       learn.checked = !!state.lib.rec.learn;
       home.checked = !!state.lib.rec.home;
@@ -1065,13 +1069,15 @@ function recSettings(page) {
       const profiles = $("[data-profiles]", box);
       if (profiles) $("[data-profile-slot]",box).append(profiles);
       $("[data-profile-slot]",box).hidden = !profiles;
-      const advanced = $(".sx-advanced", box);
-      advanced.hidden = !(data.learn && data.home && data.personal);
-      if (!advanced.hidden) {
-        mountPersonal(box, data, options);
-        mountHomeMix(box, data, options);
-        const slot = $("[data-advanced-slot]", box);
-        for (const section of box.querySelectorAll("[data-home-mix],[data-personal]")) slot.append(section);
+      const advanced = $(".sx-advanced", dataRows);
+      const slot = $("[data-advanced-slot]", advanced);
+      slot.replaceChildren();
+      if (data.learn && data.home && data.personal) {
+        mountPersonal(slot, data, options);
+        mountHomeMix(slot, data, options);
+      } else {
+        slot.textContent = l("Attiva i consigli personali e i profili separati in Home per configurare lingue e composizione.",
+          "Enable personal recommendations and separate profiles in Home to configure languages and the Home mix.");
       }
     };
     const count = () => lib("rec", { quiet: true }).then((r) => {
@@ -1091,7 +1097,7 @@ function recSettings(page) {
       paint();
       count();
     });
-    $("[data-recreset]", box).onclick = async () => {
+    $("[data-recreset]", dataRows).onclick = async () => {
       if (!(await confirmDialog($t("추천을 처음부터 다시 배울까요? 이 라이브러리를 쓰는 모든 기기에 적용돼요"), $t("추천 초기화")))) return;
       try { await lib("rec/reset", { method: "POST", body: {} }); } catch (e) { return toast(e.message); }
       recRestart(watchState, Date.now());   // what plays now counts from here on
@@ -1115,7 +1121,7 @@ export function settingsPage(page) {
   const seg = (k, opts) => `<div class="sx-seg" role="radiogroup">${opts.map(([v, l, ic]) => `<label><input type="radio" name="sx-${k}" data-k="${k}" value="${v}" ${String(S[k]) === String(v) ? "checked" : ""}><span>${ic ? icon(ic, "sm") : ""}${l}</span></label>`).join("")}</div>`;
   const tog = (k, label, s = "") => `<label class="sx-row"><span class="sx-tx"><b>${label}</b>${sub(s)}</span><input type="checkbox" class="sw" data-k="${k}" ${k === "dearrowThumbs" && !S.dearrow ? "disabled" : ""} ${S[k] ? "checked" : ""}></label>`;
   const row = (label, ctl, s = "", cls = "") => `<div class="sx-row ${cls}"><span class="sx-tx"><b>${label}</b>${sub(s)}</span>${ctl}</div>`;
-  const card = (id, ic, title, body) => `<section class="sx-card" id="sx-${id}" data-sx="${id}"><h3><span class="sx-ic">${icon(ic)}</span>${title}</h3><div class="sx-rows">${body}</div></section>`;
+  const card = (id, ic, title, body) => `<section class="sx-card" id="sx-${id}" data-sx="${id}"><h3 id="sx-title-${id}"><span class="sx-ic">${icon(ic)}</span>${title}</h3><div class="sx-rows">${body}</div></section>`;
   const tile = (cls, ic, label, href = "") => href
     ? `<a class="sx-tile ${cls}" href="${href}" data-nav><span class="sx-ic">${icon(ic)}</span><b>${label}</b></a>`
     : `<button class="sx-tile ${cls}"><span class="sx-ic">${icon(ic)}</span><b>${label}</b></button>`;
@@ -1128,49 +1134,45 @@ export function settingsPage(page) {
       ${row($t("밝을 때"), seg("themeLight", [["light", $t("밝은 테마"), "sun"], ["spatial-light", $t("밝은 유리 테마"), "sparkle"]]), "", "wide sx-systh" + (S.theme === "system" ? "" : " off"))}
       ${row($t("어두울 때"), seg("themeDark", [["dark", $t("어두운 테마"), "dark"], ["spatial", $t("유리 테마"), "sparkle"]]), "", "wide sx-systh" + (S.theme === "system" ? "" : " off"))}
       ${row($t("디자인"), seg("look", [["2", "Baldeddu TV", "sparkle"], ["1", $t("기본"), "tune"]]), $t("유리 테마에서는 기본 디자인이에요"), "wide")}
-      ${tog("smart", $t("이 영상 한눈에"), $t("영상 아래에 자주 나오는 말과 중요한 순간 · 이 브라우저에서 자막으로 만들어요"))}
       ${tog("ambient", $t("앰비언트 모드"), $t("영상 색이 플레이어 뒤로 은은하게 번져요 (어두운 테마)"))}
       ${PUBLIC ? "" : tog("trTitles", $t("제목 번역"), $t("다른 글자로 쓰인 영상 제목을 내 언어로 보여줘요. 제목이 이 서버를 거쳐 번역기(구글)로 가요"))}
       ${tog("hideMusic", $t("음악 탭 숨기기"))}
       ${tog("hideShorts", $t("쇼츠 숨기기"), $t("쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요"))}
-      ${tog("hideLogo", $t("로고 숨기기"))}
       ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}`],
     ["home", "home", $t("홈 화면"), `
+      ${subnav("home", [["look",l("Aspetto Home","Home layout")],["sources",l("Contenuti","Content")],["personal",l("Consigli personalizzati","Personal recommendations")]])}
+      <div id="sx-home-look" class="sx-panel">
       ${S.calm ? `<p class="sx-note">${$t("차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요")}</p>` : ""}
-      ${heading(l("Aspetto Home","Home layout"))}
       ${row(l("Apri la Home su","Home opens on"), sel("homeStart", [["all",$t("전체")],["new",l("Nuovi per te","New to you")],["discover",l("Scopri","Discover")],["recent",l("Iscrizioni","Subscriptions")]]), "", "wide")}
       ${tog("homeGreeting", l("Saluto","Greeting"))}
       ${tog("homeContinue", $t("이어서 보기"), l("Riprendi i video lasciati a metà.","Resume videos you started."))}
       ${tog("homeShorts", $t("쇼츠 줄"), S.hideShorts ? l("Per riattivarli, apri Aspetto e disattiva Nascondi Shorts.","Enable Shorts in Appearance first.") : $t("홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요"))}
-      ${heading(l("Contenuti","Video sources"))}
+      </div><div id="sx-home-sources" class="sx-panel" hidden>
       ${tog("homeFocused", l("Home mirata","Focused Home"), l("Privilegia iscrizioni, interessi e video simili. Esclude le tendenze dalla vista Tutti.","Focus on subscriptions and related interests. Exclude trending videos from All."))}
       ${tog("homeRelated", $t("본 영상과 비슷한 영상"))}
       ${tog("homeTrending", $t("인기 영상"))}
-      ${tog("homeMusic", $t("음악"), l("Se disattivata, la musica resta accessibile dalla sua scheda.","The Music tab stays available when this is off."))}`],
+      ${tog("homeMusic", $t("음악"), l("Se disattivata, la musica resta accessibile dalla sua scheda.","The Music tab stays available when this is off."))}
+      </div><div id="sx-home-personal" class="sx-panel" hidden>
+        <p class="sx-note">${l("I consigli personalizzati richiedono un account con cronologia sul server.","Personal recommendations require an account with history on the server.")}</p>
+      </div>`],
     ["content", "tune", l("Contenuti e pause","Content and breaks"), `
-      ${heading(l("Filtri video","Video filters"))}
-      ${row(l("Video già visti nelle iscrizioni e nella ricerca","Watched videos in subscriptions and search"),
-          sel("watchedLists", [["show",l("Visibili","Visible")],["dim",l("Attenuati","Faded")],["hide",l("Nascosti","Hidden")]]),
-          l("La Home e i suggerimenti escludono sempre i video già visti.","Home and suggestions always exclude watched videos."), "wide")}
+      ${subnav("content", [["filters",l("Filtri video","Video filters")],["time",l("Tempo di visione","Watch time")]])}
+      <div id="sx-content-filters" class="sx-panel">
       ${row(l("Parole da escludere","Blocked words"), `<textarea class="sx-in" rows="3" maxlength="2000" data-block-words aria-label="${l("Parole da escludere","Blocked words")}">${esc(S.blockWords.join("\n"))}</textarea>`,
           l("Una parola o frase per riga. Cerca nei titoli e nei nomi dei canali. Solo su questo dispositivo.","One word or phrase per line. Matches titles and channel names on this device."),"wide")}
       ${tog("aiSlop",l("Filtra i canali generati con IA","Filter AI-generated channels"),
           l("Scarica gli elenchi AiSList da GitHub. I canali a cui sei iscritto restano visibili.","Download AiSList from GitHub. Subscriptions remain visible."))}
-      <p class="sx-note"><a href="https://github.com/Override92/AiSList" target="_blank" rel="noopener">AiSList · CC BY-NC 4.0</a> <span data-ai-status></span></p>
-      ${tog("hideThumbs",l("Nascondi miniature","Hide thumbnails"),l("Mostra i titoli ed evita di generare fotogrammi DeArrow.","Show titles and skip DeArrow frame generation."))}
+      <small class="sx-note" data-ai-status></small>
       ${tog("hideComments",l("Nascondi commenti","Hide comments"))}
       ${tog("hideRelated",l("Nascondi suggerimenti","Hide suggestions"),l("Disattiva anche la riproduzione automatica dei suggerimenti. La coda e le playlist restano disponibili.","Skip suggested autoplay. Queues and playlists remain available."))}
-      ${heading(l("Tempo di visione","Watch time"))}
+      </div><div id="sx-content-time" class="sx-panel" hidden>
       <p class="sx-note" data-watch-time></p>
       ${row(l("Ricordami di fare una pausa","Break reminder"), minutes("breakMinutes",[0,15,30,45,60,90,120]),l("Dopo questo intervallo di visione continua.","After this much continuous viewing."),"wide")}
-      ${row(l("Promemoria giornaliero","Daily reminder"), minutes("dailyMinutes",[0,30,60,90,120,180,240]),l("Il conteggio resta sul dispositivo. Le sessioni in incognito sono escluse.","Time stays on this device. Incognito sessions are excluded."),"wide")}`],
+      ${row(l("Promemoria giornaliero","Daily reminder"), minutes("dailyMinutes",[0,30,60,90,120,180,240]),l("Il conteggio resta sul dispositivo. Le sessioni in incognito sono escluse.","Time stays on this device. Incognito sessions are excluded."),"wide")}</div>`],
     ["play", "play", $t("재생"), `
       ${tog("calm", $t("차분 모드"), $t("홈은 구독 채널의 새 영상만, 쇼츠·인기·추천 영상은 숨기고, 자동재생은 끄고, 댓글은 눌러야 보여요"))}
       ${tog("autoplay", $t("자동재생"), $t("영상이 끝나면 다음 영상을 재생해요"))}
       ${row($t("기본 재생 속도"), sel("speed", speeds), $t("새 영상은 이 속도로 시작해요. 보는 중에 바꾼 속도는 그 영상에만 써요"))}
-      ${tog("speedPerChannel", l("Memorizza la velocità per canale","Remember speed per channel"), l("Ha la precedenza sulla memoria globale. I valori per canale restano sul dispositivo.","Takes priority over global memory. Channel rates stay on this device."))}
-      <div class="sx-row"><button type="button" class="pill ghost" data-clear-speed>${l("Azzera velocità per canale","Clear channel rates")}</button></div>
-      ${tog("rememberSpeed", $t("재생 속도 기억"), $t("보는 중에 고른 재생 속도가 기본 재생 속도가 돼요"))}
       ${row($t("프레임 속도"), sel("fpsPref", [["", $t("60프레임 먼저, 그 안에서 최고 해상도 (기본)")], ["res", $t("해상도 먼저, 같은 해상도면 60프레임")]]), $t("1440p 30프레임과 1080p 60프레임처럼 둘 다 될 때 고르는 기준이에요"))}
       ${row($t("선호 화질"), sel("quality", [["auto", $t("최고 화질 (기본)")], ["4320", "8K (4320p)"], ["2160", "4K (2160p)"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"], ["360", "360p"], ["240", "240p"], ["144", "144p"]]), $t("화질을 알아서 낮추지 않고 이 화질로 고정해요 (영상에 없으면 그 아래 최고)"))}
       ${tog("dataSaver", $t("데이터 절약"), $t("480p 이하, 미리 받는 양을 줄여요"))}
@@ -1196,6 +1198,7 @@ export function settingsPage(page) {
       ${tog("dislikes", $t("싫어요 수 보기"), $t("Return YouTube Dislike 의 추정치"))}
     `],
     ["dearrow", "tune", "DeArrow", `
+      ${tog("hideThumbs",l("Nascondi miniature","Hide thumbnails"),l("Mostra i titoli ed evita di generare fotogrammi DeArrow.","Show titles and skip DeArrow frame generation."))}
       ${tog("dearrow", "DeArrow", $t("낚시성 제목과 썸네일을 사람들이 고친 것으로 바꿔요 (dearrow.ajay.app, 영상 ID 앞 4글자만 보내요)"))}
       ${tog("dearrowThumbs", $t("DeArrow 썸네일"), $t("사람들이 고른 장면을 썸네일로 써요 (이 서버를 거쳐 받아요)"))}
       ${daControls({ tog, row, sel })}`],
@@ -1211,9 +1214,6 @@ export function settingsPage(page) {
         <a class="sx-tile sx-server" href="/y/server.html" hidden><span class="sx-ic">${icon("gear")}</span><b>${$t("서버 설정")}</b></a>
         <button class="sx-tile sx-defaults" hidden><span class="sx-ic">${icon("tune")}</span><b>${$t("이 설정을 새 기기의 기본값으로")}</b></button>
       </div><input type="file" class="simpfile" hidden multiple accept=".json,.csv,.opml,.xml,.db,.txt,.html">`],
-    ["about", "info", $t("면책 조항"), `
-      <p class="sx-about">${esc($t("TubeHaus는 개인이 만든 무료 오픈소스 소프트웨어이고, 유튜브나 구글과 관계가 없어요. 영상을 저장하거나 배포하지 않고, 어떤 보증도 하지 않아요. 내려받은 영상은 본인이 보는 용도로만 쓰세요. 공유하거나 다시 올리는 건 그렇게 한 사람의 책임이에요. 사는 곳의 법과 연결하는 서비스의 약관에 맞게 써 주세요."))}
-      <a href="https://github.com/GoryNickel9/baldeddu-tv/tree/main" target="_blank" rel="noopener">Baldeddu TV · AGPL-3.0</a> · <a href="https://github.com/biolend83/tubehaus#disclaimer" target="_blank" rel="noopener">${$t("전체 면책 조항 보기")} · TubeHaus</a></p>`],
   ];
   page.innerHTML = `<div class="settings sx">
     <aside class="sx-nav"><h2>${$t("설정")}</h2><nav>${sections.map(([id, ic, t]) => `<button data-go="${id}" aria-controls="sx-${id}">${icon(ic)}<span>${t}</span></button>`).join("")}</nav></aside>
@@ -1235,13 +1235,11 @@ export function settingsPage(page) {
         } catch (e) { toast(e.status === 403 ? $t("서버 설정 페이지에서 비밀번호를 넣은 뒤 다시 해 보세요") : e.message); }
       };
     }
-    // the server's version at the bottom, linking to that release's notes
-    if (!SERVER_VERSION) return;
-    $("#sx-about", page)?.insertAdjacentHTML("beforeend", `<a class="sx-ver" href="${releaseUrl(SERVER_VERSION)}" target="_blank" rel="noopener">${esc($t("튜브하우스"))} v${esc(SERVER_VERSION)}</a>`);
   });
   setupDeArrow(page);
   recSettings(page);
   setupSettingsNav(page);
+  setupSubnav(page);
   const aiStatus = async () => {
     const status = $("[data-ai-status]", page);
     status.textContent = "";
@@ -1257,7 +1255,6 @@ export function settingsPage(page) {
     e.target.value = S.blockWords.join("\n");
     toast($t("저장됨"));
   };
-  $("[data-clear-speed]",page).onclick = () => { local.set("speedByChannel",{}); toast($t("저장됨")); };
   const timeLabel = () => {
     const d = local.get("viewDay", null);
     const n = d?.day === new Date().toDateString() ? Math.floor(d.seconds / 60) : 0;
