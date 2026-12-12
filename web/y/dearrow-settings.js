@@ -8,8 +8,9 @@ export const categoryName = id => ({ funny: l("Divertente","Funny"), creative: l
 export function daControls({ tog, row, sel }) {
   const html = options.map(([key, value, it, en, subIt, subEn, choices]) => {
     const title = l(it, en), sub = l(subIt, subEn) || "";
-    if (choices) return row(title, sel(key, choices.map(([k,a,b]) => [k,l(a,b)])), sub, "wide");
-    if (key === "daSaturation") return row(title, '<input type="number" min="0" max="100" step="1" data-k="daSaturation" value="' + (+s[key]) + '"> %');
+    if (choices) return row(title, sel(key, choices.map(([k,a,b]) => [k,l(a,b)])), sub, "wide da-choice");
+    if (key === "daSaturation") return row(title,
+      '<label class="da-percent"><input aria-label="' + title + ' (%)" type="number" min="0" max="100" step="1" data-k="daSaturation" value="' + (+s[key]) + '">%</label>');
     if (key.endsWith("Server")) return row(title, '<div class="da-endpoint"><input aria-label="' + title +
       '" maxlength="300" type="url" value="' + esc(s[key]) + '"><button data-save-da="' + key + '">' + l("Salva","Save") +
       '</button><button data-reset-da="' + key + '">' + l("Reimposta","Reset") + '</button></div>', "", "wide");

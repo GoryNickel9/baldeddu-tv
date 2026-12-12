@@ -4835,9 +4835,39 @@ class DeArrowFrames(unittest.TestCase):
 
     def test_bad_input_and_access(self):
         self.assertTrue(ts.personal("/api/p/yt/daframe"))
+        self.assertTrue(ts.personal("/api/p/yt/dapreview"))
         for change in ({"v": "x/../y"}, {"t": "-1"}, {"t": "1;run"}, {"t": "nan"}, {"t": "1234567"},
                        {"t": "1.9999"}):
             self.assertEqual(ts.dearrow_frame(dict(self.q, **change))[0], 400)
+            self.assertEqual(ts.dearrow_preview(dict(self.q, remote="1", **change))[0], 400)
+
+    def test_preview_serves_cached_frame_even_with_both_decoders_busy(self):
+        from unittest.mock import patch
+        with patch.object(ts, "_da_extract", return_value=self.jpeg) as extract, patch.object(ts, "dearrow_thumb") as proxy:
+            ts.dearrow_frame(dict(self.q, t="0.000"))
+            with ts._da_slots, ts._da_slots:
+                for remote in ("0", "1"):
+                    self.assertEqual(ts.dearrow_preview(dict(self.q, t="0", remote=remote)), (200, "image/jpeg", self.jpeg))
+                self.assertEqual(ts.dearrow_preview(self.q)[0], 404)
+            proxy.assert_not_called()
+            extract.assert_called_once()
+
+    def test_preview_requires_opt_in_and_does_not_cache_failures(self):
+        from unittest.mock import patch
+        q = dict(self.q, remote="1")
+        with patch.object(ts, "_da_extract", return_value=self.jpeg) as extract, patch.object(ts, "dearrow_thumb") as proxy:
+            for flag in ("0", "true", ""):
+                self.assertEqual(ts.dearrow_preview(dict(self.q, remote=flag))[0], 404)
+            proxy.assert_not_called()
+            proxy.return_value = (200, "image/webp", b"frame")
+            self.assertEqual(ts.dearrow_preview(q), proxy.return_value)
+            proxy.assert_called_once_with(q, timeout=2)
+            proxy.return_value = (404, "text/plain", b"no thumbnail")
+            self.assertEqual(ts.dearrow_preview(q)[0], 404)
+            extract.assert_not_called()
+            self.assertEqual(ts.dearrow_frame(self.q), (200, self.jpeg))
+            self.assertEqual(ts.dearrow_preview(q), (200, "image/jpeg", self.jpeg))
+            self.assertEqual(proxy.call_count, 2)
 
     def test_persistent_hit_normalized_time_eviction_and_expiration(self):
         from unittest.mock import patch

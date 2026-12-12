@@ -7,6 +7,7 @@ DA_MAX_HEADER = 256 << 10
 DA_MAX_JPEG = 512 << 10
 DA_CACHE_ENTRIES = 1024
 DA_CACHE_TTL = 7 * 86400
+DA_PREVIEW_TIMEOUT = 2
 _da_slots = threading.BoundedSemaphore(2)
 _da_lock = threading.Lock()
 _da_pending = {}
@@ -97,11 +98,30 @@ def _da_extract(vid, seconds):
     return proc.stdout if not proc.returncode and _da_jpeg(proc.stdout) else None
 
 
-def dearrow_frame(qs):
+def _da_frame_key(qs):
     vid, t = qs.get("v", ""), qs.get("t", "")
     if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", vid) or not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,3})?", t):
+        return None
+    return hashlib.sha256(("%s:%.3f" % (vid, float(t))).encode()).hexdigest()
+
+
+def dearrow_preview(qs):
+    """Private, cheap lookup. Only /daframe can occupy a decoder slot."""
+    key = _da_frame_key(qs)
+    if not key:
+        return 400, "text/plain", b"bad request"
+    cached = _da_cache(key)
+    if cached:
+        return 200, "image/jpeg", cached
+    if qs.get("remote") != "1":
+        return 404, "text/plain", b"not cached"
+    return dearrow_thumb(qs, timeout=DA_PREVIEW_TIMEOUT)
+
+
+def dearrow_frame(qs):
+    key = _da_frame_key(qs)
+    if not key:
         return 400, b"bad request"
-    key = hashlib.sha256(("%s:%.3f" % (vid, float(t))).encode()).hexdigest()
     cached = _da_cache(key)
     if cached:
         return 200, cached
@@ -119,7 +139,7 @@ def dearrow_frame(qs):
         return (200, cached) if cached else (503, b"unavailable")
     try:
         try:
-            jpeg = _da_extract(vid, float(t))
+            jpeg = _da_extract(qs["v"], float(qs["t"]))
         except (EngError, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError,
                 ArithmeticError, subprocess.SubprocessError, http.client.HTTPException) as ex:
             log("dearrow", "frame unavailable (%s)" % type(ex).__name__, every=60)

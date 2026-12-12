@@ -1,4 +1,4 @@
-import { settings, thumb, api, local, incognito } from "./util.js";
+import { settings, thumb, api, local, incognito, PUBLIC } from "./util.js";
 import { $t, LANG } from "./i18n.js";
 import { sha256Prefix } from "./sha256.js";
 import { serverAddress, defaults, presentation, pickBranding } from "./dearrow-policy.js";
@@ -16,14 +16,19 @@ export const channelKey = channel => "da.channel." + channel;
 function queue(limit) {
   let active = 0;
   const waiting = [];
-  return async task => {
+  const run = async task => {
     if (active >= limit) await new Promise(resolve => waiting.push(resolve));
-    active++;
+    else active++;
     try { return await task(); } catch { return null; }
-    finally { active--; waiting.shift()?.(); }
+    finally {
+      if (waiting.length) waiting.shift()();
+      else active--;
+    }
   };
+  run.busy = () => active >= limit;
+  return run;
 }
-const limited = queue(4), previews = queue(2);
+const limited = queue(4), previews = queue(6), extractions = queue(2);
 async function fetchPrefix(url) {
   const c = new AbortController();
   const timeout = setTimeout(() => c.abort(), 7500);
@@ -92,28 +97,31 @@ export function toggleOriginal(id) {
   refreshDeArrow(id);
 }
 
+const previewPath = "/api/p/yt/dapreview?";
+const frameQuery = (id, sec) => "v=" + id + "&t=" + (+sec.toFixed(3));
 export function remoteThumb(id, sec, s = settings, watch = location.pathname === "/watch") {
   if (s.daService === "off" || (s.daService === "lists" && watch)) return null;
   const host = serverAddress(s.daThumbServer) || defaults.daThumbServer;
-  const time = +sec.toFixed(3);
-  return host === defaults.daThumbServer ? "/api/p/yt/dathumb?v=" + id + "&t=" + time :
-    host + "/api/v1/getThumbnail?videoID=" + id + "&time=" + time;
+  if (host !== defaults.daThumbServer) return host + "/api/v1/getThumbnail?videoID=" + id + "&time=" + (+sec.toFixed(3));
+  return (PUBLIC ? "/api/p/yt/dathumb?" : previewPath + "remote=1&") + frameQuery(id, sec);
 }
 
 // The browser never enlarges a seek-bar sprite. Keep the original under a full-size
 // frame until it has decoded, and discard late results when the card changes.
-async function serverFrame(node, state, id, time) {
+async function serverFrame(node, state, url) {
   if (!current(node, state)) return;
   const frame = new Image();
   frame.className = "da-frame";
   frame.alt = "";
-  frame.src = "/api/p/yt/daframe?v=" + id + "&t=" + (+time.toFixed(3));
+  frame.src = url;
   await frame.decode();
   if (!current(node, state) || frame.naturalWidth < 1280 || frame.naturalHeight < 720) return;
   // A detached JPEG can finish loading before the document's imgfx listener sees it.
   frame.classList.add("ld");
   state.frame = frame;
   state.img.after(frame);
+  node.classList.remove?.("da-frame-pending");
+  return true;
 }
 
 function showImage(node, state, v, result) {
@@ -140,11 +148,15 @@ function showImage(node, state, v, result) {
   const pos = { start: 1, middle: 2, end: 3 }[result.kind];
   if (pos) { set(thumb(v.id, "hq" + pos)); return; }
   if (result.time == null) return;
+  const query = frameQuery(v.id, result.time);
   const render = () => {
-    if (typeof Image !== "undefined") previews(() => serverFrame(node, state, v.id, result.time));
+    if (!PUBLIC && current(node, state)) extractions(() => serverFrame(node, state, "/api/p/yt/daframe?" + query));
   };
   const url = remoteThumb(v.id, result.time, settings, globalThis.location?.pathname === "/watch");
-  if (url) set(url, render);
+  // Cached frames can pass slow extractions. A local-only lookup never opts in to the remote service.
+  if (url?.startsWith(previewPath) || (!url && !PUBLIC && extractions.busy())) {
+    previews(() => serverFrame(node, state, url || previewPath + query)).then(ok => { if (!ok) render(); });
+  } else if (url) set(url, render);
   else render();
 }
 
@@ -182,6 +194,7 @@ async function want(node) {
     if (!current(node, state)) return;
     const vote = preferences() ? local.get(voteKey(id), {}) : {};
     let result = presentation(v, data, s, vote);
+    if (s.dearrowThumbs) showImage(node, state, v, result);
     if (s.daTitles && s.daUntranslated && !result.custom) {
       const meta = await limited(() => api("/api/p/yt/dameta?kind=title&v=" + id, { quiet: true, ttl: 900000 }));
       if (!current(node, state)) return;
@@ -194,7 +207,6 @@ async function want(node) {
       t.textContent = result.text;
       t.title = $t("원래 제목: {0}", v.title);
     }
-    if (s.dearrowThumbs) showImage(node, state, v, result);
     if (s.daAlways || original.has(id) || s.daOriginal || result.text !== v.title || (img && (result.kind !== "original" || s.daSaturation !== 100))) compare(node, state, id);
   } catch { if (current(node, state)) restore(node); }
   finally {

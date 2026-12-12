@@ -460,10 +460,14 @@ class H(BaseHTTPRequestHandler):
             return self.send(400 if d.get("error") else 200, d)
         if p.endswith("/yt/dameta"):
             return self.send(*dearrow_meta(self.qs()))
-        if p.endswith("/yt/daframe"):
-            code, body = dearrow_frame(self.qs())
+        if p.endswith(("/yt/daframe", "/yt/dapreview")):
+            if p.endswith("/yt/dapreview"):
+                code, ctype, body = dearrow_preview(self.qs())
+            else:
+                code, body = dearrow_frame(self.qs())
+                ctype = "image/jpeg" if code == 200 else "text/plain"
             self.send_response(code)
-            self.send_header("Content-Type", "image/jpeg" if code == 200 else "text/plain")
+            self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "private, max-age=604800" if code == 200 else "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()

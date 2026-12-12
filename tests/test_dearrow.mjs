@@ -8,6 +8,19 @@ globalThis.dispatchEvent = events.dispatchEvent.bind(events);
 globalThis.MutationObserver = class { observe() {} };
 const title = { textContent: "Original", title: "Original", getAttribute(k) { return this[k]; } };
 const image = { src: "/original.jpg", getAttribute(k) { return this[k]; } };
+let frame = null, size = 1280, miss = false, hold;
+const requests = [];
+image.after = node => { frame = node; };
+globalThis.Image = class {
+  classList = new Set();
+  constructor() { this.naturalWidth = size; this.naturalHeight = size * 9 / 16; }
+  async decode() {
+    requests.push(this.src);
+    if (hold) await hold;
+    if (miss && this.src.includes("/dapreview?")) throw Error("not cached");
+  }
+  remove() { frame = null; }
+};
 const card = {
   dataset: { vid: "dQw4w9WgXcQ" }, isConnected: true, classList: new Set(),
   matches: () => false, querySelector: s => s === ".t" ? title : image,
@@ -42,13 +55,20 @@ settings.dearrow = true;
 await tick();
 assert.equal(calls, 3);
 assert.equal(title.textContent, "The iPhone");
-assert.equal(image.src, "/api/p/yt/dathumb?v=dQw4w9WgXcQ&t=0");
+const preview = "/api/p/yt/dapreview?remote=1&v=dQw4w9WgXcQ&t=0";
+const extraction = "/api/p/yt/daframe?v=dQw4w9WgXcQ&t=0";
+assert.deepEqual(requests, [preview]);
+assert.equal(frame.src, preview);
+assert.equal(image.src, "/original.jpg");
 settings.dearrowThumbs = false;
 await tick();
+assert.equal(frame, null);
 assert.equal(title.textContent, "The iPhone");
 assert.equal(image.src, "/original.jpg");
+settings.daThumbServer = "https://cdn.example";
 settings.dearrowThumbs = true;
 await tick();
+assert.equal(image.src, "https://cdn.example/api/v1/getThumbnail?videoID=dQw4w9WgXcQ&time=0");
 image.onerror();
 assert.equal(image.src, "/original.jpg");
 settings.dearrow = true;
@@ -57,41 +77,46 @@ await tick();
 assert.equal(title.textContent, "Original");
 assert.equal(title.title, "Original");
 assert.equal(image.src, "/original.jpg");
-console.log("dearrow: ok");
 
 // A rejected thumbnail must leave the original in place until the 720p frame is ready.
-let frame = null, size = 160;
-image.after = node => { frame = node; };
-globalThis.Image = class {
-  classList = new Set();
-  constructor() { this.naturalWidth = size; this.naturalHeight = size * 9 / 16; }
-  async decode() {}
-  remove() { frame = null; }
-};
+settings.daThumbServer = "https://dearrow-thumb.ajay.app";
+size = 160;
 card.dataset.daLength = "120";
 settings.daFallback = "random";
 settings.dearrow = true;
 await tick();
-image.onerror();
-await tick();
+assert.deepEqual(requests.slice(-2), [preview, extraction]);
 assert.equal(image.src, "/original.jpg");
 assert.equal(frame, null);
 size = 1280;
+requests.length = 0;
 settings.daService = "off";
 await tick();
-assert.equal(frame.src, "/api/p/yt/daframe?v=dQw4w9WgXcQ&t=0");
+assert.deepEqual(requests, [extraction]);
+assert.equal(frame.src, extraction);
 settings.dearrow = false;
 assert.equal(frame, null);
 assert.equal(image.src, "/original.jpg");
 settings.daService = "all";
+miss = true;
 settings.dearrow = true;
 await tick();
-assert.equal(frame, null);
-image.onerror();
-await tick();
+assert.deepEqual(requests.slice(-2), [preview, extraction]);
 assert.equal(frame.naturalWidth, 1280);
 assert(frame.classList.has("ld"), "a decoded frame must be visible with imgfx enabled");
 settings.dearrow = false;
+
+// Changing settings while a miss is in flight must not start an extraction.
+let release;
+hold = new Promise(resolve => { release = resolve; });
+requests.length = 0;
+settings.dearrow = true;
+await tick();
+settings.dearrow = false;
+release();
+await tick();
+assert.deepEqual(requests, [preview]);
+assert.equal(frame, null);
 
 const { remoteThumb, preferences } = await import("../web/y/dearrow.js");
 assert.equal(remoteThumb(id, 1, { daService:"off" }, false), null);
@@ -101,3 +126,4 @@ globalThis.sessionStorage = { getItem: () => "1" };
 assert.equal(preferences(), false);
 settings.daPrivateVotes = true;
 assert.equal(preferences(), true);
+console.log("dearrow: ok");

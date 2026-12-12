@@ -76,14 +76,14 @@ def dearrow_meta(qs):
         return 502, {"error": "preview unavailable"}
 
 
-def dearrow_thumb(qs):
+def dearrow_thumb(qs, timeout=15):
     """(status, content type, bytes)"""
     vid, t = qs.get("v") or "", qs.get("t") or ""
     if not re.fullmatch(r"[\w-]{11}", vid) or not re.fullmatch(r"\d{1,6}(\.\d{1,6})?", t):
         return 400, "text/plain", b"bad request"
     url = DEARROW_THUMB + "?" + urllib.parse.urlencode({"videoID": vid, "time": t})
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "TubeHaus"}), timeout=15) as r:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "TubeHaus"}), timeout=timeout) as r:
             ctype = r.headers.get("Content-Type") or ""
             body = r.read(2_000_000)
             if r.status != 200 or not ctype.startswith("image/") or not body:

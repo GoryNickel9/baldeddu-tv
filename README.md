@@ -28,7 +28,9 @@ Sul web apri **Impostazioni → DeArrow**. Nel client Android le opzioni sono in
 
 Se la comunità non ha scelto un titolo, l’app normalizza il testo di YouTube. Se manca la miniatura, sceglie un istante stabile per quel video, usando il suggerimento di SponsorBlock quando disponibile. Puoi mantenere gli originali dalle impostazioni.
 
-Se il servizio miniature di DeArrow non risponde, il server di Baldeddu TV cerca un flusso H.264 da 1280 × 720, legge l’indice MP4 e scarica solo il segmento necessario. FFmpeg estrae il fotogramma richiesto. Se manca il formato adatto, il server è occupato o l’estrazione fallisce, resta la miniatura originale. Il server esegue al massimo due estrazioni alla volta e conserva fino a 1024 JPEG in `dearrow-frames.sqlite3` nella cartella dati. Riutilizza ogni fotogramma per sette giorni.
+Sul web, con il servizio miniature predefinito e una libreria sul server, Baldeddu TV cerca prima in cache il video e l’istante scelto. Se trova il fotogramma, lo mostra senza contattare il servizio miniature. Altrimenti interroga DeArrow con un timeout di rete di 2 secondi. In **Solo locale** salta la richiesta esterna. Le istanze pubbliche e gli ospiti non hanno accesso alla cache privata.
+
+Se occorre estrarre un fotogramma, il server cerca un flusso H.264 da 1280 × 720, legge l’indice MP4 e scarica solo il segmento necessario. FFmpeg estrae il fotogramma richiesto. Se manca il formato adatto, il server è occupato o l’estrazione fallisce, resta la miniatura originale. Il server esegue al massimo due estrazioni alla volta e conserva fino a 1024 JPEG in `dearrow-frames.sqlite3` nella cartella dati. Riutilizza ogni fotogramma per sette giorni.
 
 La ricerca delle proposte invia al server dati i primi quattro caratteri dell’hash dell’ID del video. La generazione remota delle miniature comunica al servizio l’ID completo e l’istante scelto. I due indirizzi HTTPS hanno comandi **Salva** e **Reimposta** separati. Sul web, il server dati personalizzato deve consentire le richieste dal dominio dell’app tramite CORS.
 

@@ -2086,6 +2086,16 @@ html[dir="rtl"].tv body[data-route="watch"] { padding-right: 0; }
 /* DeArrow controls and local storyboard crop */
 .da-options { min-width: 0; border: 0; margin: 0; padding: 0; }
 .da-options:disabled { opacity: .55; }
+.da-options .sx-tx { max-width: 100%; overflow-wrap: anywhere; }
+.da-percent { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.da-percent input { width: 5.5em; box-sizing: border-box; }
+.da-choice .sx-sel, .da-choice .sx-sel select { max-width: 100%; }
+@media (min-width: 641px) {
+  .da-choice.sx-row.wide > .sx-tx { flex: 1 1 260px; }
+}
+@media (max-width: 640px) {
+  .da-choice .sx-sel select { width: 100%; }
+}
 .da-options summary, .da-panel summary { cursor: pointer; padding: 12px 0; }
 .da-options input:not(.sw), .da-panel :is(input, select) { color: var(--fg); background: var(--bg2); border: 1px solid var(--fg3); border-radius: 10px; padding: 9px; max-width: 100%; }
 .da-endpoint, .da-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; }
