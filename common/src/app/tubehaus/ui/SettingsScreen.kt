@@ -76,40 +76,66 @@ val UNDER_PARTS = listOf(
     "description" to "Description",
 )
 
-const val VERSION = "1.0.8"
+const val VERSION = "1.0.9"
 
-/** Settings' categories, as cards on its first page: key, icon, title, what is inside */
-private class Cat(val key: String, val icon: Symbol, val title: String, val sub: String)
+/** The same sections drive the phone pills, tablet menu, TV cards and search results. */
+private class Cat(val key: String, val sub: String) {
+    val icon = catIcon(key)
+    val title = catTitle(key)
+}
 
-private fun cats(app: AppState) = listOfNotNull(
-    Cat("display", Sym.Palette, "Display & theme", "Theme, text size, tabs"),
-    Cat("language", Sym.Language, "Language & region", "The app's language, the region of videos"),
-    Cat("player", Sym.PlayCircle, daText("Riproduci", "Playback"), "Speed, autoplay, captions, background play"),
-    Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
-    Cat("focus", Sym.Feed, daText("Contenuti e pause", "Content and breaks"), daText("Filtri video e tempo di visione", "Video filters and watch time")),
-    Cat("home", Sym.Home, "Home", "Continue watching, Shorts, your interests, its rows"),
-    Cat("cast", Sym.Cast, "TV mode", daText("Telecomando e dispositivi", "Remote and devices")),
-    Cat("sponsor", Sym.Extension, "SponsorBlock", daText("Segmenti da saltare", "Segments to skip")),
-    if (app.platform.name != "android") Cat("integrations", Sym.Extension, "Integrations", "Extensions") else null,
-    Cat("dearrow", Sym.Tune, "DeArrow", daText("Titoli e miniature", "Titles and thumbnails")),
-    Cat("stats", Sym.BarChart, daText("Statistiche", "Statistics"), daText("Attività dell’account", "Account activity")),
-    Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
-    // the computer's own: only where TubeHaus has a tray icon (Windows)
-    if (app.platform.hasTray) Cat("system", Sym.Tune, "System", if (app.platform.canAutostart) "Start with Windows, the tray, new video notifications" else "The tray, new video notifications")
-    else if (app.platform.canStayOnTop) Cat("system", Sym.Tune, "System", "Always on top") else null,
-    Cat("about", Sym.Info, "About", if (app.platform.name == "android") "Check for updates" else "Version, updates, source code"),
+internal val androidSettingsOrder = listOf(
+    "look", "home", "focus", "player", "sound", "cast", "cc",
+    "sponsor", "dearrow", "stats", "data", "about",
 )
+
+private fun cats(app: AppState): List<Cat> {
+    val android = app.platform.name == "android"
+    val order = if (android) androidSettingsOrder else listOfNotNull(
+        "display", "language", "player", "music", "focus", "home", "cast", "sponsor", "integrations",
+        "dearrow", "stats", "data", "system".takeIf { app.platform.hasTray || app.platform.canStayOnTop }, "about",
+    )
+    return order.map { key ->
+        Cat(key, when (key) {
+            "look" -> daText("Lingua, tema e schede", "Language, theme and tabs")
+            "display" -> "Theme, text size, tabs"
+            "language" -> "The app's language, the region of videos"
+            "player" -> if (android) daText("Velocità, qualità e controlli", "Speed, quality and controls")
+                else "Speed, autoplay, captions, background play"
+            "music" -> "Sound only, lyrics"
+            "sound" -> daText("Qualità audio, effetti e musica", "Sound quality, effects and music")
+            "cc" -> daText("Traduzione, dimensioni e posizione", "Translation, size and position")
+            "focus" -> daText("Filtri video e tempo di visione", "Video filters and watch time")
+            "home" -> "Continue watching, Shorts, your interests, its rows"
+            "cast" -> daText("Telecomando e dispositivi", "Remote and devices")
+            "sponsor" -> daText("Segmenti da saltare", "Segments to skip")
+            "integrations" -> "Extensions"
+            "dearrow" -> daText("Titoli e miniature", "Titles and thumbnails")
+            "stats" -> daText("Attività dell’account", "Account activity")
+            "data" -> "History, import and export, TubeHaus server"
+            "system" -> when {
+                !app.platform.hasTray -> "Always on top"
+                app.platform.canAutostart -> "Start with Windows, the tray, new video notifications"
+                else -> "The tray, new video notifications"
+            }
+            "about" -> if (android) "Check for updates" else "Version, updates, source code"
+            else -> ""
+        })
+    }
+}
 
 fun catTitleOf(key: String) = catTitle(key)
 
 private fun catIcon(key: String): Symbol = when (key) {
-    "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
+    "look", "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
     "music" -> Sym.Music; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "cast" -> Sym.Cast; "dearrow" -> Sym.Tune
+    "sound" -> Sym.VolumeUp; "cc" -> Sym.ClosedCaption
     "sponsor" -> Sym.Extension; "stats" -> Sym.BarChart
     "data" -> Sym.Database; "home" -> Sym.Home; "system" -> Sym.Tune; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
+    "look" -> daText("Aspetto", "Appearance"); "sound" -> tr("Sound"); "cc" -> tr("Captions")
     "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> daText("Riproduci", "Playback")
     "quality" -> tr("Quality"); "transfer" -> tr("Import and export"); "music" -> tr("Music"); "focus" -> daText("Contenuti e pause", "Content and breaks"); "home" -> tr("Home"); "integrations" -> tr("Integrations"); "dearrow" -> "DeArrow"
     "cast" -> tr("TV mode"); "sponsor" -> "SponsorBlock"; "stats" -> daText("Statistiche", "Statistics")
@@ -139,7 +165,7 @@ private fun TvSettingsScreen(app: AppState) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(cats(app), key = { it.key }) { c ->
-                        CatCard(c.icon, tr(c.title), tr(c.sub)) { app.go(Screen.SettingsPage(c.key)) }
+                        CatCard(c.icon, c.title, tr(c.sub)) { app.go(Screen.SettingsPage(c.key)) }
                     }
                 }
             } else SettingsRows(app, null, q.trim())
@@ -154,12 +180,14 @@ fun SettingsPageScreen(app: AppState, key: String) {
     if (!app.platform.tv) { SettingsHome(app, key); return }
     Narrow {
         Column(Modifier.fillMaxSize()) {
-            SettingsRows(app, categoryFor(key), "", start = key)
+            SettingsRows(app, categoryFor(key, app.platform.name == "android"), "", start = key)
         }
     }
 }
 
-private fun categoryFor(start: String?) = when (start) {
+internal fun categoryFor(start: String?, android: Boolean) = when (start) {
+    "display", "language" -> if (android) "look" else start
+    "music" -> if (android) "sound" else start
     "wellbeing" -> "focus"
     "quality" -> "player"
     "transfer" -> "data"
@@ -168,9 +196,9 @@ private fun categoryFor(start: String?) = when (start) {
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsHome(app: AppState, start: String?) {
-    val all = remember { cats(app) }
+    val all = remember(L.lang) { cats(app) }
     var selected by rememberSaveable(start) {
-        val key = categoryFor(start)
+        val key = categoryFor(start, app.platform.name == "android")
         mutableStateOf(all.firstOrNull { it.key == key }?.key ?: all.first().key)
     }
     var q by rememberSaveable(start) { mutableStateOf("") }
@@ -240,7 +268,7 @@ private fun NavButton(k: Cat, on: Boolean, pill: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(if (on) k.icon.fill else k.icon.outline, null, Modifier.size(if (pill) 17.dp else 20.dp), tint = if (on) accent else c.onSurfaceVariant)
-        Text(tr(k.title), fontSize = if (pill) 13.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(k.title, fontSize = if (pill) 13.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (on) c.onSurface else c.onSurfaceVariant, modifier = Modifier.padding(start = if (pill) 7.dp else 12.dp))
     }
 }
@@ -273,7 +301,19 @@ fun minutesText(min: Long): String =
  * Adds the rows of one category ([cat]) or, while searching ([q]), the rows whose words match it,
  * under the name of their category.
  */
-private class Rows(val scope: LazyListScope, val cat: String?, val q: String, val tv: Boolean) {
+private class Rows(val scope: LazyListScope, val cat: String?, val q: String, val tv: Boolean, val android: Boolean) {
+    // Shared controls can live under different headings on Android. Collect matching rows
+    // so search still shows each Android section once, in the same order as its menu.
+    private val matches = if (android && q.isNotEmpty())
+        mutableMapOf<String, MutableList<@Composable () -> Unit>>() else null
+    fun showMatches() {
+        val sections = matches ?: return
+        for (c in androidSettingsOrder) {
+            val rows = sections[c] ?: continue
+            enter(c)
+            for (row in rows) add(row)
+        }
+    }
     private var n = 0
     private var lastCat: String? = null
     var count = 0
@@ -303,10 +343,15 @@ private class Rows(val scope: LazyListScope, val cat: String?, val q: String, va
         enter(c)
         head { Group(title) }
     }
-    fun row(c: String, words: String, content: @Composable () -> Unit) {
+    fun row(category: String, words: String, content: @Composable () -> Unit) {
+        val c = categoryFor(category, android) ?: return
         val show = if (q.isEmpty()) cat == null || c == cat else q.split(' ').filter { it.isNotBlank() }.all { words.contains(it, ignoreCase = true) }
         if (!show) return
         count++
+        if (matches != null) {
+            matches.getOrPut(c) { mutableListOf() }.add(content)
+            return
+        }
         enter(c)
         add(content)
     }
@@ -387,7 +432,7 @@ private fun SettingsRows(
     val devices = remember { if (app.platform.player.hasVolume) app.platform.player.audioDevices() else emptyList() }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         head()
-        val r = Rows(this, cat, q, app.platform.tv)
+        val r = Rows(this, cat, q, app.platform.tv, android)
         if (activeHome != null) r.row("home", "") {
             SettingsTabs(activeHome, listOf(
                 "look" to daText("Aspetto Home", "Home layout"),
@@ -424,11 +469,30 @@ private fun SettingsRows(
             ), locked = !s.dearrow) { arrowTab = it }
         }
         // ------------------------------------------------------------------ display
+        fun languageRows() {
+            r.row("language", tr("Language") + " language") { Choice(tr("Language"), LANGS.firstOrNull { it.first == s.lang }?.second ?: "English", LANGS) { c -> set { it.copy(lang = c) } } }
+            r.row("language", tr("Region") + " region country") {
+                SItem(tr("Region"), s.region.ifEmpty { app.platform.deviceRegion() + " (" + tr("from this device") + ")" }) { dialog = "region" }
+            }
+        }
+        fun musicTab() {
+            r.row("display", tr("Music tab") + " music tabs") {
+                Toggle(tr("Music tab"), tr("Music in the tabs"), !s.hideMusicTab) { b -> set { it.copy(hideMusicTab = !b) } }
+            }
+        }
+        fun shortsVisibility(section: String) {
+            r.row(section, tr("Hide Shorts")) { Toggle(tr("Hide Shorts"), tr("No Shorts tab, no Shorts in lists"), s.hideShorts || s.calm) { b -> set { it.copy(hideShorts = b) } } }
+        }
+        if (android) languageRows()
         run {
             val themes = listOf(AppTheme.LIGHT.id.toString() to tr("Light"), AppTheme.DARK.id.toString() to tr("Dark"),
                 AppTheme.GLASS.id.toString() to tr("Glass"))
             r.row("display", tr("Theme") + themes.joinToString(" ") { it.second }) {
                 Seg(tr("Theme"), s.dark.toString(), themes) { c -> set { it.copy(dark = c.toInt()) } }
+            }
+            if (android) {
+                musicTab()
+                shortsVisibility("look")
             }
             if (!app.platform.tv) r.row("display", tr("Corners") + " round rounded square shape radius") {
                 val steps = listOf("0" to tr("Square"), "50" to tr("Less round"), "100" to tr("Normal"), "150" to tr("Rounder"), "200" to tr("Round"))
@@ -449,13 +513,16 @@ private fun SettingsRows(
         if (touch) r.row("display", tr("Hide the tabs while scrolling") + tr("The tabs and the top bar slide away as you scroll down")) {
             Toggle(tr("Hide the tabs while scrolling"), tr("The tabs and the top bar slide away as you scroll down"), s.autoHideNav) { b -> set { it.copy(autoHideNav = b) } }
         }
-        // the mini player: the bar above the tabs, or the video alone floating over the page (YouTube's), resizable
-        if (touch && !app.platform.tv) r.row("display", tr("Floating mini player") + " miniplayer mini player resize") {
-            Toggle(tr("Floating mini player"), tr("The video keeps playing in a small window over the page. Drag it, pinch or pull its corner to resize it"), s.miniFloat) { b -> set { it.copy(miniFloat = b) } }
+        fun miniPlayerRows(section: String) {
+            // the mini player: the bar above the tabs, or the video alone floating over the page (YouTube's), resizable
+            if (touch && !app.platform.tv) r.row(section, tr("Floating mini player") + " miniplayer mini player resize") {
+                Toggle(tr("Floating mini player"), tr("The video keeps playing in a small window over the page. Drag it, pinch or pull its corner to resize it"), s.miniFloat) { b -> set { it.copy(miniFloat = b) } }
+            }
+            if (!app.platform.tv) r.row(section, tr("Title under the mini player") + " miniplayer details") {
+                Toggle(tr("Title under the mini player"), tr("Off: the video alone, its buttons on it when tapped"), s.miniDetails) { b -> set { it.copy(miniDetails = b) } }
+            }
         }
-        if (!app.platform.tv) r.row("display", tr("Title under the mini player") + " miniplayer details") {
-            Toggle(tr("Title under the mini player"), tr("Off: the video alone, its buttons on it when tapped"), s.miniDetails) { b -> set { it.copy(miniDetails = b) } }
-        }
+        if (!android) miniPlayerRows("display")
         if (touch) r.row("display", tr("Search box at the bottom") + tr("Within reach of your thumb")) {
             Toggle(tr("Search box at the bottom"), tr("Within reach of your thumb"), s.searchAtBottom) { b -> set { it.copy(searchAtBottom = b) } }
         }
@@ -475,9 +542,7 @@ private fun SettingsRows(
             Toggle(tr("Neon frame"), tr("Lights running round the video playing, in its list"), !s.noNeon) { b -> set { it.copy(noNeon = !b) } }
         }
         // things some people would rather not see (#57)
-        r.row("display", tr("Music tab") + " music tabs") {
-            Toggle(tr("Music tab"), tr("Music in the tabs"), !s.hideMusicTab) { b -> set { it.copy(hideMusicTab = !b) } }
-        }
+        if (!android) musicTab()
         // wherever there is a side menu (a computer, a tablet; not a phone or a TV): pages of the library added to it, below its tabs
         if (!compact && !app.platform.tv) for (key in RAIL_EXTRAS) {
             val t = railExtra(key) ?: continue
@@ -494,18 +559,20 @@ private fun SettingsRows(
         r.row("display", tr("Opening animation") + " intro logo animation start splash") {
             Toggle(tr("Opening animation"), tr("The TubeHaus logo for about two seconds when the app opens"), !s.noIntro) { b -> set { it.copy(noIntro = !b) } }
         }
-        // ------------------------------------------------------------------ language
-        r.row("language", tr("Language") + " language") { Choice(tr("Language"), LANGS.firstOrNull { it.first == s.lang }?.second ?: "English", LANGS) { c -> set { it.copy(lang = c) } } }
-        r.row("language", tr("Region") + " region country") {
-            SItem(tr("Region"), s.region.ifEmpty { app.platform.deviceRegion() + " (" + tr("from this device") + ")" }) { dialog = "region" }
-        }
+        if (!android) languageRows()
         // ------------------------------------------------------------------ player
+        fun calmMode(section: String) {
+            r.row(section, tr("Calm mode") + tr("No view counts, no Shorts, nothing plays by itself")) { Toggle(tr("Calm mode"), tr("No view counts, no Shorts, nothing plays by itself"), s.calm) { b -> set { it.copy(calm = b) } } }
+        }
         if (activePlayer == null || activePlayer == "general") {
-            r.row("player", tr("Default speed") + " speed") {
-                val now = if (s.speed == 1f) tr("Normal") else speedText(s.speed)
-                if (app.platform.tv) Choice(tr("Default speed"), now, (SPEEDS + s.speed).distinct().sorted().map { "$it" to if (it == 1f) tr("Normal") else speedText(it) }) { c -> set { it.copy(speed = c.toFloat()) } }
-                else SItem(tr("Default speed"), now) { dialog = "speed" }
+            fun defaultSpeed() {
+                r.row("player", tr("Default speed") + " speed") {
+                    val now = if (s.speed == 1f) tr("Normal") else speedText(s.speed)
+                    if (app.platform.tv) Choice(tr("Default speed"), now, (SPEEDS + s.speed).distinct().sorted().map { "$it" to if (it == 1f) tr("Normal") else speedText(it) }) { c -> set { it.copy(speed = c.toFloat()) } }
+                    else SItem(tr("Default speed"), now) { dialog = "speed" }
+                }
             }
+            if (android) calmMode("player") else defaultSpeed()
             r.row("player", tr("Autoplay") + tr("Play the next video when one ends; off, a Short you open plays alone")) {
                 // Calm mode stops it: the switch says so instead of looking on (#186)
                 Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends; off, a Short you open plays alone"), s.autoplay && !s.calm) { b ->
@@ -516,20 +583,22 @@ private fun SettingsRows(
                 Toggle(daText("Riprendi dall’ultima posizione", "Resume from last position"),
                     daText("Se disattivata, la cronologia resta disponibile.", "Turning this off preserves your history."), s.resumePlayback) { b -> set { it.copy(resumePlayback = b) } }
             }
-            r.row("player", daText("Traduzione automatica sottotitoli", "Automatic subtitle translation")) {
+            if (android) defaultSpeed()
+            val captions = if (android) "cc" else "player"
+            r.row(captions, daText("Traduzione automatica sottotitoli", "Automatic subtitle translation")) {
                 Toggle(daText("Traduzione automatica sottotitoli", "Automatic subtitle translation"),
                     daText("Se manca la lingua scelta, richiedi la traduzione a YouTube.", "Request a YouTube translation when your language is unavailable."), s.autoTranslate) { b -> set { it.copy(autoTranslate = b) } }
             }
-            r.row("player", tr("Captions") + " subtitles") { Toggle(tr("Captions"), tr("Turn captions on when a video has them"), s.captions) { b -> set { it.copy(captions = b) } } }
+            r.row(captions, tr("Captions") + " subtitles") { Toggle(tr("Captions"), tr("Turn captions on when a video has them"), s.captions) { b -> set { it.copy(captions = b) } } }
             // the look of the captions, as in the web player's caption menu, plus where they sit (#54)
-            r.row("player", tr("Caption size") + " subtitles captions text") {
+            r.row(captions, tr("Caption size") + " subtitles captions text") {
                 Choice(tr("Caption size"), "${s.captionSize}%", listOf(50, 75, 100, 150, 200).map { "$it" to "$it%" }) { c -> set { it.copy(captionSize = c.toInt()) } }
             }
-            r.row("player", tr("Caption background") + " subtitles captions box") {
+            r.row(captions, tr("Caption background") + " subtitles captions box") {
                 Choice(tr("Caption background"), "${s.captionBg}%", listOf(0, 50, 75, 100).map { "$it" to "$it%" }) { c -> set { it.copy(captionBg = c.toInt()) } }
             }
             val capPos = listOf("0" to tr("At the bottom"), "1" to tr("A little higher"), "2" to tr("At the top"))
-            r.row("player", tr("Caption position") + " subtitles captions") {
+            r.row(captions, tr("Caption position") + " subtitles captions") {
                 Choice(tr("Caption position"), (capPos.getOrNull(s.captionPos) ?: capPos[0]).second, capPos) { c -> set { it.copy(captionPos = c.toInt()) } }
             }
             if (app.platform.touch) r.row("player", tr("Full screen picture") + " fit fill stretch zoom aspect") {
@@ -556,25 +625,33 @@ private fun SettingsRows(
                 val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")
                 Choice(tr("Video codec"), opts.firstOrNull { it.first == s.codec }?.second ?: tr("Automatic"), opts) { c -> val was = s.codec; set { it.copy(codec = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
             }
-            r.row("player", tr("Sound quality") + " audio opus m4a aac bitrate") {
+            val audio = if (android) "sound" else "player"
+            r.row(audio, tr("Sound quality") + " audio opus m4a aac bitrate") {
                 val opts = listOf("" to tr("Best"), "opus" to "Opus", "m4a" to "M4A (AAC)", "low" to tr("Data saver"))
                 Choice(tr("Sound quality"), opts.firstOrNull { it.first == s.audioQuality }?.second ?: tr("Best"), opts) { c -> val was = s.audioQuality; set { it.copy(audioQuality = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
             }
             r.row("player", tr("Video codec") + " codec") {
                 Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
             }
-            if (devices.isNotEmpty()) r.row("player", tr("Sound output") + " audio speaker headphones") {
+            if (devices.isNotEmpty()) r.row(audio, tr("Sound output") + " audio speaker headphones") {
                 // the desktop: which speaker or headphones (#46)
                 val opts = listOf("" to tr("System default")) + devices.filter { it.first != "auto" }.map { (n, d) -> n to d.ifEmpty { n } }
                 Choice(tr("Sound output"), opts.firstOrNull { it.first == s.audioDevice }?.second ?: s.audioDevice, opts) { c -> set { it.copy(audioDevice = c) } }
             }
             if (app.platform.player.canSound) {
-                r.row("player", tr("Loudness matching") + " volume loudness normalize") {
+                r.row(audio, tr("Loudness matching") + " volume loudness normalize") {
                     Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
                 }
             }
         }
+        fun replayHeatmap() {
+            r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
+        }
         if (activePlayer == null || activePlayer == "controls") {
+            if (android) {
+                miniPlayerRows("player")
+                replayHeatmap()
+            }
             // a long video in chapters (an album's tracks) gone through like a list
             r.row("player", tr("Next and Previous by chapters") + " chapters tracks album skip next previous double press") {
                 Toggle(tr("Next and Previous by chapters"), tr("In a video split into chapters, such as an album: Next goes to the next chapter, and pressed twice quickly to the next video. Previous goes back to the start of the chapter, or near its start to the one before"),
@@ -666,7 +743,7 @@ private fun SettingsRows(
                     }, Modifier.width(140.dp).padding(top = 8.dp), singleLine = true, suffix = { Text("MB") })
                 }
             }
-            r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
+            if (!android) replayHeatmap()
             r.row("player", tr("Moments from comments") + " timestamps comments chapters") {
                 Toggle(tr("Moments from comments"), tr("Times people mention in the top comments show as dots on the seek bar with what they said, and a comment that lists the parts gives chapters"), s.commentMoments) { b -> set { it.copy(commentMoments = b) } }
             }
@@ -680,6 +757,7 @@ private fun SettingsRows(
                 SItem(tr("Equalizer & effects"), tr("Presets and a 10-band equalizer, stereo width, balance, night mode")) { app.playback.soundOpen = true }
             }
         }
+        if (android) r.group("sound", tr("Music"))
         r.row("music", tr("Sound only for music") + " audio data") {
             Toggle(tr("Sound only for music"), tr("Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back."), s.musicAudioOnly) { b -> set { it.copy(musicAudioOnly = b) } }
         }
@@ -697,7 +775,7 @@ private fun SettingsRows(
         }
         // ------------------------------------------------------------------ focus
         if (activeFocus != "time") {
-            r.row("focus", tr("Calm mode") + tr("No view counts, no Shorts, nothing plays by itself")) { Toggle(tr("Calm mode"), tr("No view counts, no Shorts, nothing plays by itself"), s.calm) { b -> set { it.copy(calm = b) } } }
+            if (!android) calmMode("focus")
             r.row("focus", daText("Traduci i titoli", "Translate titles")) {
                 Toggle(daText("Traduci i titoli", "Translate titles"),
                     daText("I titoli in altri alfabeti passano dal server collegato a Google. Esclusa la navigazione in incognito.",
@@ -717,7 +795,7 @@ private fun SettingsRows(
             r.row("focus", tr("Turn off the subscription feed")) { Toggle(tr("Turn off the subscription feed"), tr("Subscriptions shows your channels, not their new videos"), s.subsFeedOff) { b -> set { it.copy(subsFeedOff = b) } } }
             r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }
             r.row("focus", tr("Shorts from the same channel")) { Toggle(tr("Shorts from the same channel"), tr("A Short opened on a channel goes on with that channel's Shorts"), s.shortsSameChannel) { b -> set { it.copy(shortsSameChannel = b) } } }
-            r.row("focus", tr("Hide Shorts")) { Toggle(tr("Hide Shorts"), tr("No Shorts tab, no Shorts in lists"), s.hideShorts || s.calm) { b -> set { it.copy(hideShorts = b) } } }
+            if (!android) shortsVisibility("focus")
             r.row("focus", tr("Hide videos with these words") + " filter block keyword mute words channel") {
                 // a word per comma; a video whose title or channel has one is left out of every list but your own
                 var text by remember { mutableStateOf(s.blockWords.joinToString(", ")) }
@@ -794,6 +872,14 @@ private fun SettingsRows(
             }
         }
         if (activeHome == null || activeHome == "content") {
+            fun focusedHome() {
+                r.row("home", tr("Focused Home") + " focused narrow diversity explore") {
+                    Toggle(tr("Focused Home"), tr("Only videos close to what you watch and subscribe to: no starter topics or exploring. Discover still has the rest"), s.homeFocused) { b ->
+                        set { it.copy(homeFocused = b) }; app.rec.clearCache(); HomeCtl.changed()
+                    }
+                }
+            }
+            if (android) focusedHome()
             r.row("home", daText("Tendenze", "Trending")) {
                 Toggle(daText("Tendenze nella Home", "Trending on Home"),
                     daText("Disattivate nella Home mirata. Scopri resta disponibile.", "Off in Focused Home. Discover stays available."),
@@ -804,11 +890,7 @@ private fun SettingsRows(
                     set { it.copy(homeMusic = b) }; clearHome()
                 }
             }
-            r.row("home", tr("Focused Home") + " focused narrow diversity explore") {
-                Toggle(tr("Focused Home"), tr("Only videos close to what you watch and subscribe to: no starter topics or exploring. Discover still has the rest"), s.homeFocused) { b ->
-                    set { it.copy(homeFocused = b) }; app.rec.clearCache(); HomeCtl.changed()
-                }
-            }
+            if (!android) focusedHome()
         }
         if (activeHome == null || activeHome == "personal") {
             r.row("home", tr("Your interests") + " interests topics change edit") {
@@ -1083,8 +1165,13 @@ private fun SettingsRows(
             r.row("about", tr("Source code and updates") + " github") { SItem(tr("Source code and updates"), "github.com/GoryNickel9/baldeddu-tv") { app.platform.openExternal("https://github.com/GoryNickel9/baldeddu-tv/releases") } }
             r.row("about", tr("Support on Ko-fi") + " donate support kofi") { SItem(tr("Support on Ko-fi"), tr("Supporters get new versions to try first and a monthly note on what's coming")) { app.platform.openExternal(KOFI_URL) } }
             r.row("about", tr("Thank you, supporters") + " supporters credits thanks donors") { SItem(tr("Thank you, supporters"), tr("Everyone whose support keeps TubeHaus going")) { app.platform.openExternal(SUPPORTERS_URL) } }
-            r.row("about", "Discord" + " community chat help") { SItem("Discord", tr("Help, bug reports, ideas and news")) { app.platform.openExternal(DISCORD) } }
+            app.platform.community?.let { community ->
+                r.row("about", "Discord community chat help") {
+                    SItem("Discord", tr("Help, bug reports, ideas and news")) { app.platform.openExternal(community.url) }
+                }
+            }
         }
+        r.showMatches()
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {

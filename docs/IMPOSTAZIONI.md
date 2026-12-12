@@ -13,19 +13,28 @@
 2. In Home, dopo **Tutti**, trovi una scheda per gruppo. Seguono **Caricati di recente**, **Nuovi per te** e **Scopri**. La modalità tranquilla sul web mostra direttamente le iscrizioni.
 3. Seleziona un gruppo per limitare la Home ai video di quei canali. Il filtro dei video già visti rimane attivo. I gruppi non cambiano il peso dei canali nei consigli.
 4. Sul web la griglia mostra fino a quattro video per riga. In **Tutti** gli Shorts, se attivi, seguono la seconda riga o l’ultimo video se le righe sono meno di due. Da 1200 pixel di larghezza il menu laterale si apre a fianco della Home e il browser ricorda se lo richiudi.
+5. La Home mostra al massimo quattro Shorts dopo aver escluso quelli già visti o bloccati. Apri **Shorts** per vedere il feed completo. Sui telefoni Android con finestra sotto i 600 dp, l’anteprima segue i primi due video. Da 600 dp l’app usa la griglia e può mostrare prima il saluto e gli interessi.
 
 ## Video già visti
 
 La Home, le righe Shorts e i suggerimenti automatici escludono sempre i video già visti. Il filtro vale anche per le dirette già in cronologia e per la scelta del prossimo video suggerito. Puoi riaprire un video dalla cronologia, da una playlist, dalla coda o da un link.
 
 1. Un video segnato come visto o riprodotto per almeno il 93% conta come visto. Se manca una durata valida, fa fede la cronologia, compresa quella importata da Google Takeout.
-2. Una posizione di ripresa parziale prevale sulla sola presenza in cronologia. **Continua a guardare** conserva i video da finire ed esclude gli Shorts riconosciuti e i brani di YouTube Music. Il sistema di raccomandazione può escludere prima altri video quasi terminati.
+2. Una posizione di ripresa parziale prevale sulla sola presenza in cronologia. **Continua a guardare** esclude gli Shorts riconosciuti e i brani di YouTube Music. Un video già presente resta visibile all’80% ed esce appena superi questa soglia. Puoi riaprirlo dalla cronologia e riprendere dalla posizione salvata. Il sistema di raccomandazione può escludere prima altri video quasi terminati.
 3. La ricerca diretta e le Iscrizioni mantengono i video già visti e mostrano il tag **Guardato**. Il tag compare anche sulla pagina del canale. I suggerimenti restano filtrati.
 4. Per far tornare un video tra i candidati, scegli **Segna come non visto**. Il server comunica la modifica agli altri dispositivi alla sincronizzazione della libreria. Senza connessione l’app usa i dati locali.
 
 ## Impostazioni su web e Android
 
+Su Android usa **Cerca nelle impostazioni** per trovare un’opzione in tutte le categorie. **Aspetto** raccoglie lingua e tema. **Audio** e **Sottotitoli** hanno ciascuno una propria pagina. Per controllare la versione installata apri **Informazioni**.
+
 **Aspetto Home** raccoglie la schermata iniziale, il saluto e le righe visibili. **Contenuti** raccoglie le fonti. La Home mirata esclude le tendenze dalla vista Tutti. In **Consigli personalizzati** scegli come usare la tua attività. In **I tuoi dati → Personalizzazione** puoi aprire separatamente **Composizione della Home**, **Lingua e suggerimenti**, **I miei interessi** e **Ripristina preferenze**. In fondo trovi **Gestione dati**. Le opzioni di personalizzazione dipendono dalle funzioni attive per il profilo.
+
+### Interessi dei video
+
+In **I tuoi dati → Personalizzazione → I miei interessi** puoi escludere un argomento con **Elimina**. Per i video, il filtro agisce sui nuovi segnali, sui punteggi precedenti e sulla cronologia importata. Un elenco condiviso tra app e server riconosce le forme dei verbi più comuni in italiano e inglese, anche con pronomi come in «dimmelo», e nomi generici come «amiche» e «figlio». Una frase specifica come «amici di scuola» resta disponibile. Il filtro considera le parole intere e non distingue tutti i significati possibili. Se un termine coincide con una forma verbale, puoi aggiungerlo a mano. Il profilo Shorts rimane indipendente.
+
+### Filtri e riproduzione
 
 In **Contenuti e pause → Filtri video** trovi **Traduci i titoli** e il conteggio dei Non mi piace. **Tempo di visione** conserva i promemoria. **SponsorBlock** gestisce i segmenti da saltare. In **Modalità TV** puoi configurare la navigazione con il telecomando e, sui dispositivi compatibili, la ricezione.
 

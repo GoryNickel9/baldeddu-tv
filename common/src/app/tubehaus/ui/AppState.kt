@@ -198,8 +198,6 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var reminder by mutableStateOf<String?>(null)
     /** files picked to import: what they hold, on screen for a yes or no before anything is added (importFiles) */
     var importAsk by mutableStateOf<ImportAsk?>(null)
-    /** the one-time invitation to the Discord server is up */
-    var discord by mutableStateOf(false)
     /**
      * What ended the app last time, when it closed on an error (Android writes it to crash.txt as it ends):
      * offered once, to copy into a bug report, then deleted
@@ -208,24 +206,6 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         val f = platform.dataDir / "crash.txt"
         f.readTextOrNull()?.also { okio.FileSystem.SYSTEM.delete(f) }?.takeIf { it.isNotBlank() }
     }.getOrNull())
-
-    /**
-     * Once ever, a minute after the app opens: the Discord server, for someone who has used the app a while
-     * (ten videos watched or ten subscriptions), not on a TV (no browser to open it in) or in kids mode, and
-     * not over another dialog.
-     */
-    fun inviteToDiscordSoon() {
-        val s = store.settings.value
-        if (s.discordAsked || s.kids || platform.tv) return
-        scope.launch {
-            kotlinx.coroutines.delay(60_000)
-            val l = store.lib.value
-            val now = store.settings.value
-            if (now.discordAsked || now.kids || (l.hist.size < 10 && l.subs.size < 10)) return@launch
-            if (update != null || whatsNew != null || reminder != null) return@launch
-            discord = true
-        }
-    }
 
     /** the release notes on screen (WhatsNewDialog); empty while they load */
     var whatsNew by mutableStateOf<List<Remote.Notes>?>(null)

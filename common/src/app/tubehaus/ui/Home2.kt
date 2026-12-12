@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.rec.videoWords
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -105,7 +106,8 @@ fun HomeFeed(
     // a computer: YouTube's website's home, a grid of videos with Shorts in one row across it
     if (app.desk && !app.discover) DeskFeed(app, items, loading, onEnd, header, refresh)
     else if (LocalLook.current == 3 && !app.discover && !app.platform.tv) Home2(app, items, loading, onEnd, header, refresh)
-    else ItemGrid(items, app, loading = loading, onEnd = onEnd, hero = hero, header = header, refresh = refresh)
+    else ItemGrid(if (app.discover) items else limitHomeShorts(items), app,
+        loading = loading, onEnd = onEnd, hero = hero, header = header, refresh = refresh)
 }
 
 @Composable
@@ -225,7 +227,7 @@ private fun shelfTitle(src: String, tag: String?): String = when (src) {
 @Composable
 private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, header: @Composable () -> Unit, refresh: (suspend () -> Unit)? = null) {
     if (LocalCompact.current && app.platform.touch) { YtFeed(app, items, loading, onEnd, header, refresh); return }
-    val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) }.distinctBy { it.id }
+    val videos = items.filterIsInstance<Video>().filter { app.kidsAllow(it.channelId) && !it.short }.distinctBy { it.id }
     val off = app.store.settings.state.collectAsState().value.homeHidden.toSet()
     val heroes = videos.take(5)
     // rows from the first batch only, so they keep their places while more arrives below
@@ -349,9 +351,9 @@ private fun Greeting(edge: androidx.compose.ui.unit.Dp) {
 private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val taste by app.store.taste.state.collectAsState()
     // the strongest first; one that only repeats a stronger one ("sports band" after "sports") is left out
-    val words = remember(taste.kw) {
+    val words = remember(taste.kw, taste.manualTopics, taste.formats) {
         val out = ArrayList<String>()
-        for (w in taste.kw.entries.filter { it.value > 0.5 }.sortedByDescending { it.value }.map { it.key }) {
+        for (w in taste.videoWords().entries.filter { it.value > 0.5 }.sortedByDescending { it.value }.map { it.key }) {
             if (out.any { o -> w.contains(o) || o.contains(w) }) continue
             out += w
             if (out.size == 8) break
@@ -378,7 +380,7 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     if (s.hideShorts || s.calm || s.kids) return
     val candidates = remember { mutableStateListOf<Video>() }
     LaunchedEffect(Unit) { runCatching { app.rec.shorts(12) }.getOrNull()?.let { candidates.addAll(it) } }
-    val list = candidates.filter(homeVisibility(app, candidates))
+    val list = homeShortsPreview(candidates, homeVisibility(app, candidates))
     if (list.isEmpty()) return
     val phone = LocalCompact.current
     // the Shorts row as YouTube's: its red mark, then tall cards two and a bit across

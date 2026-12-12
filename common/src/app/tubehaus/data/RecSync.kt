@@ -6,6 +6,7 @@ import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
 import app.tubehaus.rec.Learn
 import app.tubehaus.rec.filterItalianWords
+import app.tubehaus.rec.genericInterest
 import app.tubehaus.rec.italianStopWord
 import app.tubehaus.rec.withoutItalianStops
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,7 +84,10 @@ object RecSync {
             if (v.channelId.startsWith("UC")) put("authorId", v.channelId)
             put("author", v.author.take(100))
             put("title", v.title.take(300))
-            val tags = keywords.take(15).filterNot { italianStopWord(it.trim().removePrefix("#")) }
+            val tags = keywords.take(15).filterNot {
+                val key = it.trim().removePrefix("#")
+                italianStopWord(key) || (!short && !v.short && genericInterest(key))
+            }
             if (tags.isNotEmpty()) put("keywords", JsonArray(tags.map(::JsonPrimitive)))
             put("watched", round(watched.coerceIn(0.0, 86400.0) * 10) / 10)
             put("len", len)
@@ -307,32 +311,44 @@ object RecSync {
         // (-1: the first sync, which only notes when the account last started over)
         val resetAt = num(sh["resetAt"])?.toLong() ?: 0L
         val over = t.resetAt in 0 until resetAt
-        val searched = if (over) emptyMap() else aged(t.searched.withoutItalianStops()) - excludedLong
-        val kw = scores(main["kw"]) { word(it) && it !in excludedLong }.toMutableMap()
+        val adjustments = if (split == null) emptyMap() else scores(personal?.get("long")) {
+            it.length in 1..60 && it !in excludedLong
+        }
+        // Unsplit backups also contain the Shorts scores. Leave them intact and project only
+        // their video view with Taste.videoWords(). Never reapply a search bonus to a generic word.
+        fun videoWord(w: String) = w !in excludedLong && word(w) &&
+            (split == null || w in adjustments || !genericInterest(w))
+        fun videoBonus(words: Map<String, Double>) = aged(words.withoutItalianStops()).filterKeys {
+            it !in excludedLong && !genericInterest(it)
+        }
+        val searched = if (over) emptyMap() else videoBonus(t.searched)
+        val kw = scores(main["kw"], ::videoWord).toMutableMap()
         // A locally chosen topic may be absent from the account's automatically learned scores.
         val manual = if (over) emptySet() else t.manualTopics.intersect(t.kw.keys) - excludedLong
-        for (w in manual) if (w !in kw) kw[w] = t.kw.getValue(w)
+        for (w in manual) if (w !in kw || genericInterest(w)) kw[w] = t.kw.getValue(w)
         for ((w, b) in searched) if (word(w)) kw[w] = (kw[w] ?: 0.0).let { s -> minOf(s + b, maxOf(s, 4.0)) }
         val formats = split?.let {
-            fun read(value: JsonElement?, excluded: Set<String>): FormatScores {
+            fun read(value: JsonElement?, ok: (String) -> Boolean): FormatScores {
                 val lane = value as? JsonObject ?: return FormatScores()
                 val channels = scores(lane["ch"], ::channel)
-                return FormatScores(channels, scores(lane["kw"]) { word(it) && it !in excluded }, names(lane["names"], channels.keys))
+                return FormatScores(channels, scores(lane["kw"], ok), names(lane["names"], channels.keys))
             }
+            fun shortWord(w: String) = word(w) && w !in excludedShort
             val history = split["history"] as? JsonObject
             val times = if (over) emptyMap() else t.formats?.shorts?.kwTime.orEmpty()
                 .mapValues { aged(it.value.withoutItalianStops()) - excludedShort }
             FormatProfiles(
-                shorts = read(split["short"], excludedShort).copy(kwTime = times, decayed = at),
-                videoHistory = read(history?.get("long"), excludedLong),
-                shortsHistory = read(history?.get("short"), excludedShort),
+                shorts = read(split["short"], ::shortWord).copy(kwTime = times, decayed = at),
+                videoHistory = read(history?.get("long"), ::videoWord),
+                shortsHistory = read(history?.get("short"), ::shortWord),
+                videoAdjustments = adjustments,
                 excludedLong = excludedLong, excludedShort = excludedShort,
                 importedAt = num(split["at"])?.toLong() ?: now,
             )
         }
         val changedFormat = (formats == null) != (t.formats == null)
         return t.copy(ch = ch, kw = kw, names = names(main["names"], ch.keys), seen = seen(t.seen, sh["seen"]),
-            formats = formats, kwTime = if (over || changedFormat) emptyMap() else t.kwTime.mapValues { aged(it.value.withoutItalianStops()) - excludedLong },
+            formats = formats, kwTime = if (over || changedFormat) emptyMap() else t.kwTime.mapValues { if (split == null) aged(it.value.withoutItalianStops()) else videoBonus(it.value) },
             searched = searched, decayed = at, manualTopics = manual,
             resetAt = maxOf(resetAt, t.resetAt))
     }
@@ -346,7 +362,7 @@ object RecSync {
             .filter { ok(it.key) && it.value.isFinite() }.sortedByDescending { abs(it.value) }.take(keep)
             .associate { it.key to JsonPrimitive(it.value.coerceIn(-CAP, CAP)) }
         val ch = top(t.ch, ::channel, 300)
-        val kw = top(t.kw, ::word, 500)
+        val kw = top(t.kw, { word(it) && !genericInterest(it) }, 500)
         if (ch.isEmpty() && kw.isEmpty()) return null
         return buildJsonObject {
             put("ch", JsonObject(ch))

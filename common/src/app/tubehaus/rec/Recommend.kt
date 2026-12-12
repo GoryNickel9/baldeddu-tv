@@ -65,9 +65,27 @@ private inline fun Taste.updateFormat(short: Boolean, change: (Taste) -> Taste):
         hiddenChannels = next.hiddenChannels, hiddenVideos = next.hiddenVideos)
 }
 
+/** Old profiles share the raw word scores with Shorts. Filter only the video view, without
+ * rewriting those scores or feeding a manual adjustment back into the next sync. */
+internal fun Taste.videoWords(): Map<String, Double> {
+    val adjustments = formats?.videoAdjustments.orEmpty()
+    val hidden = formats?.excludedLong.orEmpty()
+    val words = kw.filterKeys { w ->
+        w !in hidden && (w in manualTopics || w in adjustments || !genericInterest(w))
+    }
+    if (adjustments.isEmpty()) return words
+    return words + adjustments.filterKeys { it !in hidden }.mapValues { (w, by) ->
+        ((words[w] ?: 0.0) + by).coerceIn(-CAP, CAP)
+    }
+}
+
+/** Time buckets and search bonuses are always learned automatically. */
+private fun Taste.videoTimeWords(bucket: String): Map<String, Double> =
+    kwTime[bucket].orEmpty().filterKeys { it !in formats?.excludedLong.orEmpty() && !genericInterest(it) }
+
 /** Mirror the server's 60-day half-life. Historical words are for scoring only, never automatic searches. */
 internal fun Taste.forRanking(shorts: Boolean, time: Long): Taste {
-    val split = formats ?: return this
+    val split = formats ?: return if (shorts) this else copy(kw = videoWords())
     val history = if (shorts) split.shortsHistory else split.videoHistory
     val fade = 0.5.pow((time - split.importedAt).coerceAtLeast(0L) / (60.0 * 86400))
     fun combine(live: Map<String, Double>, prior: Map<String, Double>): Map<String, Double> {
@@ -79,7 +97,8 @@ internal fun Taste.forRanking(shorts: Boolean, time: Long): Taste {
         }
         return out
     }
-    return copy(ch = combine(ch, history.ch), kw = combine(kw, history.kw))
+    val ranked = copy(ch = combine(ch, history.ch), kw = combine(kw, history.kw))
+    return if (shorts) ranked else ranked.copy(kw = ranked.videoWords())
 }
 
 object Learn {
@@ -153,7 +172,7 @@ object Learn {
     fun searched(store: Store, q: String) {
         if (off(store)) return
         val excluded = store.taste.value.formats?.excludedLong.orEmpty()
-        val ws = words(q).filterNot { it in excluded }.take(5)
+        val ws = words(q).filterNot { it in excluded || genericInterest(it) }.take(5)
         if (ws.isEmpty()) return
         val b = bucket()
         store.taste.update { t ->
@@ -199,10 +218,12 @@ object Learn {
         RecSync.signal(store, v, keywords, watched, length, liked, disliked, short || v.short)
         val e = engagement(watched, length, liked, disliked)
         val split = store.taste.value.formats
-        val excluded = if (short || v.short) split?.excludedShort.orEmpty() else split?.excludedLong.orEmpty()
-        val toks = tokens(v.title, keywords).filterNot { it in excluded }
+        val isShort = short || v.short
+        val excluded = if (isShort) split?.excludedShort.orEmpty() else split?.excludedLong.orEmpty()
+        fun ignore(word: String) = word in excluded || (!isShort && genericInterest(word))
+        val toks = tokens(v.title, keywords).filterNot(::ignore)
         // the title's words count too, less than the tags (most videos found in lists have no tags)
-        val ws = words(v.title).filter { it !in toks && it !in excluded }
+        val ws = words(v.title).filter { it !in toks && !ignore(it) }
         val b = bucket()
         store.taste.update { current -> current.updateFormat(short || v.short) { t0 ->
             val t = decayed(t0)
@@ -213,6 +234,10 @@ object Learn {
                 names[v.channelId] = v.author.take(100)
             }
             val kw = t.kw.toMutableMap()
+            // A video must not age out, change or evict an explicitly kept generic term.
+            val keep = if (isShort) emptyMap() else
+                (t0.manualTopics + split?.videoAdjustments.orEmpty().keys).filter(::genericInterest)
+                    .mapNotNull { w -> t0.kw[w]?.let { w to it } }.toMap()
             for (k in toks) kw[k] = ((kw[k] ?: 0.0) + e * 0.5).coerceIn(-CAP, CAP)
             for (k in ws) kw[k] = ((kw[k] ?: 0.0) + e * 0.2).coerceIn(-CAP, CAP)
             // the same words by the time of the week: what you watch on weekday mornings, on weekend nights...
@@ -224,7 +249,7 @@ object Learn {
             fun trim(x: Map<String, Double>, keep: Int) =
                 if (x.size > keep) x.entries.sortedByDescending { abs(it.value) }.take(keep).associate { it.key to it.value } else x
             val chT = trim(ch, 400)
-            t.copy(ch = chT, kw = trim(kw, 900), seen = seen, names = names.filterKeys { it in chT },
+            t.copy(ch = chT, kw = trim(kw, 900) + keep, seen = seen, names = names.filterKeys { it in chT },
                 kwTime = t.kwTime + (b to trim(bt, 150)))
         } }
     }
@@ -333,8 +358,9 @@ object Profiles {
      */
     fun export(store: Store, name: String): Pair<String, ByteArray> {
         val t = if (name == active(store)) store.taste.value else store.profiles.value[name] ?: Taste()
-        val clean = Taste(ch = t.ch, kw = t.kw, names = t.names.filterKeys { it in t.ch },
-            manualTopics = t.manualTopics.intersect(t.kw.keys))  // no history: it's yours
+        val words = t.videoWords()
+        val clean = Taste(ch = t.ch, kw = words, names = t.names.filterKeys { it in t.ch },
+            manualTopics = (t.manualTopics + t.formats?.videoAdjustments.orEmpty().keys).intersect(words.keys))  // no history: it's yours
         val slug = buildString {
             for (c in name.ifEmpty { "main" }) if (c.isLetterOrDigit() || c == '_' || c == '-') append(c) else if (lastOrNull() != '-') append('-')
         }.trim('-').ifEmpty { "profile" }
@@ -489,7 +515,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val t = store.taste.value
         val lib = store.lib.value
         // a new profile starts empty, whatever the library holds
-        return t.kw.isEmpty() && (Profiles.active(store).isNotEmpty() && t.ch.isEmpty() || lib.hist.isEmpty() && lib.subs.isEmpty())
+        return t.videoWords().isEmpty() && (Profiles.active(store).isNotEmpty() && t.ch.isEmpty() || lib.hist.isEmpty() && lib.subs.isEmpty())
     }
 
     // these gather and rank hundreds of videos: off the main thread, so a slow TV box stays responsive
@@ -505,14 +531,14 @@ class Recommender(private val store: Store, private val feed: Feed) {
         // the words you like: five of your top fifteen, drawn at random by weight (the square root,
         // so the strongest doesn't win every time), so each refresh searches a different mix; and
         // the two you favour at this time of the week
-        val top = t.kw.entries.filter { it.value > 0.5 }.sortedByDescending { it.value }.take(15).toMutableList()
+        val top = t.videoWords().entries.filter { it.value > 0.5 && !genericInterest(it.key) && it.key !in t.formats?.videoAdjustments.orEmpty() }.sortedByDescending { it.value }.take(15).toMutableList()
         val drawn = ArrayList<String>()
         while (drawn.size < 5 && top.isNotEmpty()) {
             var r = rnd.nextDouble() * top.sumOf { sqrt(it.value) }
             val i = top.indexOfFirst { r -= sqrt(it.value); r <= 0 }.let { if (it < 0) top.size - 1 else it }
             drawn += top.removeAt(i).key
         }
-        val now = t.kwTime[Learn.bucket()].orEmpty().entries.filter { it.value > 0.8 && it.key !in drawn }
+        val now = t.videoTimeWords(Learn.bucket()).entries.filter { it.value > 0.8 && it.key !in drawn }
             .sortedByDescending { it.value }.take(2).map { it.key }
         val liked = drawn + now
         val kwPools = liked.map { kw -> async { pool("kw:$kw", 3600) { search(kw, "kw", kw, false) } } }
@@ -554,7 +580,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
      * shown interest in, ranked without your taste (only what you've watched is left out).
      */
     suspend fun discover(n: Int = 40, skip: Set<String> = emptySet()): List<Video> = withContext(Dispatchers.Default) {
-        val liked = store.taste.value.kw.keys.map { it.lowercase() }.toSet()
+        val liked = store.taste.value.videoWords().keys.map { it.lowercase() }.toSet()
         val fresh = topics.filter { it.lowercase() !in liked }.shuffled(rnd).take(6)
         val cands = fresh.map { q -> async { pool("disc:$q", 3600) { search(q, "pop", q, false) } } }.awaitAll().flatten()
         rank(cands, n, skip, Taste(), store.lib.value.hist.associate { it.id to it }, shorts = false)
@@ -591,7 +617,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val subBonus = if (Profiles.active(store).isEmpty()) 0.6 else 0.0
         val bonus = mapOf("sub" to subBonus, "rel" to 0.5, "reel" to 0.5, "chan" to 0.4, "near" to 0.35, "kw" to 0.25, "pop" to 0.0)
         // the words you favour at this time of the week
-        val nowKw = t.kwTime[Learn.bucket()].orEmpty()
+        val nowKw = if (shorts) t.kwTime[Learn.bucket()].orEmpty() else t.videoTimeWords(Learn.bucket())
         // enough watched to know: popular videos with nothing to do with you sink (subscriptions never)
         val history = lib.hist.asSequence().filterNot { it.music || t.formats != null && it.short != shorts }
         val mature = history.take(80).count() >= 80

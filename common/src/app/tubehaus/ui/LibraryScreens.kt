@@ -217,8 +217,7 @@ private fun subKind(v: Video, kind: String, today: String, watched: Set<String>,
     "Unwatched" -> v.id !in watched
     "Continue watching" -> !v.short && !v.music && v.id !in noResume && pos[v.id]?.let { p ->
         val t = p.getOrNull(0) ?: 0L
-        val len = p.getOrNull(1) ?: 0L
-        t > 10 && (len == 0L || t < len - 15)
+        t > 10 && !pastResumeLimit(p, v.lengthSec)
     } == true
     "Videos" -> !v.short && !v.live
     "Shorts" -> v.short

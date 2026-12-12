@@ -3,6 +3,10 @@ package app.tubehaus.data
 import app.tubehaus.engine.Video
 import app.tubehaus.rec.Learn
 import app.tubehaus.rec.Profiles
+import app.tubehaus.rec.forRanking
+import app.tubehaus.rec.forShorts
+import app.tubehaus.rec.genericInterest
+import app.tubehaus.rec.videoWords
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -54,6 +58,58 @@ class ItalianTopicsTest {
             liked = false, disliked = false, short = false)!!
         assertEquals(listOf("coppa del mondo", "AI"), event.getValue("keywords").jsonArray.map { it.jsonPrimitive.content })
         assertEquals(video.title, event.getValue("title").jsonPrimitive.content)
+    }
+
+    @Test
+    fun genericExpressionsDoNotHideSpecificPhrases() {
+        assertTrue(genericInterest("mio figlio"))
+        assertTrue(genericInterest("avrei voluto"))
+        assertFalse(genericInterest("amici di scuola"))
+    }
+
+    @Test
+    fun automaticGenericInterestsStayOutOfVideosButNotShorts() {
+        val dir = Files.createTempDirectory("tubehaus-video-words").toFile()
+        try {
+            val store = Store(dir.toOkioPath())
+            val v = video.copy(title = "Mangiare #amici esempio calcio")
+            val tags = listOf("fare", "coppa del mondo")
+            Learn.searched(store, "amici mangiare calcio")
+            Learn.learn(store, v, tags, 590.0, 600.0)
+            val picked = store.taste.value
+            assertEquals(setOf("calcio", "coppa del mondo"), picked.kw.keys)
+            assertFalse(picked.kwTime.values.any { "amici" in it || "mangiare" in it })
+            val sent = RecSync.event(v, tags, 590.0, 600.0, false, false, false)!!
+            assertEquals(listOf("coppa del mondo"), sent.getValue("keywords").jsonArray.map { it.jsonPrimitive.content })
+            Learn.learn(store, v.copy(short = true), tags, 15.0, 15.0)
+            val shared = store.taste.value
+            assertTrue("amici" in shared.forShorts().kw)
+            assertFalse("amici" in shared.videoWords())
+            assertFalse("amici" in shared.forRanking(false, 0).kw)
+            assertFalse("amici" in RecSync.mergeBody(shared)!!.getValue("kw").jsonObject)
+            Learn.pickTopics(store, listOf("Amici"))
+            val score = store.taste.value.kw.getValue("amici")
+            Learn.learn(store, v, tags, 590.0, 600.0)
+            assertEquals(score, store.taste.value.videoWords()["amici"])
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun explicitVideoScoresKeepTheirBaseAndAdjustmentAcrossSync() {
+        val backup = storeJson.parseToJsonElement("""{
+            "personal_v4":{"removed_long":["calcio"],"long":{"amici":0,"fare":-1,"persone":null}},
+            "format_profiles_v1":{
+                "at":123,"long":{"kw":{"amici":2,"fare":5,"mangiare":8,"calcio":9,"persone":8,"coppa del mondo":3}},
+                "short":{"kw":{"amici":5,"mangiare":6}},
+                "history":{"long":{"kw":{"amici":1,"mangiare":1}},"short":{"kw":{"mangiare":1}}}
+            }
+        }""").jsonObject
+        val t = RecSync.takeOver(Taste(), backup, 123)
+        val again = RecSync.takeOver(t, backup, 123)
+        assertEquals(mapOf("amici" to 3.0, "fare" to 4.0, "coppa del mondo" to 3.0), again.forRanking(false, 123).kw)
+        assertEquals(mapOf("amici" to 5.0, "mangiare" to 7.0), again.forShorts().forRanking(true, 123).kw)
     }
 
     @Test

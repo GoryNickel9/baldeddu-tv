@@ -2,7 +2,6 @@ package app.tubehaus.ui
 
 import app.tubehaus.data.Library
 import app.tubehaus.data.Settings
-import app.tubehaus.data.Watched
 
 import app.tubehaus.engine.YouTube
 import androidx.compose.runtime.collectAsState
@@ -304,13 +303,25 @@ fun resumeVideo(app: AppState): Video? {
     return video.takeIf { allow(it) && app.kidsAllow(it.channelId) }
 }
 
+/** This display cutoff is independent of the watched badge and the saved playback position. */
+internal fun pastResumeLimit(position: List<Long>?, fallbackDuration: Int = 0): Boolean {
+    val elapsed = position?.getOrNull(0) ?: return false
+    val duration = position.getOrNull(1)?.takeIf { it > 0L } ?: fallbackDuration.toLong()
+    return duration > 0L && elapsed.toDouble() / duration > 0.8
+}
+
+internal fun resumeShortcut(lib: Library, active: Video?): Video? {
+    val last = active ?: lib.hist.firstOrNull { !it.short && !it.music }?.video() ?: return null
+    return last.takeUnless { it.short || it.music || pastResumeLimit(lib.pos[it.id], it.lengthSec) }
+}
+
 /** Ignore Shorts and Music before selecting the most recent ordinary video. */
 internal fun resumeCandidate(lib: Library, set: Settings): Video? {
     if (!set.continueHome) return null
     val m = lib.hist.firstOrNull { !it.short && !it.music } ?: return null
     val p = lib.pos[m.id] ?: return null
     val t = p.getOrNull(0) ?: 0L; val len = p.getOrNull(1) ?: 0L
-    if (Watched.isWatchedPos(p) || m.live || len <= 0 || t <= 20 || t >= len - 30 || m.id == set.resumeHidden) return null
+    if (m.live || len <= 0 || t <= 20 || pastResumeLimit(p) || m.id == set.resumeHidden) return null
     return m.video()
 }
 

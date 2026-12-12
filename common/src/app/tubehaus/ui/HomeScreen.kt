@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.rec.videoWords
 import app.tubehaus.engine.Sys
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.DropdownMenu
@@ -371,7 +372,7 @@ fun TopicPicker(app: AppState, editing: Boolean = false, done: () -> Unit) {
     // changing them later (Settings): the ones liked now start picked, and the ones unpicked are let go
     val picked = remember {
         mutableStateListOf<String>().apply {
-            if (editing) { val kw = app.store.taste.value.kw; addAll(app.rec.topics.filter { (kw[it.lowercase()] ?: 0.0) >= 1.0 }) }
+            if (editing) { val kw = app.store.taste.value.videoWords(); addAll(app.rec.topics.filter { (kw[it.lowercase()] ?: 0.0) >= 1.0 }) }
         }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {

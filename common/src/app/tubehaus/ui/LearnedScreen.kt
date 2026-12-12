@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.rec.videoWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -124,7 +125,7 @@ fun LearnedScreen(app: AppState) {
                     TextButton(onClick = { picking = true }) { Text(tr("Pick your interests")) }
                 }
             }
-            val kw = t.kw.entries.sortedByDescending { it.value }
+            val kw = t.videoWords().entries.sortedByDescending { it.value }
             if (kw.isEmpty()) item { Empty(tr("Nothing yet")) }
             items(kw.take(150), key = { "k" + it.key }) { (k, score) ->
                 Score(k, score, onClick = null, remove = if (synced) null else { { app.store.taste.update { x -> x.copy(kw = x.kw - k) } } })

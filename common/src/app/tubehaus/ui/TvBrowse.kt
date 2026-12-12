@@ -280,8 +280,8 @@ fun TvHome(app: AppState) {
     val candidates = TvHomeCache.rec + latest + TvHomeCache.topics.flatMap { it.second }
     val excluded = accountExclusions(app, candidates)
     val allow = { video: Video -> video.id !in excluded && local(video) }
-    val rec = TvHomeCache.rec.filter(allow)
-    val subs = latest.filter(allow)
+    val rec = limitHomeShorts(TvHomeCache.rec.filter(allow))
+    val subs = limitHomeShorts(latest.filter(allow), rec)
     val topics = if ("picked" in off) emptyList() else TvHomeCache.topics.map { (k, vs) -> k to vs.filter(allow) }.filter { it.second.isNotEmpty() }
 
     val shelves = buildList<Triple<String, List<Video>, (() -> Unit)?>> {

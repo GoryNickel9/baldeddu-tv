@@ -16,6 +16,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 
+internal const val HOME_SHORTS_LIMIT = 4
+
+/** Cap the visible preview only. A blocked or watched Short must not consume a slot. */
+internal fun homeShortsPreview(candidates: List<Video>, visible: (Video) -> Boolean): List<Video> =
+    candidates.asSequence().filter(visible).distinctBy { it.id }.take(HOME_SHORTS_LIMIT).toList()
+
+/** TV can mix Shorts into more than one row. Share the four slots across the Home page. */
+internal fun <T : Item> limitHomeShorts(items: List<T>, alreadyShown: List<Video> = emptyList()): List<T> {
+    val shorts = alreadyShown.filter { it.short }.mapTo(hashSetOf()) { it.id }
+    return items.filter { it !is Video || !it.short || (shorts.size < HOME_SHORTS_LIMIT && shorts.add(it.id)) }
+}
+
 private val musicTitle = Regex(
     """official\s*(music\s*)?(video|audio|mv|visuali[sz]er)|\bm/?v\b|\blyrics?\b|lyric video|full album|\(audio\)|\[audio]|뮤직\s*비디오|가사|歌詞|リリック""",
     RegexOption.IGNORE_CASE

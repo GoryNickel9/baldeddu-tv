@@ -71,6 +71,8 @@ data class FormatProfiles(
     /** Explicit removals and pauses apply only to their own format, including new local signals. */
     val excludedLong: Set<String> = emptySet(),
     val excludedShort: Set<String> = emptySet(),
+    /** Explicit adjustments in the account's video profile. Zero also confirms an existing score. */
+    val videoAdjustments: Map<String, Double> = emptyMap(),
 )
 
 /** What the recommenders learned. Everything here can be seen and wiped in Settings. */

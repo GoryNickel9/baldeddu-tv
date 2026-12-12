@@ -71,22 +71,6 @@ internal fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) 
     )
 }
 
-/** Once ever: an invitation to the Discord server */
-@Composable
-internal fun DiscordDialog(app: AppState) {
-    val done = { app.discord = false; app.store.settings.update { it.copy(discordAsked = true) } }
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { repeat(5) { delay(120); if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect } }
-    AlertDialog(
-        onDismissRequest = done,
-        icon = { Icon(Sym.Comment.outline, null) },
-        title = { Text(tr("Join us on Discord")) },
-        text = { Text(tr("TubeHaus has a Discord server: ask for help, report a bug, suggest a feature and hear about new versions first. It's still small, so what you say there shapes the app.")) },
-        confirmButton = { TextButton(onClick = { done(); app.platform.openExternal(DISCORD) }) { Text(tr("Join")) } },
-        dismissButton = { TextButton(onClick = done, modifier = Modifier.focusRequester(first)) { Text(tr("No thanks")) } },
-    )
-}
-
 /** The app closed on an error last time: what ended it, to copy into a bug report */
 @Composable
 internal fun CrashDialog(app: AppState, report: String) {

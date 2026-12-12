@@ -84,6 +84,7 @@ private val linuxCache = System.getenv("XDG_CACHE_HOME")?.takeIf { it.startsWith
 
 class DesktopPlatform : Platform {
     override val name = "desktop"
+    override val community: app.tubehaus.ui.Community = DesktopCommunity
     // Windows: %APPDATA%; macOS: ~/Library/Application Support (and Caches); Linux: XDG config and cache folders
     override val dataDir: Path = File(System.getenv("APPDATA") ?: if (isMac) "$home/Library/Application Support" else linuxConfig, "TubeHaus").toOkioPath()
     override val cacheDir: Path = File(System.getenv("LOCALAPPDATA") ?: if (isMac) "$home/Library/Caches" else linuxCache, "TubeHaus").toOkioPath()

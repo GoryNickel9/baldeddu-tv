@@ -135,6 +135,45 @@ class HomeContentTest {
         assertTrue(recentUploads(feed, emptySet(), taste).isEmpty())
     }
 
+    @Test fun homeShortsAreLimitedAfterFilteringWithoutTruncatingTheFeed() {
+        val clips = (1..12).map { Video(it.toString().padStart(11, '0'), "Clip $it", short = true) }
+        val preview = homeShortsPreview(listOf(clips[1]) + clips) { it != clips.first() }
+        assertEquals(clips.drop(1).take(4), preview)
+        assertEquals(12, clips.size)
+        assertEquals(clips.take(2), homeShortsPreview(clips) { it in clips.take(2) })
+        assertTrue(homeShortsPreview(clips) { false }.isEmpty())
+    }
+
+    @Test fun mixedHomeRowsShareFourShortsAndKeepAllOrdinaryVideos() {
+        val clips = all.map { it.copy(id = "s" + it.id.drop(1), short = true) }
+        val extra = done.copy(id = "eeeeeeeeeee", short = true)
+        val rec = limitHomeShorts(listOf(done) + clips.take(2))
+        val subs = limitHomeShorts(clips + extra + all.drop(1), rec)
+        assertEquals(clips, (rec + subs).filter { it.short })
+        assertEquals(all, (rec + subs).filterNot { it.short })
+        assertEquals(clips + all, limitHomeShorts(clips + extra + all))
+    }
+
+    @Test fun continueAndResumeIncludeExactlyEightyPercentAndDoNotMarkWatched() {
+        val video = part.copy(lengthSec = 100)
+        fun libraryAt(seconds: Long) = Library(hist = listOf(video.meta()), pos = mapOf(video.id to listOf(seconds, 100L)))
+        for (elapsed in listOf(79L, 80L)) {
+            val lib = libraryAt(elapsed)
+            assertEquals(video, resumeCandidate(lib, Settings()))
+            assertEquals(video, resumeShortcut(lib, null))
+            assertEquals(video, resumeShortcut(lib, video))
+        }
+        val later = libraryAt(81L)
+        assertNull(resumeCandidate(later, Settings()))
+        assertNull(resumeShortcut(later, null))
+        assertNull(resumeShortcut(later, video))
+        assertFalse(Watched.isWatched(later, video.id))
+        assertEquals(listOf(81L, 100L), later.pos[video.id])
+        assertFalse(pastResumeLimit(listOf(80L, 101L)))
+        assertTrue(pastResumeLimit(listOf(81L, 101L)))
+        assertTrue(pastResumeLimit(listOf(81L, 0L), video.lengthSec))
+    }
+
     @Test fun continueWatchingSkipsShortsAndMusicButKeepsShortOrdinaryVideos() {
         val clip = done.copy(short = true, lengthSec = 120)
         val song = Song(past.id, "Song", "Artist", lengthSec = 180).video()

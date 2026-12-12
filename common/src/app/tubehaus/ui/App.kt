@@ -227,10 +227,7 @@ fun App(app: AppState) {
                     if (!app.extra) LaunchedEffect(Unit) {
                         app.fillSubInfo()
                         app.sync.refreshSoon()
-                        if (!android) {
-                            app.whatsNewAfterUpdate()
-                            app.inviteToDiscordSoon()
-                        }
+                        if (!android) app.whatsNewAfterUpdate()
                         // at start, and every hour for a window left open (Android also asks each time
                         // the app comes back to the front: MainActivity.onStart)
                         while (true) { app.checkForUpdates(); kotlinx.coroutines.delay(3_600_000) }
@@ -250,7 +247,7 @@ fun App(app: AppState) {
                         // first thing on opening (after the first-run pages), then once a month
                         var kofi by remember { mutableStateOf(kofiDue(settings)) }
                         if (kofi && app.whatsNew == null && app.update == null) KofiDialog(app) { kofi = false }
-                        if (app.discord) DiscordDialog(app)
+                        app.platform.community?.Invitation(app)
                     }
                     app.reminder?.let { ReminderDialog(app, it) }
                     app.importAsk?.let { ImportAskDialog(it) }
@@ -511,7 +508,7 @@ internal fun Shell(app: AppState) {
                     for (t in RAIL_EXTRAS.filter { it in extras }.mapNotNull { railExtra(it) }) {
                         SmallRailItem(if (cur == t.screen) t.on else t.off, t.short, cur == t.screen) { app.go(t.screen) }
                     }
-                    val last = app.playback.video ?: app.store.lib.state.collectAsState().value.hist.firstOrNull()?.video()
+                    val last = resumeShortcut(app.store.lib.state.collectAsState().value, app.playback.video)
                     if (last != null) SmallRailItem(Sym.History.outline, tr("Resume"), cur is Screen.Watch) {
                         if (app.playback.video?.id == last.id) app.go(Screen.Watch(last.id)) else app.watch(last)
                     }

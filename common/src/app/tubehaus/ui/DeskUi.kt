@@ -346,7 +346,7 @@ fun DeskShorts(app: AppState, edge: Dp) {
     if (s.hideShorts || s.calm || s.kids) return
     val candidates = remember { mutableStateListOf<Video>() }
     LaunchedEffect(Unit) { runCatching { app.rec.shorts(12) }.getOrNull()?.let { candidates.addAll(it) } }
-    val list = candidates.filter(homeVisibility(app, candidates))
+    val list = homeShortsPreview(candidates, homeVisibility(app, candidates))
     if (list.isEmpty()) return
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = edge, vertical = 8.dp)) {
@@ -356,7 +356,7 @@ fun DeskShorts(app: AppState, edge: Dp) {
             androidx.compose.material3.TextButton(onClick = { app.go(Screen.Shorts) }) { Text(tr("See all")) }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val n = (maxWidth / 200.dp).toInt().coerceIn(2, 8).coerceAtMost(list.size)
+            val n = (maxWidth / 200.dp).toInt().coerceAtLeast(2).coerceAtMost(list.size)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (v in list.take(n)) {
                     Column(Modifier.weight(1f).homeImpression(app, v).clip(Round(12.dp)).warmOnPress(app, v).tvClickable(Round(12.dp)) { app.watch(v) }) {

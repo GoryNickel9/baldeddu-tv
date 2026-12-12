@@ -32,7 +32,7 @@ class SettingsInstrumentedTest {
             val state = app.state
             state.store.settings.update {
                 it.copy(lang = "en", server = "", dearrow = true, welcomed = true, checkUpdates = false, noIntro = true,
-                    aiUrl = "https://example.invalid", kofiShown = 0L, kofiNever = false)
+                    aiUrl = "https://example.invalid", discordAsked = false, kofiShown = 0L, kofiNever = false)
             }
             state.go(Screen.SettingsPage("quality"))
         }
@@ -43,6 +43,8 @@ class SettingsInstrumentedTest {
 
             compose.onNodeWithText("Quality on mobile data").assertIsDisplayed()
             // First run with no previous dismissal. Neither phone nor TV should prompt for donations.
+            compose.runOnIdle { check(app.state.platform.community == null) }
+            compose.onNodeWithText("Join us on Discord").assertDoesNotExist()
             compose.onNodeWithText("Support TubeHaus").assertDoesNotExist()
             compose.onNodeWithText("Support on Ko-fi").assertDoesNotExist()
             compose.onNodeWithText("Theme").assertDoesNotExist()
@@ -52,7 +54,7 @@ class SettingsInstrumentedTest {
             compose.onNodeWithText("Quality on mobile data").assertDoesNotExist()
 
             val removed = listOf(
-                "AI assistant", "supporters", "Discord", "Ko-fi",
+                "AI assistant", "supporters", "Discord", "Join us on Discord", "Ko-fi",
                 "Source code and updates", "GPL-3.0", "What's new", "Disclaimer",
                 "Ambient mode", "Design", "When it's dark", "Black (AMOLED)", "Wallpaper colours",
                 "Video at a glance", "Remember the speed for each channel", "Hide watched videos", "Logo in the top bar",
@@ -66,7 +68,13 @@ class SettingsInstrumentedTest {
             search("")
             category("About").assertIsSelected()
             compose.onNodeWithText("Check for updates").assertExists()
-            category("Display & theme").performScrollTo().performClick()
+            category("Display & theme").assertDoesNotExist()
+            category("Language & region").assertDoesNotExist()
+            // Music remains a bottom navigation tab outside the scrollable settings categories.
+            compose.onNode(hasText("Music") and isSelectable() and hasAnyAncestor(hasScrollAction())).assertDoesNotExist()
+            category("Appearance").performScrollTo().performClick()
+            compose.onNodeWithText("Language").assertExists()
+            compose.onNodeWithText("Region").assertExists()
             compose.onNodeWithText("Theme").assertExists()
             compose.onNodeWithText("Light").assertExists()
             compose.onNodeWithText("Dark").assertExists()
@@ -75,9 +83,23 @@ class SettingsInstrumentedTest {
             compose.onNodeWithText("Dark").performClick()
             compose.runOnIdle { check(app.state.store.settings.value.dark == 2) }
             compose.onNodeWithText("Check for updates").assertDoesNotExist()
+            category("Sound").performScrollTo().performClick()
+            compose.onNodeWithText("Sound quality").assertExists()
+            category("Captions").performScrollTo().performClick()
+            compose.onNodeWithText("Sound quality").assertDoesNotExist()
+            compose.onNodeWithText("Caption size").assertExists()
+            compose.onNodeWithText("Automatic subtitle translation").assertExists()
+            search("caption size")
+            compose.onNodeWithText("Caption size").assertExists()
             search("DeArrow")
             category("Playback").performScrollTo().performClick()
+            category("General").performScrollTo().performClick()
+            compose.onNodeWithText("Calm mode").assertExists()
+            compose.onNodeWithText("Caption size").assertDoesNotExist()
+            category("Controls").performScrollTo().performClick()
+            compose.onNodeWithText("Most replayed").assertExists()
             category("Quality").performScrollTo().performClick()
+            compose.onNodeWithText("Sound quality").assertDoesNotExist()
             category("Quality").assertIsSelected()
             compose.onNodeWithText("Quality on mobile data").assertExists()
             compose.onNode(hasText("DeArrow") and isToggleable()).assertDoesNotExist()

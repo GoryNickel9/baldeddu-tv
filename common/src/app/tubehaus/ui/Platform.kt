@@ -12,9 +12,15 @@ import app.tubehaus.engine.InnerTube
 import app.tubehaus.engine.Sys
 import okio.Path
 
+interface Community {
+    val url: String
+    @Composable fun Invitation(app: AppState)
+}
+
 /** What each platform (Android, the desktop, iOS) supplies; everything else is shared. */
 interface Platform {
     val name: String               // "android" / "desktop" / "ios"
+    val community: Community? get() = null
     val dataDir: Path
     val cacheDir: Path
     /** phones get the bottom bar and portrait layouts; desktops a wider grid */
