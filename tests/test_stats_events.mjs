@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { flushStats, initAccountStats, mediaCounter, recordStat, setStatsConsent, statsEnabled } from "../web/y/stats-events.js";
+import { flushStats, initAccountStats, mediaCounter, recordStat, setStatsConsent, statsDevice, statsEnabled } from "../web/y/stats-events.js";
 
 test("playback accounts for seeks, pauses, speed, stalls, completion and shorts changes", () => {
   const media = { currentTime: 0, duration: 100, readyState: 4, playbackRate: 1 };
@@ -47,6 +47,11 @@ test("consent, bounded retry, incognito transition and stale tabs", async () => 
   globalThis.addEventListener = document.addEventListener.bind(document);
   globalThis.setInterval = () => {};
   globalThis.crypto ??= webcrypto;
+  const saved = new Map();
+  globalThis.localStorage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
+  assert.equal(statsDevice("", true), "");
+  assert.equal(statsDevice("alice"), "");
+  assert.equal(saved.size, 0);
   const privacy = { on: false };
   const sent = [];
   let status = 200;
@@ -68,9 +73,15 @@ test("consent, bounded retry, incognito transition and stale tabs", async () => 
   const body = JSON.parse(sent[0]);
   assert.match(body.batch, /^[0-9a-f]{32}$/);
   assert.equal(body.account, "alice");
+  assert.match(body.device, /^[0-9a-f]{32}$/);
+  assert.equal(statsDevice("alice"), body.device);
+  assert.notEqual(statsDevice("bob", true), body.device);
+  assert.equal(statsDevice("alice", true), body.device);
+  assert.ok(body.deviceName.length > 0);
   assert.deepEqual(body.events, [event]);
   recordStat(event);
   privacy.on = true;
+  assert.equal(statsDevice("alice", true), "");
   document.dispatchEvent(new Event("incognito-change"));
   assert.equal(recordStat(event), false);
   await flushStats();

@@ -6,7 +6,8 @@ import { startViewingClock } from "./content-options.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
 import * as MU from "./music.js";
-import { watch, shorts, initMini, dockMini, stopPlayer } from "./watch.js";
+import { watch, shorts, initMini, dockMini, stopPlayer, watchState } from "./watch.js";
+import { mediaKind, isShortVideo } from "./media-kind.js";
 import { initTV } from "./tv.js";
 import { initDeArrow, thumbSlot } from "./dearrow.js";
 import { initAvatars } from "./avatars.js";
@@ -58,7 +59,11 @@ modeReady.then(() => {
 routes.push(
   [/^\/$/, P.home, { name: "home" }],
   [/^\/watch$/, watch, { name: "watch" }],
-  [/^\/shorts\/([\w-]{11})$/, (page, m, alive) => (settings.calm || settings.hideShorts ? navigate(`/watch?v=${m[1]}`, { replace: true }) : shorts(page, m, alive)), { name: "shorts" }],
+  [/^\/shorts\/([\w-]{11})$/, (page, m, alive) => {
+    if (!settings.calm && !settings.hideShorts) return shorts(page, m, alive);
+    known.set(m[1], { ...known.get(m[1]), id: m[1], short: true });
+    return navigate(`/watch?v=${m[1]}`, { replace: true });
+  }, { name: "shorts" }],
   [/^\/shorts\/?$/, async (page, m, alive) => {
     if (settings.calm || settings.hideShorts) return navigate("/", { replace: true });
     // Shorts tab: recommendations learned on this server -> Shorts from the subscription feed -> popular Shorts
@@ -74,13 +79,13 @@ routes.push(
     } catch { }
     if (!id) try {
       const f = await lib("feed", { ttl: 120000 });
-      const s = await unseen(f.items.filter(x => x.short));
+      const s = await unseen(f.items.filter(isShortVideo));
       if (!alive()) return;
       if (s.length) { sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s)); id = s[0]; }
     } catch { }
     if (!id) {
       const r = await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 600000 });
-      const s = await unseen(r.filter(x => x.videoId));
+      const s = await unseen(r.filter(x => x.videoId && isShortVideo(x)));
       if (!alive()) return;
       sessionStorage.setItem("yt.shortsCtx", JSON.stringify(s));
       id = s[0];
@@ -370,7 +375,8 @@ function step(name, fn) {
 step("mini", initMini);
 step("statistics", () => {
   trackMedia(player.video, () => ({
-    id: player.info?.videoId, kind: player.mode === "shorts" ? "shorts" : "video",
+    id: player.info?.videoId, kind: player.mode === "shorts" ? "shorts" :
+      mediaKind(watchState.v?.id === player.info?.videoId ? watchState.v : player.info),
     channel: player.info?.authorId, name: player.info?.author,
   }));
   modeReady.then(() => initAccountStats(ACCOUNT, incognito));

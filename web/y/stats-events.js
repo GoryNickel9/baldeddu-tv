@@ -3,6 +3,36 @@ const endpoint = "/api/p/yt/stats";
 const pending = [], trackers = [];
 let account = "", allowed = false, incognito, activeBatch, sending, generation = 0;
 
+const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+  x => x.toString(16).padStart(2, "0")).join("");
+
+// A browser profile gets a different ID for each account on this origin. There is
+// no hardware fingerprint, and no new device on the server until an event arrives.
+export function statsDevice(user, create = false) {
+  if (!user || incognito?.on) return "";
+  try {
+    const key = "yt.statsDevice." + user;
+    let id = localStorage.getItem(key);
+    if (!/^[a-f0-9]{32}$/.test(id || "")) {
+      if (!create) return "";
+      id = randomId();
+      localStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    // When persistent storage is blocked, contribute only to the account total.
+    return "";
+  }
+}
+
+function deviceName() {
+  const agent = globalThis.navigator?.userAgent || "";
+  const browser = /Edg[A-Za-z]*\//.test(agent) ? "Edge" : /Firefox|FxiOS/.test(agent) ? "Firefox"
+    : /Chrome|CriOS/.test(agent) ? "Chrome" : /Safari/.test(agent) ? "Safari" : "Web";
+  const os = /Android|iPhone|iPad|Windows|Macintosh|Linux/.exec(agent)?.[0];
+  return os ? browser + " (" + os + ")" : browser;
+}
+
 export function statsEnabled() {
   return !!account && allowed && !incognito.on;
 }
@@ -38,8 +68,10 @@ async function checkConsent() {
 async function send() {
   while (statsEnabled() && (activeBatch || pending.length)) {
     if (!activeBatch) {
-      const batch = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, "0")).join("");
-      activeBatch = { body: JSON.stringify({ account, batch, events: pending.splice(0, 100) }), attempts: 0 };
+      const device = statsDevice(account, true);
+      const body = { account, batch: randomId(), events: pending.splice(0, 100) };
+      if (device) Object.assign(body, { device, deviceName: deviceName() });
+      activeBatch = { body: JSON.stringify(body), attempts: 0 };
     }
     const current = activeBatch;
     current.attempts++;

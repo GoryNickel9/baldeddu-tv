@@ -15,4 +15,20 @@ assert.equal(result.takeoutIds, a + b);
 assert.equal(JSON.parse(result.text).length, 20000);
 assert.deepEqual(takeoutPayload("subscriptions", true), { text: "subscriptions" });
 assert.equal(takeoutPayload(cell("https://example.org/watch?v=" + b), true).takeoutIds, undefined);
+const track = "mmmmmmmmmmm", short = "sssssssssss";
+const music = '<div class="header-cell"><strong>YouTube Music</strong></div>' + cell(url(track));
+const shortCell = cell("https://www.youtube.com/shorts/" + short);
+const mixed = takeoutPayload(music + shortCell + text, true);
+assert.equal(mixed.takeoutIds, track + short + a + b);
+assert(mixed.text.includes(short) && !mixed.text.includes(track));
+assert.equal(mixed.text.split("content-cell").length - 1, 20000);
+const allMusic = takeoutPayload(music + cell("https://music.youtube.com/watch?v=" + b), true);
+assert.equal(allMusic.takeoutIds, track + b);
+assert.equal(JSON.parse(allMusic.text)[0].titleUrl, "https://music.youtube.com/watch?v=" + track);
+const mixedJson = takeoutPayload(JSON.stringify([
+  {header:"YouTube Music", titleUrl:url(track)}, {titleUrl:url(b), products:["YouTube Music"]},
+  {titleUrl:"https://www.youtube.com/shorts/" + short}, {titleUrl:"https://youtu.be/" + a},
+]), true);
+assert.equal(mixedJson.takeoutIds, track + b + short + a);
+assert.equal(JSON.parse(mixedJson.text).length, 2);
 console.log("Takeout Home ID import: ok");

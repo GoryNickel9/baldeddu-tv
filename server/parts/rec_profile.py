@@ -6,8 +6,6 @@ import math
 # A separate profile is created only after explicit consent. Reading settings does not migrate it.
 FORMAT_KEY = "format_profiles_v1"
 REC_HISTORY_LIMIT = 20_000
-FORMAT_SHARE = 0.10
-FORMAT_HINT_LIMIT = 0.30
 FORMAT_PRIOR_HALF_LIFE = 60 * 86400  # imported evidence ages more slowly than a swipe
 
 
@@ -36,7 +34,6 @@ def _format_for(d, kind, now=None):
         return d
     if not d.get("learn"):
         return dict(d, ch={}, kw={}, seeds=[])
-    other = "short" if kind == "long" else "long"
     lane = split[kind]
     prior = split.get("history", {})
     now = time.time() if now is None else now
@@ -49,12 +46,6 @@ def _format_for(d, kind, now=None):
             current = scores.get(key, 0)
             if current >= 0 and value * fade >= 0.05:
                 scores[key] = min(SH_CAP, current + value * fade)
-        # Only positive live evidence crosses formats. A skip never crosses over.
-        if d.get("home"):
-            for key, value in split[other][table].items():
-                current = scores.get(key, 0)
-                if value > 0 and current >= 0:
-                    scores[key] = min(SH_CAP, current + min(FORMAT_HINT_LIMIT, FORMAT_SHARE * value))
         result[table] = scores
     # Imported title words are for local scoring only, never automatic search strings.
     result["query_kw"] = lane["kw"]
@@ -173,16 +164,105 @@ def _rec_prior(rows, lib, known_shorts=(), mix=None):
 def _rec_initial(current, history, now=None):
     if FORMAT_KEY in current or not current["home"] or not current["learn"]:
         raise ValueError("Already initialized or personalization disabled")
-    # Old aggregate scores cannot be disentangled. Preserve them in the legacy
-    # table for rollback. Retain the old Short feed's signal, only weak positive
-    # hints for long videos. Newly observed events are attributed exactly.
+    # Aggregate scores cannot be attributed to one format. Leave them in the
+    # legacy table in case the account returns to a shared profile.
     lanes = {kind: _format_bucket() for kind in ("short", "long")}
-    for table in ("ch", "kw"):
-        lanes["short"][table] = dict(current[table])
-        lanes["long"][table] = {k: round(0.20 * v, 4) for k, v in current[table].items() if v > 0}
     out = copy.deepcopy(current)
     out[FORMAT_KEY] = dict(lanes, history=history, at=int(now or time.time()), explicitSettings=True)
     return out
+
+
+def _rec_history_from_items(items, lib, seen):
+    """Keep distinct video and Short views in their original order. Never train on YouTube Music."""
+    known = _yt_known_shorts(seen)
+    rows = []
+    unique = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        vid = item.get("id")
+        if not isinstance(vid, str) or not VID_RE.fullmatch(vid) or vid in unique:
+            continue
+        kind = _yt_kind(item, known)
+        if kind == "music":
+            continue
+        if kind == "short":
+            known.add(vid)
+        unique.add(vid)
+        rows.append((vid, str(item.get("authorId") or ""), str(item.get("title") or "")[:300]))
+        if len(rows) == REC_HISTORY_LIMIT:
+            break
+    mix = {
+        cid: sum(not v.get("short") for v in vs) / len(vs)
+        for cid, vs in list(yt_feed["items"].items())
+        if cid in lib["subs"] and len(vs) >= 8
+    }
+    return _rec_prior(rows, lib, known, mix)
+
+
+def _rec_rebuild_history(rows, *, dry_run=True, expected=None):
+    """Offline maintenance for an existing, opted-in account, with the live writer stopped.
+
+    Pass _takeout_rebuild_rows output. A write must match a preview of these exact inputs.
+    Only the historical prior changes. Preserve its age, manual choices and all live scores.
+    """
+    user = _uid()
+    if not user or not _udir(user) or not own_lib():
+        raise ValueError("A private account is required")
+    if type(dry_run) is not bool or not isinstance(rows, list) or not 1 <= len(rows) <= REC_HISTORY_LIMIT:
+        raise ValueError("Invalid history window")
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) - {"id", "authorId", "title", "short"}
+                or not isinstance(row.get("id"), str) or not VID_RE.fullmatch(row["id"])
+                or not isinstance(row.get("title"), str) or len(row["title"]) > 300
+                or not isinstance(row.get("authorId"), str) or len(row["authorId"]) > 300
+                or type(row.get("short", False)) is not bool):
+            raise ValueError("Invalid history row")
+    path = _shorts_file()
+    with sh_lock:
+        state = jload(path, {})
+    split = state.get(FORMAT_KEY) if isinstance(state, dict) else None
+    if (not isinstance(split, dict) or state.get("home") is not True or state.get("learn") is not True
+            or not isinstance(split.get("history"), dict) or not isinstance(split.get("at"), (float, int))
+            or not all(isinstance(split["history"].get(k), dict) and isinstance(split.get(k), dict)
+                       for k in ("short", "long"))):
+        raise ValueError("No active historical prior for this account")
+    with yt_lock:
+        lib = _yt_load()
+        stored = {h["id"]: h for h in lib["hist"] if isinstance(h, dict) and h.get("id")}
+        missing = list({row["id"] for row in rows} - stored.keys())
+        indexed = set()
+        for i in range(0, len(missing), 400):
+            indexed.update(_takeout_index(check=missing[i:i + 400]))
+    matched = []
+    for row in rows:
+        vid = row["id"]
+        if vid not in stored and vid not in indexed:
+            continue
+        old = stored.get(vid, {})
+        if _yt_kind(old) == "music":
+            continue
+        matched.append(dict(row, short=row.get("short") is True or _yt_kind(old) == "short",
+                            authorId=row["authorId"] or old.get("authorId"), title=row["title"] or old.get("title")))
+    prior, counts = _rec_history_from_items(matched, lib, state.get("seen") or ())
+    if not counts:
+        raise ValueError("No eligible prior evidence matched this account")
+    before = split["history"]
+    revision = hashlib.sha256(json.dumps([user, state, rows, prior], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    changed = before != prior
+    if not dry_run:
+        if expected != revision:
+            raise ValueError("Preview missing or stale")
+        with sh_lock:
+            if user != _uid() or jload(path, {}) != state:
+                raise ValueError("Account or profile changed during rebuild")
+            if changed:
+                split["history"] = prior
+                jsave(path, state)
+                home_tired.pop(path, None)
+    return dict(dry_run=dry_run, revision=revision, changed=changed, at=split["at"], rows=len(rows), matched=len(matched),
+                views=counts, channels={k: len(prior[k]["ch"]) for k in ("long", "short")},
+                terms={k: len(prior[k]["kw"]) for k in ("long", "short")})
 
 
 def _rec_select_profiles(body):
@@ -209,22 +289,7 @@ def _rec_select_profiles(body):
     if seed:
         with yt_lock:
             lib = _yt_load()
-        rows = []
-        unique = set()
-        for item in lib.get("hist", [])[:REC_HISTORY_LIMIT]:
-            if not isinstance(item, dict):
-                continue
-            vid = item.get("id")
-            if not isinstance(vid, str) or not VID_RE.fullmatch(vid) or vid in unique:
-                continue
-            unique.add(vid)
-            rows.append((vid, str(item.get("authorId") or ""), str(item.get("title") or "")[:300]))
-        mix = {
-            cid: sum(not v.get("short") for v in vs) / len(vs)
-            for cid, vs in list(yt_feed["items"].items())
-            if cid in lib["subs"] and len(vs) >= 8
-        }
-        history, _ = _rec_prior(rows, lib, set(current["seen"]), mix)
+        history, _ = _rec_history_from_items(lib["hist"], lib, current["seen"])
     with sh_lock:
         d = _sh_load()
         if not d["learn"] or not d["home"] or any(d[k] != current[k] for k in ("homeAt", "resetAt")):

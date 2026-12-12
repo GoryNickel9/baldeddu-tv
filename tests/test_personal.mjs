@@ -21,6 +21,10 @@ test("Keep the original track first and discard description or stale tracks", ()
 });
 
 test("Skip observers and network calls in incognito, for Shorts or when impressions are off", () => {
+  const recReason = {kind: "long", track: true};
+  observeHome(null, [{music:true, recReason}, {short:true, recReason}], {
+    incognito: {on:false}, cleanup: [], lib: () => assert.fail("unexpected request"),
+  });
   for (const [on, kind, track] of [[true, "long", true], [false, "short", true], [false, "long", false]]) {
     const cleanup = [];
     // No browser globals here. An attempt to start an observer would fail the test.

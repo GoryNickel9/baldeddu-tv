@@ -14,7 +14,6 @@ home_tired = {}              # account's profile file -> what Home showed it and
 SH_DECAY = 0.97              # per day: old tastes fade
 SH_CAP = 10.0                # an affinity never goes beyond +-10
 SH_SEEN_DAYS = 30            # a Short you've seen doesn't come back for this long
-SH_MAX_LEN = 180             # what counts as a Short among search results (seconds)
 REC_SKEW = 600               # seconds a device's clock may be behind: an event sent as it happens
 REC_SKEW_QUEUED = 120        # the same for events a page sends later from its queue
 
@@ -142,7 +141,7 @@ def _rec_event(b, now):
         at = int(b["at"]) if b.get("at") is not None else int(now)
     except (TypeError, ValueError, OverflowError):
         at = int(now)
-    return {"_audio": _personal_audio(b), "kind": b["kind"], "id": vid, "at": int(now) if at > now + 300 else at,
+    return {"_audio": _personal_audio(b), "kind": _yt_kind(b), "id": vid, "at": int(now) if at > now + 300 else at,
             "ev": ev if isinstance(ev, str) and re.fullmatch(r"[\w:.-]{1,64}", ev) else None,
             "cid": str(b.get("authorId") or ""), "author": str(b.get("author") or "")[:100],
             "title": title[:300] if isinstance(title, str) else "", "genre": str(b.get("genre") or "")[:40],
@@ -217,10 +216,11 @@ def rec_signal(b):
         _sh_decay(d, now)
         for x in xs:
             if not isinstance(x, str):
+                # The event describes the current player. An older client may
+                # have classified this same ID from duration alone.
                 x["at"] = _rec_when(d, x, now, one)
-            if isinstance(x, str) or x["at"] < now - 30 * 86400 or x["at"] < d["resetAt"] \
-                    or x["kind"] == "long" and (not d["home"] or x["at"] < d["homeAt"]
-                                                or 0 < x["len"] <= SH_MAX_LEN):   # (a Short opened as a video)
+            if isinstance(x, str) or x["kind"] == "music" or x["at"] < now - 30 * 86400 or x["at"] < d["resetAt"] \
+                    or x["kind"] == "long" and (not d["home"] or x["at"] < d["homeAt"]):
                 n["skipped"] += 1
             elif x["ev"] and x["ev"] in d["ev"]:
                 n["dup"] += 1
@@ -245,9 +245,10 @@ def rec_signal(b):
 def shorts_signal(b):
     """The Shorts player's signal, as pages and apps from before rec_signal send it."""
     b = b if isinstance(b, dict) else {}
-    keep = ("audioTracks", "id", "authorId", "author", "title", "keywords", "genre", "watched", "len", "liked", "disliked")
+    keep = ("audioTracks", "id", "authorId", "author", "title", "keywords", "genre", "watched", "len", "liked", "disliked",
+            "music", "isMusic", "url", "titleUrl")
     code, r = rec_signal(dict({k: b.get(k) for k in keep}, kind="short"))
-    if code != 200 or r.get("off"):
+    if code != 200 or r.get("off") or "score" not in r:
         return code, r
     return 200, {"ok": True, "score": r["score"]}
 
@@ -335,12 +336,13 @@ def _sh_item(v, src, tags=()):
     if not vid or not re.fullmatch(r"[\w-]{11}", vid):
         return None
     ln = int(v.get("lengthSeconds") or v.get("len") or 0)
-    if src not in ("sub", "chan", "reel") and not (0 < ln <= SH_MAX_LEN):
+    kind = _yt_kind(v)
+    if kind == "music" or (src not in ("sub", "chan", "reel") and kind != "short"):
         return None
     tracks = _personal_audio(v)
     return {**({"_audio": tracks} if tracks else {}), "id": vid, "title": v.get("title", ""), "author": v.get("author", ""), "authorId": v.get("authorId", ""),
             "views": v.get("viewCount", v.get("views")), "published": v.get("published") or 0, "len": ln, "src": src,
-            "tags": list(tags)}
+            "tags": list(tags), "short": True}
 
 
 def _sh_pool(key, ttl, fetch):

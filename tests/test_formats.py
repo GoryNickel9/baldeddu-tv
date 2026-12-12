@@ -124,7 +124,7 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(len(self.profile("short")["seen"]), 1)
         self.assertNotIn("pasta", self.profile("long")["query_kw"])
 
-    def test_inverse_skip_and_shared_positive_cap(self):
+    def test_inverse_skip_and_positive_signals_remain_separate(self):
         self.signal("long", 4)
         self.assertLess(self.profile("long")["ch"][self.cid], 0)
         self.assertNotIn(self.cid, self.profile("short")["ch"])
@@ -135,7 +135,8 @@ class FormatTests(unittest.TestCase):
         s.rec_reset()
         for i in range(3, 9):
             self.signal("long", 590, str(i))
-        self.assertEqual(self.profile("short")["ch"][self.cid], s.FORMAT_HINT_LIMIT)
+        self.assertNotIn(self.cid, self.profile("short")["ch"])
+        self.assertNotIn("pasta", self.profile("short")["kw"])
 
     def test_switch_reset_decay_and_other_accounts(self):
         s = self.s
@@ -180,7 +181,7 @@ class FormatTests(unittest.TestCase):
         s = self.s
         self.signal("long", 585)
         self.assertEqual(self.profile("long")["ch"][self.cid] > 3, True)
-        self.assertAlmostEqual(self.profile("short")["ch"][self.cid], 0.10)
+        self.assertNotIn(self.cid, self.profile("short")["ch"])
         state = s._sh_load()
         self.assertEqual(state["ch"][self.cid], 1.0)
         ts = state[s.FORMAT_KEY]["at"]

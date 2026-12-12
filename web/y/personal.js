@@ -1,4 +1,5 @@
 // UI receives account-specific data from TubeHaus only. Never persist interests in the browser.
+import { isRegularVideo } from "./media-kind.js";
 const text = (lang) => (it, en) => (lang.startsWith("it") ? it : en);
 const by = (el, selector) => el.querySelector(selector);
 const on = (el, selector, fn) => {
@@ -6,7 +7,7 @@ const on = (el, selector, fn) => {
 };
 const pretty = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-export function mountPersonal(parent, initial, { clear, lang, save, notify, escape, confirm }) {
+export function mountPersonal(parent, initial, { clear, lang, save, notify, escape, confirm, panel }) {
   if (!initial.personal || by(parent, "[data-personal]")) return;
   const tr = text(lang);
   const card = document.createElement("section");
@@ -14,9 +15,7 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
   let model = initial.personal,
     busy = false,
     offset = 0;
-  const block = (key, title, note, html) => `<details data-panel="${key}">
-    <summary>${title}</summary>
-    <div style="padding:0 0 16px"><p class="sx-note" style="margin:0 0 10px">${note}</p>${html}</div></details>`;
+  const block = (key, ic, title, note, html) => panel(key, ic, title, "", `<p class="sx-note">${note}</p>${html}`);
   const btn = (key, label) => `<button type="button" class="pill" data-do="${key}">${label}</button>`;
   const slider = (key, title) => `<label class="sx-row"><span class="sx-tx"><b>${title}</b></span>
     <span class="sx-range" style="gap:8px"><input aria-label="${title}" type="range" min="0" max="100" step="5" data-pref="${key}" style="width:clamp(72px,28vw,220px);height:32px"><output style="min-width:42px"></output></span></label>`;
@@ -25,7 +24,7 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
   const css = "display:flex;align-items:center;gap:8px;flex-wrap:wrap";
   card.innerHTML =
     block(
-      "language",
+      "language", "globe",
       tr("Lingua e suggerimenti", "Language and recommendations"),
       tr(
         "Preferenza per l’italiano. Lo 0% lascia la lingua neutra. Usiamo l’audio se noto, altrimenti una stima dal testo o dal canale. La quota effettiva dipende dai candidati.",
@@ -40,7 +39,7 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
     <div style="${css};justify-content:flex-end">${btn("save", tr("Salva preferenze", "Save preferences"))}</div>`,
     ) +
     block(
-      "topics",
+      "topics", "heart",
       tr("I miei interessi", "My interests"),
       tr(
         "Scegli Home o Shorts. Il punteggio va da −10 a +10. «Elimina» rimuove la voce dal profilo selezionato. I termini aggiunti servono solo a ordinare i video disponibili.",
@@ -68,6 +67,8 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
         input.oninput = () => {
           input.nextElementSibling.textContent = input.value + "%";
           input.setAttribute("aria-valuetext", input.value + "%");
+          setText("[data-panel=language] [data-summary]",
+            tr("Italiano", "Italian") + " · Home " + by(card, "[data-pref=long]").value + "% · Shorts " + by(card, "[data-pref=short]").value + "%");
         };
         input.oninput();
       }
@@ -102,6 +103,7 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
     }
   };
   function topics() {
+    setText("[data-panel=topics] [data-summary]", "Home " + model.choices.long.length + " · Shorts " + model.choices.short.length);
     const filtered = model.choices[kind.value].filter((x) => x.word.includes(term.value.trim().toLowerCase()));
     const size = 6;
     if (offset >= filtered.length) offset = Math.max(0, offset - size);
@@ -178,7 +180,7 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
 
 // Attach to the Home grid only. Offscreen render, preloading and a hidden tab do not count.
 export function observeHome(grid, videos, { incognito, lib, cleanup }) {
-  const index = new Map(videos.filter((v) => v.recReason?.track && v.recReason.kind === "long").map((v) => [v.id, v]));
+  const index = new Map(videos.filter(v => v.recReason?.track && v.recReason.kind === "long" && isRegularVideo(v)).map(v => [v.id, v]));
   if (!index.size || incognito.on || !("IntersectionObserver" in window)) return;
   const timers = new Map(),
     visible = new Set(),

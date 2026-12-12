@@ -61,6 +61,7 @@ export const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
 export const IPAD = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 import { defaults as daDefaults } from "./dearrow-policy.js";
+import { mediaKind, mediaFlags } from "./media-kind.js";
 import { enforceHiddenOriginals, startPreferenceSync } from "./preferences.js";
 const DEFAULTS = {
   ...daDefaults,
@@ -321,6 +322,7 @@ export function pickThumb(list, want = 88) {
 export function normVideo(v) {
   if (!v) return null;
   const id = v.videoId || v.id;
+  const kind = mediaKind(v);
   return {
     id,
     title: v.title || "",
@@ -337,7 +339,8 @@ export function normVideo(v) {
     experimentThumb: v.experimentThumb || "",
     authorThumb: v.authorThumb || pickThumb(v.authorThumbnails, 68),
     verified: !!v.authorVerified,
-    short: !!v.short,
+    short: kind === "shorts",
+    music: kind === "music",
     desc: v.description || "",
     is4k: !!v.is4k,
     cc: !!v.hasCaptions,
@@ -347,7 +350,7 @@ export function normVideo(v) {
 }
 export function metaOf(v) {
   // only what the server needs to keep (history / playlists)
-  return { id: v.id, title: v.title, author: v.author, authorId: v.authorId, len: v.len, published: v.published, views: v.views, live: v.live || undefined };
+  return { id: v.id, title: v.title, author: v.author, authorId: v.authorId, len: v.len, published: v.published, views: v.views, live: v.live || undefined, ...mediaFlags(v) };
 }
 
 // ---------------------------------------------------------------- toasts

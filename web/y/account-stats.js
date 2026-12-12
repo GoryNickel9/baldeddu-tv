@@ -1,6 +1,6 @@
 import { ACCOUNT, api, esc, icon, incognito, modeReady } from "./util.js";
 import { LANG, LOCALE } from "./i18n.js";
-import { flushStats, setStatsConsent } from "./stats-events.js";
+import { flushStats, setStatsConsent, statsDevice } from "./stats-events.js";
 
 const l = (it, en) => LANG === "it" ? it : en;
 const tabs = [l("Panoramica", "Overview"), l("Abitudini", "Habits"), l("Canali", "Channels"),
@@ -92,14 +92,31 @@ export function mountAccountStats(root, cleanup) {
   if (!root) return;
   const card = root.closest("[data-sx]"), control = root.closest(".sx").querySelector("[data-stats-control]");
   const controller = new AbortController(), { signal } = controller;
-  let request = 0, tab = 0, period = "7d", data;
+  let request = 0, tab = 0, period = "7d", device = "", data;
+  function showDevices(result) {
+    const select = root.querySelector("[data-stat-device]");
+    const options = [new Option(l("Tutti i dispositivi", "All devices"), "")];
+    const current = statsDevice(ACCOUNT, result.enabled);
+    const label = (name, id) => name + " · " + id.slice(0, 4).toUpperCase();
+    if (current) options.push(new Option(label(l("Questo dispositivo", "This device"), current), current));
+    for (const item of result.devices || []) {
+      if (item.id !== current && /^[a-f0-9]{32}$/.test(item.id))
+        options.push(new Option(label(item.name, item.id), item.id));
+    }
+    select.replaceChildren(...options);
+    select.value = device;
+    select.disabled = options.length === 1;
+    select.onchange = () => { device = select.value; void load(); };
+  }
   function show() {
     const body = root.querySelector("[data-stat-report]");
     if (!body || !data) return;
     const date = data.since && new Date(data.since + "T12:00:00Z").toLocaleDateString(LOCALE, { timeZone: "UTC" });
     body.innerHTML = (data.enabled ? "" : note(l("Raccolta sospesa. Puoi riattivarla in I tuoi dati → Privacy.", "Collection paused. Resume it in Your data → Privacy.")))
-      + (date ? "" : note(l("Nessuna attività registrata. I vecchi totali dei dispositivi restano esclusi.", "No activity recorded. Previous device totals are excluded.")))
+      + (date ? "" : note(l("Nessuna attività registrata per questa selezione.", "No recorded activity for this selection.")))
       + report(data, tab)
+      + note(l("Le attività precedenti al filtro sono incluse solo in Tutti i dispositivi.",
+        "Activity from before device filtering appears only under All devices."))
       + note(ACCOUNT + (date ? l(" · Dati dal ", " · Since ") + date : "") + " · Europe/Rome");
   }
   function failed(node) {
@@ -136,6 +153,7 @@ export function mountAccountStats(root, cleanup) {
     if (signal.aborted || id !== request) return;
     data = null;
     if (!ACCOUNT || incognito.on) {
+      device = "";
       control.replaceChildren();
       root.innerHTML = note(incognito.on ? l("Statistiche sospese in incognito.", "Statistics paused in incognito mode.")
         : l("Accedi per consultare le statistiche dell’account.", "Sign in to view account statistics."));
@@ -147,7 +165,10 @@ export function mountAccountStats(root, cleanup) {
         '<button aria-pressed="' + (i === tab) + '">' + text + '</button>').join("") + '</div>'
         + '<label class="sx-row"><b>' + l("Periodo", "Period") + '</b><span class="sx-sel"><select data-stat-period>'
         + Object.entries(periods).map(([key, text]) => '<option value="' + key + '">' + text + '</option>').join("")
-        + '</select>' + icon("down", "sm") + '</span></label><div data-stat-report aria-live="polite"></div>';
+        + '</select>' + icon("down", "sm") + '</span></label>'
+        + '<label class="sx-row"><b>' + l("Dispositivo", "Device") + '</b><span class="sx-sel">'
+        + '<select data-stat-device disabled></select>' + icon("down", "sm") + '</span></label>'
+        + '<div data-stat-report aria-live="polite"></div>';
       const buttons = root.querySelectorAll(".sx-subnav button");
       buttons.forEach((button, i) => button.onclick = () => {
         tab = i;
@@ -162,12 +183,19 @@ export function mountAccountStats(root, cleanup) {
     if (reportVisible) target.innerHTML = note(l("Caricamento…", "Loading…"));
     try {
       if (reportVisible) await flushStats();
-      const result = await api(endpoint + (reportVisible ? "?period=" + period : "?control=1"), { quiet: true, signal });
+      if (signal.aborted || id !== request) return;
+      const scope = device ? "&device=" + encodeURIComponent(device) : "";
+      const result = await api(endpoint + (reportVisible ? "?period=" + period + scope : "?control=1"), { quiet: true, signal });
       if (signal.aborted || id !== request) return;
       if (result?.account !== ACCOUNT || typeof result.enabled !== "boolean" || (reportVisible && result.period !== period)) throw new Error();
       setStatsConsent(ACCOUNT, result.enabled);
       privacy(result.enabled);
-      if (reportVisible) { data = result; show(); }
+      if (reportVisible) {
+        if ((result.device || "") !== device) throw new Error();
+        data = result;
+        showDevices(result);
+        show();
+      }
     } catch {
       if (!signal.aborted && id === request) failed(target);
     }

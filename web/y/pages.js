@@ -2,6 +2,7 @@ import { acceptsVideo, homeView, words, channelLists, loadChannelLists } from ".
 import { daControls, setupDeArrow } from "./dearrow-settings.js";
 import { mountAccountStats } from "./account-stats.js";
 import { observeHomeStats } from "./stats-home.js";
+import { isRegularVideo, isShortVideo } from "./media-kind.js";
 import { recordStat } from "./stats-events.js";
 import { setupSettingsNav, setupSubnav } from "./settings-nav.js";
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
@@ -89,7 +90,7 @@ export async function home(page, m, alive) {
     pool = await homeMix();
   } else if (chip === "recent") {
     const f = await lib("feed", { ttl: 60000 });
-    pool = feedNorm(f.items.filter((x) => !x.short));
+    pool = feedNorm(f.items.filter(isRegularVideo));
   } else if (chip === "new") {
     pool = (await homeMix()).filter(v => !state.lib.subs[v.authorId]);
   } else if (chip === "discover") {
@@ -201,10 +202,10 @@ async function homeMix() {
     const r = await withTimeout(lib(`home?n=120&region=${REGION}&hl=${LANG}&rel=${wantRel ? 1 : 0}&trend=${wantTrend ? 1 : 0}`,
       { quiet: true, ttl: 120000 }), 2500);
     if (serverHomeUsable(r) || (r?.mixActive && Array.isArray(r.items))) {
-      let items = remember(r.items.map((x) => ({...normVideo({ ...x, authorThumb: state.lib.subs[x.authorId]?.thumb }),recReason:x.recReason,mixSource:x.mixSource})));
+      let items = remember(r.items.filter(isRegularVideo).map((x) => ({...normVideo({ ...x, authorThumb: state.lib.subs[x.authorId]?.thumb }),recReason:x.recReason,mixSource:x.mixSource})));
       if (S.homeMusic === false) {
         const f = await withTimeout(lib("feed", { ttl: 120000 }), 2500);   // most often in the cache already
-        items = homeMusicFilter(items, f?.items && feedNorm(f.items.filter((x) => !x.short)));
+        items = homeMusicFilter(items, f?.items && feedNorm(f.items.filter(isRegularVideo)));
       }
       return items;
     }
@@ -217,13 +218,13 @@ async function homeMix() {
   const watched = new Set();
   const histItems = hist.status === "fulfilled" ? hist.value.items : [];
   histItems.forEach((h) => watched.add(h.id));
-  const feedItems = feed.status === "fulfilled" ? feedNorm(feed.value.items.filter((x) => !x.short)) : [];
+  const feedItems = feed.status === "fulfilled" ? feedNorm(feed.value.items.filter(isRegularVideo)) : [];
   const hasUnwatched = feedItems.some((v) => !watched.has(v.id));
   // related videos of recently watched ones = recommendations to your taste; when unwatched subscription
   // items are ready, cap the wait so cold YouTube lookups never block first paint (they still warm the cache)
   const cap = (p, fb) => (hasUnwatched ? Promise.race([p, new Promise((r) => setTimeout(() => r(fb), 250))]) : p);
   const [relRes, trendVal] = await Promise.all([
-    Promise.allSettled(histItems.slice(0, wantRel ? 2 : 0).map((h) => cap(api(`/api/v1/videos/${h.id}`, { ttl: 1800000 }), null))),
+    Promise.allSettled(histItems.filter(isRegularVideo).slice(0, wantRel ? 2 : 0).map((h) => cap(api(`/api/v1/videos/${h.id}`, { ttl: 1800000 }), null))),
     cap(trendP, []),
   ]);
   const rel = relRes.filter((r) => r.status === "fulfilled" && r.value).map((r) => norm(r.value.recommendedVideos || []));
@@ -251,7 +252,7 @@ async function homeMix() {
       }
     }
   }
-  return out;
+  return out.filter(isRegularVideo);
 }
 
 async function shortsShelf(box, filter, alive) {
@@ -266,12 +267,12 @@ async function shortsShelf(box, filter, alive) {
     } catch { }
     list = await filter(list);
     if (!tailored && list.length < 6) {
-      const feed = await filter(feedNorm(f.items.filter((x) => x.short)));
+      const feed = await filter(feedNorm(f.items.filter(isShortVideo)));
       list = [...new Map(list.concat(feed).map((v) => [v.id, v])).values()].slice(0, 12);
     }
     if (!tailored && list.length < 6) {
       const s = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 600000 }));
-      const extra = (await filter(s)).map((v) => ({ ...v, short: true }));
+      const extra = await filter(s.filter(isShortVideo));
       list = [...new Map(list.concat(extra).map((v) => [v.id, v])).values()].slice(0, 12);
       remember(list);
     }
@@ -1034,6 +1035,17 @@ function subnav(id, entries) {
   return `<div class="sx-subnav" role="group" aria-labelledby="sx-title-${id}">${entries.map(([key,label]) =>
     `<button type="button" data-part="${key}" aria-controls="sx-${id}-${key}">${esc(label)}</button>`).join("")}</div>`;
 }
+function preferencePanel(key, ic, title, caption, body) {
+  const id = "sx-pref-" + key;
+  return `<section class="sx-pref" data-panel="${key}">
+    <h4><button type="button" class="sx-pref-head" aria-expanded="false" aria-controls="${id}">
+      <span class="sx-ic">${icon(ic)}</span>
+      <span class="sx-tx"><b>${esc(title)}</b><small data-summary>${esc(caption)}</small></span>
+      ${icon("down")}
+    </button></h4>
+    <div class="sx-pref-body" id="${id}" hidden>${body}</div>
+  </section>`;
+}
 function recSettings(page) {
   state.libReady.then(() => {
     if (PUBLIC || !state.lib.rec) return;
@@ -1046,9 +1058,10 @@ function recSettings(page) {
       ${sw("home", $t("맞춤 추천"), $t("일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요"))}
       <div data-profile-slot></div>`;
     dataRows.insertAdjacentHTML("beforeend", `
-      <section>
-      <h4 class="sx-heading">${l("Gestione dati","Manage data")}</h4>
-      <div class="sx-row wide"><span class="sx-tx"><b data-recn hidden></b></span><button class="pill ghost" data-recreset>${$t("추천 초기화")}</button></div>
+      <section class="sx-row sx-pref-manage">
+        <span class="sx-ic">${icon("history")}</span>
+        <span class="sx-tx"><b>${l("Gestione dati","Manage data")}</b><small data-recn hidden></small></span>
+        <button class="pill ghost" data-recreset>${$t("추천 초기화")}</button>
       </section>
       `);
     const learn = $('[data-rec="learn"]', box), home = $('[data-rec="home"]', box), n = $("[data-recn]", dataRows);
@@ -1063,7 +1076,7 @@ function recSettings(page) {
     const refresh = (data) => {
       state.lib.rec.separateProfiles = !!data.separateProfiles;
       const options = {
-        lang: LANG, notify: toast, escape: esc, refresh,
+        lang: LANG, notify: toast, escape: esc, refresh, panel: preferencePanel,
         confirm: (msg) => confirmDialog(msg, LANG.startsWith("it") ? "Conferma" : "Confirm"),
         save: async (body) => {
           const saved = await lib("rec", { method: "POST", body });
@@ -1248,13 +1261,12 @@ export async function settingsPage(page, _match, alive = () => true) {
       </div>
       <div id="sx-data-personal" class="sx-panel" hidden>
         <div data-advanced-slot hidden></div>
-        <details data-panel="reset">
-          <summary>${l("Ripristina preferenze","Reset preferences")}</summary>
+        ${preferencePanel("reset", "replay", l("Ripristina preferenze","Reset preferences"),
+          l("Rivedi i video e i canali che hai nascosto.","Review the videos and channels you’ve hidden."), `
           <div class="sx-tiles">
-            ${tile("unhide", "replay", $t("'관심 없음' {0}개 되돌리기", state.hidden.size))}
-            ${tile("unblock", "replay", $t("숨긴 채널 {0}개 되돌리기", Object.keys(state.blockedCh).length))}
-          </div>
-        </details>
+            <button type="button" class="sx-tile unhide"><b>${$t("'관심 없음' {0}개 되돌리기", state.hidden.size)}</b></button>
+            <button type="button" class="sx-tile unblock"><b>${$t("숨긴 채널 {0}개 되돌리기", Object.keys(state.blockedCh).length)}</b></button>
+          </div>`)}
       </div>
       <div id="sx-data-transfer" class="sx-panel" hidden>
         <div class="sx-tiles">
@@ -1292,6 +1304,13 @@ export async function settingsPage(page, _match, alive = () => true) {
   };
   const events = new AbortController();
   pageCleanup.push(() => events.abort());
+  $("#sx-data-personal", page).addEventListener("click", event => {
+    const button = event.target.closest(".sx-pref-head");
+    if (!button) return;
+    const panel = $("#" + button.getAttribute("aria-controls"), page);
+    panel.hidden = !panel.hidden;
+    button.setAttribute("aria-expanded", String(!panel.hidden));
+  }, {signal: events.signal});
   setupDeArrow(page, events.signal);
   recSettings(page);
   setupSettingsNav(page);

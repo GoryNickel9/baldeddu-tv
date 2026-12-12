@@ -32,12 +32,13 @@ class AccountStatistics(unittest.TestCase):
         local = dt.datetime.fromisoformat(day).replace(hour=hour, tzinfo=ts._stats_zone())
         self.clock.time.return_value = int(local.timestamp())
 
-    def send(self, *events, batch=None):
+    def send(self, *events, batch=None, device=None, name="Edge (Windows)"):
         if batch is None:
             self.sequence += 1
             batch = f"batch-{self.sequence:016d}"
         status, response = ts.account_stats_post({
             "account": ts._req.user, "batch": batch, "events": list(events),
+            **({"device": device, "deviceName": name} if device else {}),
         })
         self.assertEqual(status, 200, response)
         self.assertEqual(response["account"], ts._req.user)
@@ -79,6 +80,63 @@ class AccountStatistics(unittest.TestCase):
         self.assertEqual(data["channels"], [])
         self.assertEqual(self.read(period="all")["days"], 1)
         self.assertEqual(ts.account_stats_get({"period": "unbounded"})[0], 400)
+
+    def test_device_breakdown_preserves_unattributed_totals_and_sessions(self):
+        pc, phone = "a" * 32, "b" * 32
+        event = {"kind": "video", "views": 1, "seconds": 8, "channel": "UC" + "0" * 22, "name": "Demo"}
+        self.send(event)  # legacy client
+        self.assertEqual(self.read()["devices"], [])
+        self.assertIsNone(self.read(device=pc)["since"])
+        self.send(event, device=pc, batch="legacy-test-00001")
+        self.send(event, device=pc, batch="legacy-test-00001")
+        self.send(dict(event, seconds=17), device=phone, name="Android")
+        self.send({"kind": "home", "shown": 1, "source": "related"}, device=pc)
+        total, browser, mobile = self.read(), self.read(device=pc), self.read(device=phone)
+        self.assertEqual([x["device"] for x in (total, browser, mobile)], ["", pc, phone])
+        self.assertEqual(total["devices"], [{"id": phone, "name": "Android"}, {"id": pc, "name": "Edge (Windows)"}])
+        for report, seconds, views in ((total, 33, 3), (browser, 8, 1), (mobile, 17, 1)):
+            self.assertEqual(report["totals"]["seconds"], seconds)
+            self.assertEqual(report["channels"][0]["seconds"], seconds)
+            self.assertEqual(report["channels"][0]["views"], views)
+            self.assertEqual(sum(report["hours"]), seconds)
+            self.assertEqual(report["totals"]["sessions"], 1)
+        self.assertEqual(browser["totals"]["related"], 1)
+        self.assertEqual(mobile["totals"]["related"], 0)
+
+    def test_device_privacy_scope_and_periods(self):
+        device = "1" * 32
+        self.toggle(False)
+        self.send({"kind": "shorts", "seconds": 1}, device=device)
+        self.assertEqual(self.read()["devices"], [])
+        self.toggle(True)
+        self.send({"kind": "shorts", "seconds": 5}, device=device)
+        self.toggle(False)
+        self.toggle(True)
+        self.send({"kind": "video", "seconds": 5}, device=device)
+        self.assertEqual(self.read(device=device)["totals"]["sessions"], 2)
+        self.at("2024-03-01")
+        self.send({"kind": "music", "seconds": 22}, device=device)
+        daily = self.read(device=device, period="today")
+        self.assertEqual(daily["previous"]["seconds"], 10)
+        self.assertEqual(daily["totals"]["music"], 22)
+        self.assertEqual(self.read(device=device, period="all")["totals"]["seconds"], 32)
+        ts._req.user = "bob"
+        self.assertEqual(self.read()["devices"], [])
+        self.assertEqual(self.read(device=device)["totals"]["seconds"], 0)
+        self.send({"kind": "video", "seconds": 11}, device=device, name="Desktop")
+        ts._req.user = "alice"
+        self.assertEqual(self.read(device=device, period="all")["totals"]["seconds"], 32)
+        self.assertEqual(self.read()["devices"][0]["name"], "Edge (Windows)")
+
+    def test_device_validation(self):
+        valid = dict(account="alice", batch="accepted-batch-id", events=[{"kind": "video", "seconds": 1}])
+        for bad in (False, None, "../users", "a" * 33, "Z" * 32):
+            self.assertEqual(ts.account_stats_get({"device": bad})[0], 400)
+            self.assertEqual(ts.account_stats_post(dict(valid, device=bad, deviceName="Android"))[0], 400)
+        for name in ("", " ", "<script>", "a" * 49, 5):
+            self.assertEqual(ts.account_stats_post(dict(valid, device="a" * 32, deviceName=name))[0], 400)
+        self.assertEqual(ts.account_stats_post(dict(valid, device="a" * 32))[0], 400)
+        self.assertEqual(self.read()["devices"], [])
 
     def test_account_swap_rejects_stale_client_and_scopes_batch_ids(self):
         batch = "same-batch-00000001"
@@ -250,6 +308,7 @@ class AccountStatistics(unittest.TestCase):
         data = self.read(period="today")
         self.assertEqual(data["recent"], {"shown": 6, "opened": 1, "channels": 3, "longComplete": 1})
         self.assertEqual(data["totals"]["shown"], 0)
+        self.assertIsNone(self.read(device="a" * 32)["recent"])
         self.assertEqual(Path(ts._shorts_file()).read_bytes(), original)
         ts._req.user = "bob"
         self.assertIsNone(self.read()["recent"])

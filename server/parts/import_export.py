@@ -44,6 +44,7 @@ def ytlib_export(fmt, d=None):
             sh = jload(_shorts_file(), {})
         sh = {k: v for k, v in sh.items() if k != "ev"} if isinstance(sh, dict) else {}   # (ev: only against counting twice)
         _rec_filter_automatic(sh)
+        _yt_mark_history(d["hist"], sh.get("seen") or ())
     body = {"format": "tubehaus-backup", "version": 1, "exported": int(time.time()), **d, "shorts": sh}
     return f"tubehaus-backup-{day}.json", "application/json", json.dumps(body, ensure_ascii=False).encode()
 
@@ -91,30 +92,105 @@ def _takeout_cells(text):
         k = text.find("</div>", j) if j >= 0 else -1
         if k < 0:
             return
-        pos = k + 6
+        previous, pos = pos, k + 6
         head = text[i + 12:j]                  # content-cell mdl-cell ... body-1
         if head.endswith("body-1") and '"' not in head and k - j < 20000:
-            yield text[j + 2:k]
+            # The product header precedes the activity, even when its link points to www.youtube.com.
+            heading = text[max(previous, i - 2048):i]
+            header = heading.rfind('<div class="header-cell')
+            music = header >= 0 and bool(re.search(r"\bYouTube\s+Music\b", heading[header:].split("</div>", 1)[0], re.I))
+            yield text[j + 2:k], music
 
 
-def _takeout_html(text):
-    """Takeout's watch-history.html: one cell per video, newest first (its dates are in the
-    account's language, so only the order is kept)."""
+def _takeout_url(url):
+    """Return a YouTube video ID and the format indicated by its URL."""
+    try:
+        u = urllib.parse.urlsplit(str(url))
+    except ValueError:
+        return None
+    if u.scheme not in ("http", "https"):
+        return None
+    if u.hostname == "youtu.be":
+        vid = u.path.strip("/")
+    elif u.hostname in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"):
+        if u.path == "/watch":
+            vid = urllib.parse.parse_qs(u.query).get("v", [""])[0]
+        elif u.path.startswith("/shorts/"):
+            vid = u.path[8:].rstrip("/")
+        else:
+            return None
+    else:
+        return None
+    if not VID_RE.fullmatch(vid):
+        return None
+    return vid, "music" if u.hostname == "music.youtube.com" else "short" if u.path.startswith("/shorts/") else "long"
+
+
+def _takeout_html_entries(text):
+    """HTML dates are localized. Use the original order, newest first."""
     import html
-    now, out = int(time.time()), []
-    for cell in _takeout_cells(text):
-        v = re.search(r'href="https://(?:www|music)\.youtube\.com/watch\?v=([\w-]{11})[^"]*">(.*?)</a>', cell, re.S)
-        if not v:
+    now = int(time.time())
+    for i, (cell, music) in enumerate(_takeout_cells(text)):
+        v = re.search(r'href="([^"]+)"[^>]*>(.*?)</a>', cell, re.S)
+        source = _takeout_url(html.unescape(v.group(1))) if v else None
+        if not source:
             continue
-        ch = re.search(r'href="https://www\.youtube\.com/channel/(UC[\w-]{22})">(.*?)</a>', cell, re.S)
-        m = _yt_meta({"id": v.group(1), "title": html.unescape(v.group(2)).strip(),
-                      "author": html.unescape(ch.group(2)).strip() if ch else "", "authorId": ch.group(1) if ch else ""})
-        if m:
-            m["at"] = now - len(out)
-            out.append(m)
-        if len(out) >= 20000:
+        vid, kind = source
+        ch = re.search(r'href="https?://(?:(?:www|music|m)\.)?youtube\.com/channel/(UC[\w-]{22})"[^>]*>(.*?)</a>', cell, re.S)
+        yield dict(id=vid, kind="music" if music else kind, title=html.unescape(v.group(2)).strip(),
+                   author=html.unescape(ch.group(2)).strip() if ch else "", authorId=ch.group(1) if ch else "", at=now - i)
+
+
+def _takeout_json_entries(data):
+    for x in data:
+        if not isinstance(x, dict):
+            continue
+        source = _takeout_url(x.get("titleUrl"))
+        if not source:
+            continue
+        vid, kind = source
+        subtitles = x.get("subtitles")
+        ch = subtitles[0] if isinstance(subtitles, list) and subtitles and isinstance(subtitles[0], dict) else {}
+        cm = UCID.search(str(ch.get("url", "")))
+        products = x.get("products")
+        names = [x.get("header")] + (products if isinstance(products, list) else [])
+        if any(str(name).strip().lower() == "youtube music" for name in names) or _yt_kind(x) == "music":
+            kind = "music"
+        elif kind != "music" and _yt_kind(x) == "short":
+            kind = "short"
+        yield dict(id=vid, kind=kind, title=re.sub(r"^(?:Watched|Hai guardato) ", "", str(x.get("title", ""))),
+                   author=ch.get("name", ""), authorId=cm.group(0) if cm else "", at=_yt_parse_ts(x.get("time")))
+
+
+def _takeout_history(out, entries):
+    # Keep every watched ID, including YouTube Music and entries below the detail window.
+    # A track never occupies a slot in the 20k video/Short history.
+    ids = {}
+    for entry in entries:
+        ids[entry["id"]] = None
+        if len(ids) > 500_000:
             break
+        if entry["kind"] != "music" and len(out["hist"]) < HIST_MAX:
+            out["hist"].append(dict(_yt_meta(entry), at=entry["at"]))
+    if ids:
+        out["format"] = "takeout-history"
+        out["takeoutIds"] = "".join(ids)
     return out
+
+
+def _takeout_rebuild_rows(text):
+    """Offline input for _rec_rebuild_history. No HTML, timestamps, account fields or music leave this step."""
+    text = text.lstrip("\ufeff").strip()
+    entries = _takeout_json_entries(json.loads(text)) if text.startswith("[") else _takeout_html_entries(text)
+    rows = []
+    for entry in entries:
+        if entry["kind"] == "music":
+            continue
+        meta = _yt_meta(entry)
+        rows.append({k: meta[k] for k in ("id", "authorId", "title", "short") if k in meta})
+        if len(rows) == REC_HISTORY_LIMIT:
+            break
+    return rows
 
 
 def _takeout_playlist(text, name):
@@ -250,30 +326,13 @@ def ytlib_parse_import(text, name=""):
     if isinstance(data, list) and data and isinstance(data[0], dict):
         if "titleUrl" in data[0] or "header" in data[0]:
             # Google Takeout watch-history.json
-            out["format"] = "takeout-history"
-            for x in data[:20000]:
-                m = re.search(r"[?&]v=([\w-]{11})", str(x.get("titleUrl", "")))
-                if not m:
-                    continue
-                ch = (x.get("subtitles") or [{}])[0]
-                cm = UCID.search(str(ch.get("url", "")))
-                title = re.sub(r"^(?:Watched|Hai guardato) ", "", str(x.get("title", "")))
-                h = _yt_meta({"id": m.group(1), "title": title, "author": ch.get("name", ""),
-                              "authorId": cm.group(0) if cm else ""})
-                if h:
-                    h["at"] = _yt_parse_ts(x.get("time"))
-                    out["hist"].append(h)
-            return out
+            return _takeout_history(out, _takeout_json_entries(data))
         out["format"] = "invidious-subscriptions"
         for s in data:
             sub(s.get("authorId") or s.get("id"), s.get("author") or s.get("name"))
         return out
-    if data is None and "content-cell" in text and "youtube.com/watch?v=" in text:
-        hist = _takeout_html(text)
-        if hist:
-            out["format"] = "takeout-history"
-            out["hist"] = hist
-            return out
+    if data is None and "content-cell" in text:
+        return _takeout_history(out, _takeout_html_entries(text))
     if data is None and "<opml" not in text[:500].lower() and "<outline" not in text:
         pl = _takeout_playlist(text, name)
         if pl:
@@ -318,13 +377,16 @@ def ytlib_import(b):
     if len(text) + len(extra) > env_int("HT_MAX_IMPORT_CHARS", 40_000_000):
         return 413, {"error": "This file is too big"}
     p = ytlib_parse_import(text, str(b.get("name") or ""))
-    if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"])):
+    if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"], p.get("takeoutIds"))):
         return 400, {"error": "Couldn't find anything to import in this file"}
     if PUBLIC_MODE or guest() or b.get("dry"):
         return 200, dict(p, dry=True)       # the browser merges it into its own library
     # Fixed-width IDs only. Limit validation and disk use independently of the HTTP body cap.
     if extra and (p["format"] != "takeout-history" or len(extra) > 11 * 500_000 or
                   len(extra) % 11 or not re.fullmatch(r"[a-zA-Z0-9_-]+", extra)):
+        return 400, {"error": "Invalid or oversized Takeout ID index"}
+    index = {ids[i:i + 11] for ids in (extra, p.get("takeoutIds", "")) for i in range(0, len(ids), 11)}
+    if len(index) > 500_000:
         return 400, {"error": "Invalid or oversized Takeout ID index"}
     now = int(time.time())
     n = {"format": p["format"], "subs": 0, "hist": 0, "playlists": 0, "videos": 0}
@@ -334,11 +396,15 @@ def ytlib_import(b):
             if cid not in d["subs"]:
                 d["subs"][cid] = dict(s, at=now)
                 n["subs"] += 1
-        have = {h["id"] for h in d["hist"]}
+        have = {h["id"]: h for h in d["hist"]}
         by_id = {}
         for h in p["hist"]:
             vid = h["id"]
             if vid in have:
+                # Re-importing can recover explicit Shorts URLs lost by older parsers.
+                for flag in ("short", "music"):
+                    if h.get(flag):
+                        have[vid][flag] = True
                 continue
             entry = dict(h, at=h.get("at") or now)
             prev = by_id.get(vid)
@@ -376,8 +442,8 @@ def ytlib_import(b):
                 else "HP" + secrets.token_hex(8)
             d["playlists"][pid] = {"title": pl["title"] or "Imported", "items": pl["items"][:5000], "updated": now}
             n["playlists"] += 1
-        if extra:
-            _takeout_index(add=(extra[i:i + 11] for i in range(0, len(extra), 11)))
+        if index:
+            _takeout_index(add=index)
         jsave(_ytlib_file(), d)
     got = _shorts_import(p["shorts"]) if p["shorts"] else None
     if got:

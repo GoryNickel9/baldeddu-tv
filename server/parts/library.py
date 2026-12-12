@@ -82,6 +82,34 @@ def _yt_groups(raw):
     return out
 
 
+def _yt_kind(v, known_shorts=()):
+    """Provenance and explicit format markers, never duration or the Music genre."""
+    url = str(v.get("titleUrl") or v.get("url") or "")
+    kind = v.get("kind")
+    if (kind == "music" or v.get("music") is True or v.get("isMusic") is True
+            or url and re.match(r"https?://music\.youtube\.com(?:[/?#]|$)", url, re.I)):
+        return "music"
+    if (kind in ("short", "shorts") or v.get("short") is True or v.get("isShort") is True or v.get("isShorts") is True
+            or url and re.match(r"(?:https?://(?:[\w-]+\.)?youtube\.com)?/shorts/", url, re.I)
+            or v.get("id") in known_shorts or REC_HISTORY_SHORT.search(str(v.get("title") or ""))):
+        return "short"
+    return "long"
+
+
+def _yt_known_shorts(seen):
+    return set(seen) | {v["id"] for items in list(yt_feed["items"].values()) for v in items
+                        if v.get("short") and v.get("id")}
+
+
+def _yt_mark_history(items, seen):
+    """Attach old format hints to a response only, keeping the stored rows and progress intact."""
+    known = _yt_known_shorts(seen)
+    for item in items:
+        kind = _yt_kind(item, known)
+        if kind != "long":
+            item[kind] = True
+
+
 def _yt_meta(v):
     v = v or {}
     out = {"id": str(v.get("id", ""))[:11]}
@@ -94,6 +122,9 @@ def _yt_meta(v):
             out[k] = 0
     if v.get("live"):
         out["live"] = True
+    kind = _yt_kind(v)
+    if kind != "long":
+        out[kind] = True
     return out if re.fullmatch(r"[\w-]{11}", out["id"]) else None
 
 
@@ -245,11 +276,11 @@ def ytlib_post(path, b):
             t, ln = int(b.get("t") or 0), int(b.get("len") or 0)
             d["pos"][vid] = [t, ln, now]
             _yt_trim_pos(d)
-            meta = _yt_meta(b.get("meta")) if b.get("meta") else None
+            raw_meta = b.get("meta")
+            meta = _yt_meta(dict(raw_meta, id=vid)) if isinstance(raw_meta, dict) and raw_meta else None
             old = next((h for h in d["hist"] if h["id"] == vid), None)
             if meta or old:
-                h = dict(old or {}, **(meta or {}))
-                h["at"], h["id"] = now, vid
+                h = _yt_merge_meta(old, meta, vid, now)
                 d["hist"] = [h] + [x for x in d["hist"] if x["id"] != vid]
                 d["hist"] = d["hist"][:HIST_MAX]
         elif path.endswith("/yt/sub"):
@@ -414,7 +445,12 @@ def ytlib_query(path, qs):
     if path.endswith("/yt/hist"):
         n, o, q = min(int(qs.get("n") or 40), 200), int(qs.get("o") or 0), (qs.get("q") or "").strip().lower()
         h = [x for x in d["hist"] if not q or q in (x.get("title", "") + " " + x.get("author", "")).lower()]
-        return {"items": h[o:o + n], "total": len(h)}
+        items = h[o:o + n]
+        if items and own_lib():
+            with sh_lock:
+                seen = _sh_load()["seen"]
+            _yt_mark_history(items, seen)
+        return {"items": items, "total": len(h)}
     if path.endswith("/yt/pl"):
         pl = d["playlists"].get(qs.get("id", ""))
         return pl or {"error": "Playlist not found"}

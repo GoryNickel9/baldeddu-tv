@@ -21,7 +21,7 @@ HOME_TIRED_KEEP = 64         # accounts whose fatigue (home_tired, shorts_rec) i
 
 def _home_item(v, src, tag=None):
     """A video of any pool in the shape the web app reads (normVideo); None for what Home doesn't show."""
-    if not isinstance(v, dict) or v.get("type", "video") != "video" or v.get("short"):
+    if not isinstance(v, dict) or v.get("type", "video") != "video" or _yt_kind(v) != "long":
         return None
     vid = v.get("videoId") or v.get("id")
     if not isinstance(vid, str) or not VID_RE.fullmatch(vid):
@@ -32,8 +32,6 @@ def _home_item(v, src, tag=None):
         ln = 0
     live = bool(v.get("liveNow") or v.get("live"))
     if src != "sub" and (live or v.get("isUpcoming") or v.get("upcoming")):   # a subscription's stream stays, as today
-        return None
-    if src == "kw" and 0 < ln <= SH_MAX_LEN:
         return None
     views = v.get("viewCount", v.get("views"))
     try:
@@ -85,16 +83,24 @@ def _home_trend(hl, region):
     return v if isinstance(v, list) else []
 
 
-def _home_view(lib):
+def _home_view(lib, seen=()):
     """What Home needs of the library: what's never shown, what's half watched, what was watched last."""
     def num(x):
         return isinstance(x, (int, float)) and not isinstance(x, bool)
     pos = {k: v for k, v in (lib.get("pos") or {}).items()
            if isinstance(v, list) and len(v) >= 2 and num(v[0]) and num(v[1]) and v[1] > 0}
-    hist = [h.get("id") for h in lib.get("hist") or [] if isinstance(h, dict)]       # newest first
+    known = _yt_known_shorts(seen)
+    hist = []
+    other = set()
+    for h in lib.get("hist") or []:  # newest first
+        if isinstance(h, dict):
+            if _yt_kind(h, known) == "long":
+                hist.append(h.get("id"))
+            else:
+                other.add(h.get("id"))
     return {"subs": set(lib.get("subs") or ()), "blocked": set(lib.get("blocked") or ()),
-            "skip": set(lib.get("dislikes") or ()) | {k for k, v in pos.items() if v[0] >= 0.9 * v[1]} | set(hist[:6]),
-            "started": {k for k, v in pos.items() if 0.15 <= v[0] / v[1] <= 0.8}, "recent": hist[:2]}
+            "skip": set(lib.get("dislikes") or ()) | {k for k, v in pos.items() if v[0] >= 0.9 * v[1]} | set(hist[:6]) | other | known,
+            "started": {k for k, v in pos.items() if 0.15 <= v[0] / v[1] <= 0.8} - other - known, "recent": hist[:2]}
 
 
 def home_candidates(d, libv, feed, region, hl, rel=True, trend=True, rnd=None):
@@ -277,7 +283,7 @@ def home_next(qs):
         lib = _yt_load()
     try:
         feed = ytlib_query("/yt/feed", {})["items"]          # here: the request's own account (_req is per thread)
-        libv = dict(_home_view(lib), tired=tired)
+        libv = dict(_home_view(lib, state["seen"]), tired=tired)
         pools = home_candidates(d, libv, feed, region, hl, qs.get("rel") != "0", qs.get("trend") != "0")
         _mix_filter(lib, libv, pools)
         if mix:

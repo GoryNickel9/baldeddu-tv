@@ -1,4 +1,5 @@
-# Aggregate by authenticated account. No video IDs, search terms or device IDs.
+# Statistics stay inside the authenticated account. Installations have random,
+# account-scoped IDs. No video IDs, search terms or hardware identifiers.
 import datetime as _dt
 import sqlite3 as _sql
 from contextlib import closing as _closing
@@ -39,6 +40,19 @@ def _stats_db(directory):
         CREATE TABLE IF NOT EXISTS plays(
             day TEXT NOT NULL, id TEXT NOT NULL, seconds INTEGER NOT NULL, views INTEGER NOT NULL,
             PRIMARY KEY(day,id));
+        -- Keep the original account tables intact. Old clients and historical
+        -- rows contribute to the account without guessing their installation.
+        CREATE TABLE IF NOT EXISTS devices(
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, last_play INTEGER);
+        CREATE TABLE IF NOT EXISTS device_hourly(
+            device TEXT NOT NULL, day TEXT NOT NULL, hour INTEGER NOT NULL, {counters},
+            PRIMARY KEY(device,day,hour));
+        CREATE TABLE IF NOT EXISTS device_channels(
+            device TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, first_day TEXT NOT NULL,
+            PRIMARY KEY(device,id));
+        CREATE TABLE IF NOT EXISTS device_plays(
+            device TEXT NOT NULL, day TEXT NOT NULL, id TEXT NOT NULL, seconds INTEGER NOT NULL, views INTEGER NOT NULL,
+            PRIMARY KEY(device,day,id));
     """)
     return db
 
@@ -69,7 +83,7 @@ def _stats_valid(e):
     return True
 
 
-def _stats_accumulate(db, events, now):
+def _stats_accumulate(db, events, now, device="", device_name=""):
     local = _dt.datetime.fromtimestamp(now, _stats_zone())
     day = local.date().isoformat()
     totals = dict.fromkeys(_STATS_COLUMNS, 0)
@@ -92,23 +106,39 @@ def _stats_accumulate(db, events, now):
                 row[2] += views
     if not any(totals.values()):
         return
+    _stats_add_window(db, totals, by_channel, now, day, local.hour)
+    if device:
+        db.execute("""INSERT INTO devices(id,name) VALUES(?,?)
+                      ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE name!=excluded.name""",
+                   (device, device_name))
+        _stats_add_window(db, totals.copy(), by_channel, now, day, local.hour, device)
+
+
+def _stats_add_window(db, totals, by_channel, now, day, hour, device=""):
+    # A phone and a browser can each begin playback in the same account session.
+    # Derive session starts independently at each level, inside one transaction.
+    prefix, key, placeholder, params = ("device_", "device,", "?,", (device,)) if device else ("", "", "", ())
     if totals["views"] or any(totals[k] for k in _STATS_MEDIA):
-        last = db.execute("SELECT last_play FROM collection WHERE id=1").fetchone()
+        if device:
+            last = db.execute("SELECT last_play FROM devices WHERE id=?", params).fetchone()
+            db.execute("UPDATE devices SET last_play=? WHERE id=?", (now, device))
+        else:
+            last = db.execute("SELECT last_play FROM collection WHERE id=1").fetchone()
+            db.execute("""INSERT INTO collection VALUES(1,1,?)
+                          ON CONFLICT(id) DO UPDATE SET last_play=excluded.last_play""", (now,))
         totals["sessions"] = int(not last or last[0] is None or now - last[0] >= _STATS_GAP)
-        db.execute("""INSERT INTO collection VALUES(1,1,?)
-                      ON CONFLICT(id) DO UPDATE SET last_play=excluded.last_play""", (now,))
     # Names and totals only. Repeated reports for an hour share one row.
     fields = ",".join(_STATS_COLUMNS)
     inc = ",".join(f"{key}={key}+excluded.{key}" for key in _STATS_COLUMNS)
     marks = ",".join("?" for _ in _STATS_COLUMNS)
-    db.execute(f"""INSERT INTO hourly(day,hour,{fields}) VALUES(?,?,{marks})
-                   ON CONFLICT(day,hour) DO UPDATE SET {inc}""", (day, local.hour, *totals.values()))
+    db.execute(f"""INSERT INTO {prefix}hourly({key}day,hour,{fields}) VALUES({placeholder}?,?,{marks})
+                   ON CONFLICT({key}day,hour) DO UPDATE SET {inc}""", (*params, day, hour, *totals.values()))
     for cid, (name, seconds, views) in by_channel.items():
-        db.execute("""INSERT INTO channels VALUES(?,?,?) ON CONFLICT(id)
-                      DO UPDATE SET name=excluded.name WHERE excluded.name != ''""", (cid, name, day))
-        db.execute("""INSERT INTO plays VALUES(?,?,?,?) ON CONFLICT(day,id)
-                      DO UPDATE SET views=views+excluded.views, seconds=seconds+excluded.seconds""",
-                   (day, cid, seconds, views))
+        db.execute(f"""INSERT INTO {prefix}channels VALUES({placeholder}?,?,?) ON CONFLICT({key}id)
+                       DO UPDATE SET name=excluded.name WHERE excluded.name != ''""", (*params, cid, name, day))
+        db.execute(f"""INSERT INTO {prefix}plays VALUES({placeholder}?,?,?,?) ON CONFLICT({key}day,id)
+                       DO UPDATE SET views=views+excluded.views, seconds=seconds+excluded.seconds""",
+                   (*params, day, cid, seconds, views))
 
 
 def account_stats_post(body):
@@ -119,7 +149,14 @@ def account_stats_post(body):
     toggle = set(body) == {"account", "enabled"} and type(body["enabled"]) is bool
     if not toggle:
         batch, events = body.get("batch"), body.get("events")
-        if (set(body) != {"account", "batch", "events"} or not isinstance(batch, str)
+        fields = {"account", "batch", "events"}
+        device, name = body.get("device", ""), body.get("deviceName", "")
+        if "device" in body or "deviceName" in body:
+            fields.update(("device", "deviceName"))
+            if (not isinstance(device, str) or not re.fullmatch(r"[a-f0-9]{32}", device)
+                    or not isinstance(name, str) or not re.fullmatch(r"[\w .()-]{1,48}", name) or not name.strip()):
+                return 400, {"error": "Invalid statistics device"}
+        if (set(body) != fields or not isinstance(batch, str)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}", batch)
                 or not isinstance(events, list) or not 1 <= len(events) <= 100
                 or not all(_stats_valid(e) for e in events)):
@@ -128,6 +165,8 @@ def account_stats_post(body):
         with _closing(_stats_db(directory)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if toggle:
+                if not body["enabled"]:
+                    db.execute("UPDATE devices SET last_play=NULL")
                 db.execute("""INSERT INTO collection VALUES(1,?,NULL)
                               ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,
                               last_play=NULL WHERE enabled!=excluded.enabled""", (body["enabled"],))
@@ -135,7 +174,7 @@ def account_stats_post(body):
                 now = int(time.time())
                 db.execute("DELETE FROM batches WHERE received < ?", (now - _STATS_RETRY,))
                 if db.execute("INSERT OR IGNORE INTO batches VALUES(?,?)", (batch, now)).rowcount:
-                    _stats_accumulate(db, events, now)
+                    _stats_accumulate(db, events, now, device, name.strip())
             return 200, {"ok": True, "account": user, "enabled": _stats_enabled(db)}
     except (OSError, _sql.Error):
         return 503, {"error": "Statistics temporarily unavailable"}
@@ -148,11 +187,13 @@ def _stats_start(end, period):
     return end - _dt.timedelta(days={"today": 1, "7d": 7, "30d": 30}[period])
 
 
-def _stats_window(db, start, end, subs):
+def _stats_window(db, start, end, subs, device=""):
     begin, stop = start.isoformat(), end.isoformat()
+    prefix, device_key, scope = ("device_", "device,", "device=? AND ") if device else ("", "", "")
+    args = (device, begin, stop) if device else (begin, stop)
     totals = dict.fromkeys(_STATS_COLUMNS, 0)
     hours, weekdays = [0] * 24, [0] * 7
-    for row in db.execute("SELECT * FROM hourly WHERE day>=? AND day<?", (begin, stop)):
+    for row in db.execute(f"SELECT * FROM {prefix}hourly WHERE {scope}day>=? AND day<?", args):
         for key in _STATS_COLUMNS:
             totals[key] += row[key]
         watched = sum(row[k] for k in _STATS_MEDIA)
@@ -161,9 +202,9 @@ def _stats_window(db, start, end, subs):
     totals.update(seconds=sum(hours), ignored=max(0, totals["shown"] - totals["opened"]),
                   channels=0, newChannels=0, subscribedSeconds=0, otherSeconds=0)
     top = []
-    for row in db.execute("""SELECT id,name,first_day,SUM(seconds) AS duration,SUM(views) AS started
-            FROM plays JOIN channels USING(id) WHERE day>=? AND day<? GROUP BY id
-            ORDER BY duration DESC,started DESC,id""", (begin, stop)):
+    for row in db.execute(f"""SELECT id,name,first_day,SUM(seconds) AS duration,SUM(views) AS started
+            FROM {prefix}plays JOIN {prefix}channels USING({device_key}id) WHERE {scope}day>=? AND day<? GROUP BY id
+            ORDER BY duration DESC,started DESC,id""", args):
         subscribed = row["id"] in subs
         totals["channels"] += 1
         totals["newChannels"] += int(row["first_day"] >= begin)
@@ -179,6 +220,9 @@ def account_stats_get(qs):
     directory = _udir(user)
     if not directory:
         return 403, {"error": "Sign in to see statistics"}
+    device = qs.get("device", "")
+    if not isinstance(device, str) or device and not re.fullmatch(r"[a-f0-9]{32}", device):
+        return 400, {"error": "Invalid statistics device"}
     period = qs.get("period", "7d")
     if period not in ("today", "7d", "30d", "12m", "all"):
         return 400, {"error": "Unknown period"}
@@ -190,16 +234,22 @@ def account_stats_get(qs):
                 return 200, dict(account=user, enabled=enabled)
             today = _dt.datetime.fromtimestamp(time.time(), _stats_zone()).date()
             end = today + _dt.timedelta(days=1)
-            since = db.execute("SELECT MIN(day) FROM hourly").fetchone()[0]
+            devices = [dict(row) for row in db.execute("SELECT id,name FROM devices ORDER BY name,id")]
+            if device:
+                since = db.execute("SELECT MIN(day) FROM device_hourly WHERE device=?", (device,)).fetchone()[0]
+            else:
+                since = db.execute("SELECT MIN(day) FROM hourly").fetchone()[0]
             start = _dt.date.fromisoformat(since or today.isoformat()) if period == "all" else _stats_start(end, period)
             with yt_lock:
                 subs = set(_yt_load()["subs"])
-            current = _stats_window(db, start, end, subs)
-            prior = None if period == "all" else _stats_window(db, _stats_start(start, period), start, subs)["totals"]
-        with sh_lock:
-            state = _sh_load()
-            recent = _personal_metrics(state) if FORMAT_KEY in state else None
+            current = _stats_window(db, start, end, subs, device)
+            prior = None if period == "all" else _stats_window(db, _stats_start(start, period), start, subs, device)["totals"]
+        recent = None
+        if not device:
+            with sh_lock:
+                state = _sh_load()
+                recent = _personal_metrics(state) if FORMAT_KEY in state else None
         return 200, dict(account=user, enabled=enabled, period=period, since=since, days=(end - start).days,
-                         previous=prior, recent=recent, **current)
+                         previous=prior, recent=recent, device=device, devices=devices, **current)
     except (OSError, _sql.Error):
         return 503, {"error": "Statistics temporarily unavailable"}

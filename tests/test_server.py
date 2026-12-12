@@ -865,7 +865,7 @@ class RecProfile(unittest.TestCase):
                          (200, {"ok": True, "applied": 1, "dup": 0, "skipped": 3}))
         for w in ("abc", None, [1], float("nan"), 10 ** 400):
             self.assertEqual(ts.rec_signal(dict(ev, watched=w, len="x", at="soon", keywords="x", ev={}))[0], 200)
-        self.assertEqual(ts.rec_signal(dict(ev, len=120))[1]["skipped"], 1)          # a Short opened as a video
+        self.assertEqual(ts.rec_signal(dict(ev, len=120))[1]["applied"], 1)          # duration alone is not a Short
 
     def test_only_text_counts_as_title_and_tags(self):
         self.switch(home=True)
@@ -1156,7 +1156,7 @@ class ShortsLibrary(unittest.TestCase):
     def setUp(self):
         self.saved = (ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, getattr(ts._req, "user", None), ts._sh_search, ts._sh_after)
         ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts._req.user = False, False, False, None
-        pop = [{"videoId": v, "authorId": c, "lengthSeconds": 20, "title": ""} for v, c in
+        pop = [{"videoId": v, "authorId": c, "lengthSeconds": 20, "short": True, "title": ""} for v, c in
                (("badchan0001", self.BAD), ("dislikedxx1", "UC" + "p" * 22), ("popular0001", "UC" + "q" * 22))]
         ts._sh_search = lambda q, region, src, tag=None: [ts._sh_item(v, src) for v in pop]   # no network here
         ts._sh_after = lambda seed: []
@@ -1243,7 +1243,7 @@ class HomeRank(unittest.TestCase):
         # Shorts never; streams and premieres only from subscriptions
         it = ts._home_item
         self.assertIsNone(it({"videoId": "short000001", "short": True}, "sub"))
-        self.assertIsNone(it({"videoId": "short000002", "lengthSeconds": 40}, "kw"))
+        self.assertIsNotNone(it({"videoId": "short000002", "lengthSeconds": 40}, "kw"))
         self.assertIsNone(it({"videoId": "channel0001", "type": "channel"}, "kw"))
         self.assertIsNone(it({"videoId": "../etc/pass"}, "rel"))
         for k in ("liveNow", "isUpcoming"):
@@ -1851,7 +1851,7 @@ class ImportExport(unittest.TestCase):
     A, B = "UC" + "a" * 22, "UC" + "b" * 22
 
     def setUp(self):
-        for f in (ts.YTLIB, ts.SHORTS):
+        for f in (ts.YTLIB, ts.SHORTS, ts.YTLIB + ".takeout.sqlite3"):
             if os.path.exists(f):
                 os.remove(f)
         ts._yt_import_fill = lambda *a: None          # no network in tests

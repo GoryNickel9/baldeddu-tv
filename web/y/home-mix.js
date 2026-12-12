@@ -1,5 +1,5 @@
 // Home settings supplied by a compatible account. The server validates the same five shares.
-export function mountHomeMix(box, data, { lang, save, notify }) {
+export function mountHomeMix(box, data, { lang, save, notify, panel }) {
   if (!data.homeMix || !data.mixDefaults || box.querySelector("[data-home-mix]")) return;
   const it = lang.startsWith("it");
   const tr = (italian, english) => (it ? italian : english);
@@ -10,11 +10,9 @@ export function mountHomeMix(box, data, { lang, save, notify }) {
     ["discovery", tr("Canali affini da scoprire", "Similar channels to discover")],
     ["explore", tr("Esplorazione casuale", "Random picks")],
   ];
-  const section = document.createElement("details");
+  const section = document.createElement("div");
   section.dataset.homeMix = "";
-  section.dataset.panel = "mix";
-  section.innerHTML = `
-    <summary>${tr("Composizione della Home", "Home mix")}</summary>
+  section.innerHTML = panel("mix", "home", tr("Composizione della Home", "Home mix"), "", `
     <label class="sx-row">
       <span class="sx-tx"><b>${tr("Usa le percentuali per fonte", "Set a share for each source")}</b>
       <small>${tr("Disattiva per ordinare i video senza quote. Gli Shorts restano separati.", "Turn off to rank without quotas. Shorts stay separate.")}</small></span>
@@ -37,7 +35,7 @@ export function mountHomeMix(box, data, { lang, save, notify }) {
         <button type="button" class="pill ghost" data-mix-default>${tr("Predefiniti", "Defaults")}</button>
         <button type="button" class="pill" data-mix-save>${tr("Salva", "Save")}</button>
       </div>
-    </div>`;
+    </div>`);
   const q = (selector) => section.querySelector(selector);
   const enable = q("[data-mix-enable]");
   const apply = q("[data-mix-save]");
@@ -52,6 +50,10 @@ export function mountHomeMix(box, data, { lang, save, notify }) {
     const changed =
       enable.checked !== current.mixEnabled ||
       (enable.checked && lanes.some(([key]) => values[key] !== current.homeMix[key]));
+    const active = Object.values(values).filter(value => value > 0).length;
+    q("[data-summary]").textContent = enable.checked
+      ? tr(`Fonti attive ${active} su ${lanes.length}`, `${active} of ${lanes.length} sources active`)
+      : tr("Ordine senza quote", "Rank without quotas");
     q("[data-mix-rows]").hidden = !enable.checked;
     for (const el of sliders) {
       const percent = values[el.dataset.share];

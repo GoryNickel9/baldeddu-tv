@@ -3,6 +3,7 @@
 // visitors. Same paths and answers as the server's /api/p/yt/* so the rest of the app
 // doesn't need to know which one it talks to.
 import { resolveWatchedLength, mergeHistoryMeta } from "./watched.js";
+import { mediaFlags } from "./media-kind.js";
 
 const KEY = "yt.library";
 const VID = /^[\w-]{11}$/, UCID = /^UC[\w-]{22}$/, PLID = /^HP[0-9a-f]{16}$/;
@@ -28,7 +29,7 @@ function save(d) {
 // same rules as the server's _yt_meta
 export function meta(v) {
   v = v || {};
-  const out = { id: String(v.id || "").slice(0, 11) };
+  const out = { id: String(v.id || "").slice(0, 11), ...mediaFlags(v) };
   for (const k of ["title", "author", "authorId"]) out[k] = String(v[k] || "").slice(0, 300);
   for (const k of ["len", "published", "views"]) out[k] = Math.floor(+v[k] || 0);
   if (v.live) out.live = true;
@@ -173,7 +174,11 @@ export function libMerge(p) {
   const d = load(), t = now();
   const n = { format: p.format, subs: 0, hist: 0, playlists: 0 };
   for (const [cid, s] of Object.entries(p.subs || {})) if (!d.subs[cid]) { d.subs[cid] = { ...s, at: t }; n.subs++; }
-  const have = new Set(d.hist.map((h) => h.id));
+  const have = new Map(d.hist.map(h => [h.id, h]));
+  for (const h of p.hist || []) {
+    const old = have.get(h.id);
+    if (old) Object.assign(old, mediaFlags(h));
+  }
   const fresh = (p.hist || []).filter((h) => !have.has(h.id));
   if (fresh.length) {
     d.hist = [...d.hist, ...new Map(fresh.map((h) => [h.id, { ...h, at: h.at || t }])).values()].sort((a, c) => (c.at || 0) - (a.at || 0)).slice(0, 3000);

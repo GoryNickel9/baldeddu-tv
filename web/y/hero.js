@@ -3,6 +3,7 @@ import { el, esc, fmtTime, thumb, lib, icon, settings } from "./util.js";
 import { $t } from "./i18n.js";
 import { dropPos, confirmDialog } from "./core.js";
 import { thumbSlot } from "./dearrow.js";
+import { isRegularVideo } from "./media-kind.js";
 
 function greeting() {
   const h = new Date().getHours();
@@ -22,7 +23,7 @@ export async function continueRow(before) {
   if (!before) return;
   let items = [];
   try { items = (await lib("hist?n=30", { ttl: 30000, quiet: true })).items || []; } catch { return; }
-  items = items.filter((h) => h.id && !h.live);
+  items = items.filter(h => h.id && !h.live && isRegularVideo(h));
   if (!items.length) return;
   let pos = {};
   try { pos = await lib("pos?ids=" + items.map((h) => h.id).join(","), { quiet: true }); } catch { return; }

@@ -1,4 +1,5 @@
 import { trackHints } from "./personal.js";
+import { isShortVideo, isRegularVideo, mediaFlags, mediaKind } from "./media-kind.js";
 import { thumbSlot } from "./dearrow.js";
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
@@ -89,7 +90,7 @@ player.video.addEventListener("timeupdate", () => {
 function flushRecSig(beacon) {
   const rec = state.lib.rec, id = W.id, info = W.info || {};
   if (PUBLIC || incognito.on || !recOn(rec) || !W.sigOn || W.sigSent || !id || W.sigId !== id || !/^[\w-]{11}$/.test(id)) return;
-  if (info.liveNow || info.isUpcoming) return;
+  if (info.liveNow || info.isUpcoming || !isRegularVideo(W.v) || !isRegularVideo(info)) return;
   const liked = inList("likes", id), disliked = inList("dislikes", id);
   if (W.sigT < 1 && !liked && !disliked) return;
   W.sigSent = true;
@@ -363,7 +364,10 @@ export async function watch(page, m, alive) {
   }
   W.info = info;
   $(".watch", page).style.setProperty("--ar", videoAspect(info));   // a wide film: no black bars (#327)
-  W.v = remember([normVideo(info)])[0];
+  // The fast player response often lacks the format carried by the source card.
+  const video = normVideo(info);
+  if (isRegularVideo(video)) Object.assign(video, mediaFlags(known.get(id)));
+  W.v = remember([video])[0];
   W.v.authorThumb = pickThumb(info.authorThumbnails, 88);
   W.related = [];
   W.relSeq++;
@@ -444,6 +448,10 @@ export async function watch(page, m, alive) {
   if (info.partial && full) full.then((f) => {
     if (!alive() || W.id !== id || !f || f.error) return;
     W.info = f;
+    if (isRegularVideo(W.v) && !isRegularVideo(f)) {
+      Object.assign(W.v, mediaFlags(f));
+      W.sentMeta = false;
+    }
     // the quick answer can come before the watch page, with the title the video was uploaded with; the full one has
     // it in the app's language (#384)
     if (f.title && f.title !== info.title) {
@@ -1005,7 +1013,7 @@ export async function shorts(page, m, alive) {
     if (!cur) return;
     const { id, info } = cur;
     cur = null;
-    if (incognito.on) return;
+    if (incognito.on || mediaKind(info) === "music") return;
     lib("shorts/sig", { method: "POST", quiet: true, body: {
       ...(state.lib.rec?.separateProfiles && state.lib.rec?.learn ? { audioTracks: trackHints(player, id) } : {}),
       id, authorId: info.authorId, author: info.author, title: info.title, keywords: info.keywords || [], genre: info.genre || "",
@@ -1056,7 +1064,7 @@ export async function shorts(page, m, alive) {
       try {
         const pg = 1 + Math.floor(slides.size / 15);
         const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${pg}`, { ttl: 600000 }));
-        const fresh = await filterShorts(r);
+        const fresh = await filterShorts(r.filter(isShortVideo));
         if (alive()) fresh.forEach((v) => addSlide(v.id));
       } catch { }
     }
@@ -1160,7 +1168,8 @@ export async function shorts(page, m, alive) {
     if (!alive() || seq !== loadSeq) return;
     prefetchNext(id);
     flushRecSig();   // a regular video that played until now
-    W.id = id; W.info = info; W.v = remember([{...normVideo(info),...reasons.get(id)}])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null; W.plWait = false; W.plEnded = null; W.plSeq++;
+    W.sigId = null;
+    W.id = id; W.info = info; W.v = remember([{...normVideo(info),...reasons.get(id),short:true}])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null; W.plWait = false; W.plEnded = null; W.plSeq++;
     player.next = null; player.hasPrev = false;
     await player.load(info, { start: 0, preloads });
     if (!alive() || seq !== loadSeq) return;
