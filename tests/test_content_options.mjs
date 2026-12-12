@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { acceptsVideo, homeView, homeSelection, words, parseIds, tickViewing, loadChannelLists } from "../web/y/content-options.js";
+import { acceptsVideo, homeView, homeSelection, words, parseIds, startViewingClock, loadChannelLists } from "../web/y/content-options.js";
 import { sharedSettings, preferenceRequest } from "../web/y/preferences.js";
 
 for (const key of ["all", "recent", "new", "discover"]) assert.equal(homeView(null, { homeStart: key }), key);
@@ -47,10 +47,47 @@ try {
   assert.equal(requests, 0);
 } finally { globalThis.fetch = originalFetch; }
 const s = { speed: 1, dailyMinutes: 1 };
-const today = tickViewing("day", null, 60, s);
-assert(today.remind);
-assert(!tickViewing("day", today.record, 60, s).remind);
-assert.equal(tickViewing("next", today.record, 2, s).record.seconds, 2);
+const realInterval = globalThis.setInterval, realNow = Date.now;
+try {
+  let now = 10000, tick, today = null;
+  const notices = [], privacy = { on: false };
+  Date.now = () => now;
+  globalThis.setInterval = fn => { tick = fn; };
+  const start = user => startViewingClock({ video: { readyState: 4 } }, s, local, privacy, user,
+    () => today, daily => notices.push(daily));
+  const advance = steps => { for (let i=0; i<steps; i++) { now += 5000; tick(); } };
+  start("");
+  assert.equal(tick, undefined, "no timer for a guest");
+  start("alice");
+  s.breakMinutes = 1;
+  advance(13);
+  assert.deepEqual(notices, [false], "a continuous break works without account statistics");
+  assert.deepEqual(data, {});
+  s.breakMinutes = 0;
+  today = {day:"2026-03-01",seconds:59};
+  advance(13);
+  assert.deepEqual(notices, [false], "no local seconds are added to the account total");
+  today.seconds = 60;
+  advance(2);
+  assert.deepEqual(notices, [false, true]);
+  assert.deepEqual(data, {"dailyNotice.alice":"2026-03-01"});
+  start("alice");
+  advance(2);
+  assert.equal(notices.length, 2, "one reminder per account day even after reload");
+  start("bob");
+  advance(2);
+  assert.equal(notices.length, 3);
+  privacy.on = true;
+  today.day = "2026-03-02";
+  advance(2);
+  assert.equal(notices.length, 3);
+  privacy.on = false;
+  advance(2);
+  assert.equal(notices.length, 4);
+} finally {
+  globalThis.setInterval = realInterval;
+  Date.now = realNow;
+}
 const prefs = sharedSettings({ ...s, blockWords, watchedHome:true, hideLogo:true, speedPerChannel:true, smart:true, watchedLists:"hide" });
 for (const k of ["blockWords","watchedHome","hideLogo","speedPerChannel","smart","watchedLists"]) assert(!(k in prefs));
 assert.deepEqual(preferenceRequest("a", { homeStart:"recent", speed:2 }, { speed:1 }), {

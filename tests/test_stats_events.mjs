@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { flushStats, initAccountStats, mediaCounter, recordStat, setStatsConsent, statsDevice, statsEnabled } from "../web/y/stats-events.js";
+import { flushStats, initAccountStats, mediaCounter, recordStat, setStatsConsent, statsDevice, statsEnabled, statsToday } from "../web/y/stats-events.js";
 
 test("playback accounts for seeks, pauses, speed, stalls, completion and shorts changes", () => {
   const media = { currentTime: 0, duration: 100, readyState: 4, playbackRate: 1 };
@@ -56,18 +56,26 @@ test("consent, bounded retry, incognito transition and stale tabs", async () => 
   const sent = [];
   let status = 200;
   globalThis.fetch = async (path, opts) => {
-    if (path.endsWith("?control=1")) return Response.json({ account: "alice", enabled: true });
+    if (path.endsWith("?control=1")) return Response.json({ account: "alice", enabled: true, today: "2026-03-01", todaySeconds: 30 });
     sent.push(opts.body);
     if (sent.length === 1) throw Error("offline");
-    return Response.json({ account: "alice", enabled: true }, { status });
+    return Response.json({ account: "alice", enabled: true, today: "2026-03-01", todaySeconds: 56 }, { status });
   };
   const event = { kind: "features", images: 1 };
   assert.equal(recordStat(event), false);
   initAccountStats("alice", privacy);
   await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(statsToday(), {day:"2026-03-01", seconds:30});
   assert.equal(recordStat(event), true);
   await flushStats();
+  assert.equal(statsToday().seconds, 30, "an unsuccessful upload cannot add local time");
   await flushStats();
+  assert.equal(statsToday().seconds, 56);
+  const snapshot = { account:"alice", enabled:true, today:"2026-03-02", todaySeconds:1 };
+  setStatsConsent("alice", true, snapshot);
+  setStatsConsent("alice", true, {...snapshot, today:"2026-03-01", todaySeconds:89});
+  setStatsConsent("alice", true, {...snapshot, account:"bob", todaySeconds:90});
+  assert.deepEqual(statsToday(), {day:"2026-03-02", seconds:1});
   assert.equal(sent.length, 2);
   assert.equal(sent[0], sent[1]);
   const body = JSON.parse(sent[0]);
@@ -83,12 +91,14 @@ test("consent, bounded retry, incognito transition and stale tabs", async () => 
   privacy.on = true;
   assert.equal(statsDevice("alice", true), "");
   document.dispatchEvent(new Event("incognito-change"));
+  assert.equal(statsToday(), null);
   assert.equal(recordStat(event), false);
   await flushStats();
   privacy.on = false;
   setStatsConsent("bob", true);
   assert.equal(statsEnabled(), false);
   setStatsConsent("alice", true);
+  assert.equal(statsToday(), null, "wait for a new server total after incognito");
   await flushStats();
   assert.equal(sent.length, 2);
   status = 403;

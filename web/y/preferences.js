@@ -65,8 +65,23 @@ export function mergePreferences(settings, sent, received) {
   return { baseline, changed };
 }
 
+// Even with sync disabled, another account must never inherit these two thresholds.
+export function accountReminders(account, settings, local) {
+  const key = "reminders." + account;
+  const previous = local.get("settingsAccount", null);
+  const own = local.get(key, null) ?? (previous === account ? settings : {});
+  for (const name of ["breakMinutes", "dailyMinutes"]) {
+    const value = own[name];
+    settings[name] = Number.isInteger(value) && value >= 0 && value <= 1440 ? value : 0;
+  }
+  const save = () => local.set(key, { breakMinutes: settings.breakMinutes, dailyMinutes: settings.dailyMinutes });
+  save();
+  return save;
+}
+
 export function startPreferenceSync(account, settings, local, api) {
   if (!account) return;
+  const saveReminders = accountReminders(account, settings, local);
   const key = "sharedSettings." + account;
   // A different account may have used this browser since the last successful exchange.
   const previous = local.get("settingsAccount", null);
@@ -103,6 +118,7 @@ export function startPreferenceSync(account, settings, local, api) {
     }
   }
   addEventListener("settings", ({ detail }) => {
+    if (detail === "breakMinutes" || detail === "dailyMinutes") saveReminders();
     if (applying) return;
     if (detail === "syncPreferences") {
       generation++;

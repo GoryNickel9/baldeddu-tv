@@ -303,7 +303,9 @@ export async function watch(page, m, alive) {
       <div class="w-secondary"><div class="w-panel"></div><div class="w-plpanel"></div><div class="w-related"></div></div>
     </div></div>`;
   layoutWatch();
-  player.ambientTo($("#ambient", page));
+  const ambient = $("#ambient", page);
+  player.ambientTo(ambient);
+  pageCleanup.push(() => { if (player.ambCanvas === ambient) player.ambientTo(null); });
 
   // the same video is already playing (back from the mini player): do not reload it
   const same = W.id === id && player.info?.videoId === id;
@@ -619,7 +621,8 @@ async function renderRelated(page, info, alive) {
     if (!stale() && player.next?.id === nx.id) prefetch(nx.id);
   }, 5000);
   if (!alive() || document.documentElement.classList.contains("tv")) return;
-  box.innerHTML = `<div class="rel-auto"><b>${$t("다음 동영상")}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` +
+  const heading = LANG === "it" ? $t("관련 콘텐츠") : $t("다음 동영상");
+  box.innerHTML = `<div class="rel-auto"><b>${heading}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` +
     relatedCards(videos, info.recommendedLists || [], W.related);
   box.querySelector(".autosw input").onchange = (e) => { settings.autoplay = e.target.checked; player.setIcons(); };
   fillProgress(box);

@@ -117,6 +117,8 @@ const DEFAULTS = {
   fx: null,               // the equalizer and effects (sound.js)
 };
 let SET = {};
+// Older versions counted playback on this device even without a reminder.
+try { localStorage.removeItem("yt.viewDay"); } catch { }
 try { SET = JSON.parse(localStorage.getItem("yt.settings") || "{}") || {}; } catch { }
 // Resolve retired themes once, using the same colours as the first paint.
 if (SET.theme === "system" || SET.theme === "spatial-light" || SET.look != null ||

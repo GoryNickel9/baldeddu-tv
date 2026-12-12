@@ -137,7 +137,7 @@ export function mountAccountStats(root, cleanup) {
       try {
         const response = await api(endpoint, { method: "POST", quiet: true, body: { account: ACCOUNT, enabled: input.checked } });
         if (response.account !== ACCOUNT || response.enabled !== input.checked) throw new Error();
-        setStatsConsent(ACCOUNT, response.enabled);
+        setStatsConsent(ACCOUNT, response.enabled, response);
         if (!signal.aborted && !incognito.on) {
           input.disabled = false;
           if (!card.hidden) void load();
@@ -188,7 +188,7 @@ export function mountAccountStats(root, cleanup) {
       const result = await api(endpoint + (reportVisible ? "?period=" + period + scope : "?control=1"), { quiet: true, signal });
       if (signal.aborted || id !== request) return;
       if (result?.account !== ACCOUNT || typeof result.enabled !== "boolean" || (reportVisible && result.period !== period)) throw new Error();
-      setStatsConsent(ACCOUNT, result.enabled);
+      setStatsConsent(ACCOUNT, result.enabled, result);
       privacy(result.enabled);
       if (reportVisible) {
         if ((result.device || "") !== device) throw new Error();

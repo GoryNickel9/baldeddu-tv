@@ -60,18 +60,15 @@ export async function loadChannelLists(settings, local, privateTab) {
   return pending;
 }
 
-export function tickViewing(day, previous, seconds, s) {
-  const record = previous?.day === day ? previous : { day, seconds: 0, reminded: false };
-  const total = record.seconds + seconds;
-  const remind = !record.reminded && s.dailyMinutes > 0 && total >= s.dailyMinutes * 60;
-  return { record: { day, seconds:total, reminded: !!(record.reminded || remind) }, remind };
-}
-export function startViewingClock(player, settings, local, incognito, notify) {
-  let continuous = 0, last = 0, idle = 0;
+export function startViewingClock(player, settings, local, incognito, account, statsToday, notify) {
+  if (!account) return;
+  const key = "dailyNotice." + account;
+  let continuous = 0, last = 0, idle = 0, reminded;
   setInterval(() => {
     const now = Date.now(), video = player.video;
+    if (!settings.breakMinutes) continuous = 0;
     const active = video && !video.paused && !video.ended && !video.seeking && video.readyState >= 2 && !incognito.on;
-    if (!active) {
+    if (!active || !(settings.breakMinutes || settings.dailyMinutes)) {
       if (!idle) idle = now;
       if (incognito.on || now - idle > 300000) continuous = 0;
       last = 0;
@@ -81,11 +78,16 @@ export function startViewingClock(player, settings, local, incognito, notify) {
     last = now;
     idle = 0;
     if (!seconds) return;
-    const result = tickViewing(new Date().toDateString(), local.get("viewDay", null), seconds, settings);
-    local.set("viewDay", result.record);
-    continuous += seconds;
+    if (settings.breakMinutes > 0) continuous += seconds;
     const pause = settings.breakMinutes > 0 && continuous >= settings.breakMinutes * 60;
     if (pause) continuous = 0;
-    if (pause || result.remind) notify(result.remind);
+    const today = settings.dailyMinutes > 0 && statsToday();
+    if (today && today.seconds >= settings.dailyMinutes * 60
+        && reminded !== today.day && local.get(key, "") !== today.day) {
+      // Suppress a duplicate notification after a reload without keeping any watch history.
+      reminded = today.day;
+      local.set(key, reminded);
+      notify(true);
+    } else if (pause) notify(false);
   }, 5000);
 }

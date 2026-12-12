@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { enforceHiddenOriginals, mergePreferences, preferenceRequest, sharedSettings } from "../web/y/preferences.js";
+import { accountReminders, enforceHiddenOriginals, mergePreferences, preferenceRequest, sharedSettings } from "../web/y/preferences.js";
 
 const s = {
   lang: "auto", ambient: false, theme: "spatial", quality: "auto", speed: 1, dearrow: true, daService: "off",
@@ -54,3 +54,18 @@ const prior = sharedSettings(hidingOnly);
 hidingOnly.hideThumbs = false;
 mergePreferences(hidingOnly, prior, { dearrow: true, hideThumbs: true });
 assert.deepEqual(hidingOnly, { dearrow: false, hideThumbs: false });
+
+// Old browser settings belong to the last acknowledged user only. The new
+// account starts clean and can set reminders even with preference sync off.
+const memory = new Map([["settingsAccount", "alice"]]);
+const local = { get: (k, fallback) => memory.get(k) ?? fallback, set: (k, v) => memory.set(k, v) };
+const thresholds = { breakMinutes: 45, dailyMinutes: 120 };
+accountReminders("alice", thresholds, local);
+const saveBob = accountReminders("bob", thresholds, local);
+assert.deepEqual(thresholds, { breakMinutes: 0, dailyMinutes: 0 });
+thresholds.dailyMinutes = 30;
+saveBob();
+accountReminders("alice", thresholds, local);
+assert.deepEqual(thresholds, { breakMinutes: 45, dailyMinutes: 120 });
+accountReminders("bob", thresholds, local);
+assert.deepEqual(thresholds, { breakMinutes: 0, dailyMinutes: 30 });

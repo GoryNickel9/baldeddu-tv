@@ -1,7 +1,7 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
 import { ACCOUNT, $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
 import { dialog } from "./core.js";
-import { initAccountStats, trackMedia } from "./stats-events.js";
+import { initAccountStats, statsToday, trackMedia } from "./stats-events.js";
 import { startViewingClock } from "./content-options.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
@@ -119,6 +119,7 @@ function applyTheme() {
   document.documentElement.classList.toggle("spatial", glass);
   document.documentElement.dataset.theme = light ? "light" : "dark";
   document.documentElement.dataset.look = "2";
+  player.ambientTo($("#ambient"));
   $('meta[name="theme-color"]').content = light ? "#f7f8fc" : "#0b0d16";
 }
 applyTheme();
@@ -417,9 +418,9 @@ step("statistics", () => {
   }));
   modeReady.then(() => initAccountStats(ACCOUNT, incognito));
 });
-step("viewing", () => startViewingClock(player, settings, local, incognito, daily => toast(
+step("viewing", () => modeReady.then(() => startViewingClock(player, settings, local, incognito, ACCOUNT, statsToday, daily => toast(
   daily ? (LANG === "it" ? "Hai raggiunto il tempo di visione giornaliero." : "Daily watch time reached.")
-    : (LANG === "it" ? "È il momento di fare una pausa." : "Time for a break."), null, null, 10000)));
+    : (LANG === "it" ? "È il momento di fare una pausa." : "Time for a break."), null, null, 10000))));
 step("hover", initCardHover);
 step("tv", initTV);
 step("dearrow", initDeArrow);

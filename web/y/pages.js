@@ -4,10 +4,10 @@ import { daControls, setupDeArrow } from "./dearrow-settings.js";
 import { mountAccountStats } from "./account-stats.js";
 import { observeHomeStats } from "./stats-home.js";
 import { isRegularVideo, isShortVideo } from "./media-kind.js";
-import { recordStat } from "./stats-events.js";
+import { recordStat, statsToday } from "./stats-events.js";
 import { setupSettingsNav, setupSubnav } from "./settings-nav.js";
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
+import { ACCOUNT, $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
 import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, fetchPositions, getPos, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { SPEEDS } from "./speed.js";
@@ -1208,7 +1208,7 @@ export async function settingsPage(page, _match, alive = () => true) {
       ${tog("hideRelated",l("Nascondi suggerimenti","Hide suggestions"),l("Disattiva anche la riproduzione automatica dei suggerimenti. La coda e le playlist restano disponibili.","Skip suggested autoplay. Queues and playlists remain available."))}
       </div><div id="sx-content-time" class="sx-panel" hidden>
       ${row(l("Ricordami di fare una pausa","Break reminder"), minutes("breakMinutes",[0,15,30,45,60,90,120]),l("Dopo questo intervallo di visione continua.","After this much continuous viewing."),"wide")}
-      ${row(l("Promemoria giornaliero","Daily reminder"), minutes("dailyMinutes",[0,30,60,90,120,180,240]),l("Il conteggio resta sul dispositivo. Le sessioni in incognito sono escluse.","Time stays on this device. Incognito sessions are excluded."),"wide")}</div>`],
+      ${row(l("Promemoria giornaliero","Daily reminder"), minutes("dailyMinutes",[0,30,60,90,120,180,240]),l("Somma il tempo di visione su tutti i dispositivi dell’account.","Counts watch time across all devices on your account."),"wide")}</div>`],
     ["play", "play", $t("재생"), `
       ${subnav("play", [
         ["general",l("Generale","General")], ["quality",l("Qualità","Quality")],
@@ -1335,6 +1335,25 @@ export async function settingsPage(page, _match, alive = () => true) {
   setupSettingsNav(page);
   setupSubnav(page);
   mountAccountStats(page.querySelector("[data-account-stats]"), pageCleanup);
+  const reminders = ["breakMinutes", "dailyMinutes"].map(key => {
+    const select = $(`[data-k="${key}"]`, page);
+    const note = $("small", select.closest(".sx-row"));
+    return { select, note, description: note.textContent };
+  });
+  const refreshReminders = () => {
+    const unavailable = !ACCOUNT ? l("Accedi per usare i promemoria.", "Sign in to use reminders.")
+      : incognito.on ? l("I promemoria sono sospesi in incognito.", "Reminders are paused in incognito mode.") : "";
+    for (const { select, note, description } of reminders) {
+      const needsStats = select.dataset.k === "dailyMinutes" && !statsToday();
+      select.disabled = !!unavailable || needsStats;
+      note.textContent = unavailable || (needsStats
+        ? l("Richiede le statistiche dell’account. Attivale in I tuoi dati → Privacy.", "Requires account statistics. Turn them on in Your data → Privacy.")
+        : description);
+    }
+  };
+  refreshReminders();
+  document.addEventListener("stats-availability", refreshReminders, { signal: events.signal });
+  addEventListener("incognito-change", refreshReminders, { signal: events.signal });
   const privateTab = $("[data-incognito]", page);
   privateTab.onchange = () => incognito.set(privateTab.checked);
   addEventListener("incognito-change", () => { privateTab.checked = incognito.on; }, {signal: events.signal});

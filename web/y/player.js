@@ -1623,6 +1623,13 @@ export class Player {
 
   // ------------------------------------------------------------ ambient mode (video colours glowing behind it)
   ambientTo(canvas) {
+    if (!canvas || settings.theme === "dark") {
+      clearInterval(this.ambT);
+      this.ambT = null;
+      this.ambCanvas?.classList.remove("on");
+      this.ambCanvas = null;
+      return;
+    }
     this.ambCanvas = canvas;
     if (this.ambT) return;
     this.ambT = setInterval(() => {

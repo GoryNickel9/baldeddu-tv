@@ -2,6 +2,7 @@
 const endpoint = "/api/p/yt/stats";
 const pending = [], trackers = [];
 let account = "", allowed = false, incognito, activeBatch, sending, generation = 0;
+let today = null;
 
 const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   x => x.toString(16).padStart(2, "0")).join("");
@@ -37,6 +38,23 @@ export function statsEnabled() {
   return !!account && allowed && !incognito.on;
 }
 
+// Only the server knows today's combined total and the account's day boundary.
+// Never add queued seconds here or store daily totals on this device.
+export function statsToday() {
+  return statsEnabled() ? today : null;
+}
+
+function updateToday(data) {
+  const available = !!today;
+  if (!statsEnabled()) today = null;
+  else if (data?.account === account && data.enabled === true && /^\d{4}-\d{2}-\d{2}$/.test(data.today)
+      && Number.isSafeInteger(data.todaySeconds) && data.todaySeconds >= 0
+      && (!today || data.today > today.day || (data.today === today.day && data.todaySeconds >= today.seconds))) {
+    today = { day: data.today, seconds: data.todaySeconds };
+  }
+  if (available !== !!today) document.dispatchEvent(new Event("stats-availability"));
+}
+
 export function recordStat(event) {
   if (!statsEnabled() || pending.length >= 300) return false;
   pending.push(event);
@@ -44,7 +62,7 @@ export function recordStat(event) {
   return true;
 }
 
-export function setStatsConsent(user, enabled) {
+export function setStatsConsent(user, enabled, data) {
   if (user !== account || !user) return;
   generation++;
   allowed = enabled === true && !incognito.on;
@@ -53,6 +71,7 @@ export function setStatsConsent(user, enabled) {
     activeBatch = null;
     trackers.forEach(t => t.reset());
   }
+  updateToday(data);
 }
 
 async function checkConsent() {
@@ -61,7 +80,7 @@ async function checkConsent() {
   try {
     const response = await fetch(endpoint + "?control=1", { cache: "no-store" });
     const data = response.ok && await response.json();
-    if (request === generation) setStatsConsent(account, data && data.account === account && data.enabled);
+    if (request === generation) setStatsConsent(account, data && data.account === account && data.enabled, data);
   } catch { /* No collection until the account has been verified. */ }
 }
 
@@ -85,6 +104,7 @@ async function send() {
       if (current !== activeBatch) return;
       activeBatch = null;
       if (data.account !== account || !data.enabled) return setStatsConsent(account, false);
+      updateToday(data);
     } catch {
       // Retrying the identical batch prevents counting it twice after an interrupted response.
       if (current === activeBatch && current.attempts >= 3) activeBatch = null;

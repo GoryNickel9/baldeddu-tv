@@ -141,6 +141,18 @@ def _stats_add_window(db, totals, by_channel, now, day, hour, device=""):
                    (*params, day, cid, seconds, views))
 
 
+def _stats_control(db, user, now):
+    """Report confirmed account time, including this transaction, never device subtotals."""
+    result = {"account": user, "enabled": _stats_enabled(db)}
+    if result["enabled"]:
+        day = _dt.datetime.fromtimestamp(now, _stats_zone()).date().isoformat()
+        seconds = db.execute(
+            "SELECT COALESCE(SUM(video + shorts + music), 0) FROM hourly WHERE day=?", (day,)
+        ).fetchone()[0]
+        result.update(today=day, todaySeconds=seconds)
+    return result
+
+
 def account_stats_post(body):
     user = _uid()
     directory = _udir(user)
@@ -164,6 +176,7 @@ def account_stats_post(body):
     try:
         with _closing(_stats_db(directory)) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
             if toggle:
                 if not body["enabled"]:
                     db.execute("UPDATE devices SET last_play=NULL")
@@ -171,11 +184,10 @@ def account_stats_post(body):
                               ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,
                               last_play=NULL WHERE enabled!=excluded.enabled""", (body["enabled"],))
             elif _stats_enabled(db):
-                now = int(time.time())
                 db.execute("DELETE FROM batches WHERE received < ?", (now - _STATS_RETRY,))
                 if db.execute("INSERT OR IGNORE INTO batches VALUES(?,?)", (batch, now)).rowcount:
                     _stats_accumulate(db, events, now, device, name.strip())
-            return 200, {"ok": True, "account": user, "enabled": _stats_enabled(db)}
+            return 200, dict(_stats_control(db, user, now), ok=True)
     except (OSError, _sql.Error):
         return 503, {"error": "Statistics temporarily unavailable"}
 
@@ -229,9 +241,9 @@ def account_stats_get(qs):
     try:
         with _closing(_stats_db(directory)) as db, db:
             db.execute("BEGIN")
-            enabled = _stats_enabled(db)
             if qs.get("control") == "1":
-                return 200, dict(account=user, enabled=enabled)
+                return 200, _stats_control(db, user, time.time())
+            enabled = _stats_enabled(db)
             today = _dt.datetime.fromtimestamp(time.time(), _stats_zone()).date()
             end = today + _dt.timedelta(days=1)
             devices = [dict(row) for row in db.execute("SELECT id,name FROM devices ORDER BY name,id")]

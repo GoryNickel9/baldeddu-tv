@@ -52,9 +52,37 @@ class AccountStatistics(unittest.TestCase):
         return response
 
     def toggle(self, enabled):
-        self.assertEqual(ts.account_stats_post({"account": ts._req.user, "enabled": enabled}),
-                         (200, {"ok": True, "enabled": enabled, "account": ts._req.user}))
-        self.assertEqual(self.read(control="1"), {"enabled": enabled, "account": ts._req.user})
+        status, response = ts.account_stats_post({"account": ts._req.user, "enabled": enabled})
+        self.assertEqual(status, 200)
+        control = self.read(control="1")
+        self.assertEqual(response, dict(control, ok=True))
+        self.assertEqual((control["enabled"], control["account"]), (enabled, ts._req.user))
+        if not enabled:
+            self.assertEqual(control, {"enabled": False, "account": ts._req.user})
+
+    def test_reminder_uses_only_confirmed_total_across_devices_and_resets_at_midnight(self):
+        def today(data):
+            return data["today"], data["todaySeconds"]
+
+        self.assertEqual(today(self.read(control="1")), ("2024-02-29", 0))
+        event = {"kind": "video", "seconds": 25}
+        for _ in range(2):
+            self.assertEqual(today(self.send(event, batch="browser-retry-001", device="a" * 32)),
+                             ("2024-02-29", 25))
+        other = self.send({"kind": "music", "seconds": 45}, {"kind": "shorts", "seconds": 6},
+                          device="b" * 32, name="Android")
+        self.assertEqual(today(other), ("2024-02-29", 76))
+        self.assertEqual(today(self.read(control="1", device="a" * 32)), today(other))
+        self.assertEqual(self.read(period="today")["totals"]["seconds"], 76)
+        ts._req.user = "bob"
+        self.assertEqual(today(self.read(control="1")), ("2024-02-29", 0))
+        ts._req.user = "alice"
+        self.toggle(False)
+        self.assertNotIn("todaySeconds", self.send(event))
+        self.toggle(True)
+        self.assertEqual(today(self.read(control="1")), today(other))
+        self.at("2024-03-01", 0)
+        self.assertEqual(today(self.read(control="1")), ("2024-03-01", 0))
 
     def test_guest_public_shared_and_invalid_profiles_cannot_read_or_write(self):
         for ts.ACCOUNTS, ts.PUBLIC_MODE, ts.GUESTS, ts._req.user in (
