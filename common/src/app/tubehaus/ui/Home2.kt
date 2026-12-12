@@ -236,7 +236,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
         val key = src + ":" + (if (src == "kw" || src == "pop") tag ?: "" else "")
         if (key !in labels) labels[key] = shelfTitle(src, tag)
     }
-    val shelves = remember(firstBatch.size, firstBatch.firstOrNull()?.id, off) {
+    val shelves = remember(firstBatch, off) {
         val groups = LinkedHashMap<String, MutableList<Video>>()
         for (v in firstBatch) {
             val (src, tag) = app.rec.sourceOf(v.id) ?: continue
@@ -266,7 +266,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
         val cols = if (phone) 1 else ((maxWidth - edge * 2) / 320.dp).toInt().coerceAtLeast(1)
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "head") { Column(Modifier.padding(horizontal = if (phone) 0.dp else edge - 12.dp)) { header() } }
-            if ((app.platform.touch || app.platform.tv) && "greeting" !in off) item(key = "hello") { Greeting(app, edge) }
+            if ((app.platform.touch || app.platform.tv) && "greeting" !in off) item(key = "hello") { Greeting(edge) }
             if ("interests" !in off) item(key = "words") { Words(app, edge) }
             for ((n, s) in shelves.withIndex()) {
                 item(key = "shelf:" + s.key, contentType = "shelf") {
@@ -326,11 +326,9 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
     }
 }
 
-/** good morning (afternoon, evening), and how long you watched today */
+/** Time-of-day greeting. */
 @Composable
-private fun Greeting(app: AppState, edge: androidx.compose.ui.unit.Dp) {
-    val stats by app.store.stats.state.collectAsState()
-    val today = stats.days[Sys.today()]?.let { (it.video + it.music) / 60 } ?: 0L
+private fun Greeting(edge: androidx.compose.ui.unit.Dp) {
     val hello = when (Sys.hour()) {
         in 5..10 -> tr("Good morning")
         in 11..16 -> tr("Good afternoon")
@@ -340,7 +338,7 @@ private fun Greeting(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     Column(Modifier.padding(start = edge, end = edge, top = 6.dp, bottom = 14.dp)) {
         Text(hello, fontSize = if (LocalCompact.current) 26.sp else 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
         Text(
-            if (today > 0) tr("You've watched {t} today").replace("{t}", minutesText(today)) else tr("Here's what's new for you"),
+            tr("Here's what's new for you"),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp),
         )
     }
@@ -376,10 +374,11 @@ private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
 /** a row of Shorts, standing up; one opens in the player */
 @Composable
 private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
-    val s = app.store.settings.value
+    val s by app.store.settings.state.collectAsState()
     if (s.hideShorts || s.calm || s.kids) return
-    val list = remember { mutableStateListOf<Video>() }
-    LaunchedEffect(Unit) { if (list.isEmpty()) runCatching { app.rec.shorts(12) }.getOrNull()?.let { list.addAll(it) } }
+    val candidates = remember { mutableStateListOf<Video>() }
+    LaunchedEffect(Unit) { runCatching { app.rec.shorts(12) }.getOrNull()?.let { candidates.addAll(it) } }
+    val list = candidates.filter(homeVisibility(app, candidates))
     if (list.isEmpty()) return
     val phone = LocalCompact.current
     // the Shorts row as YouTube's: its red mark, then tall cards two and a bit across
@@ -393,7 +392,11 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
         modifier = Modifier.padding(bottom = 22.dp)) {
         items(list, key = { it.id }) { v ->
             val shape = Round(12.dp)
-            Box(Modifier.width(if (phone) 172.dp else 200.dp).aspectRatio(9f / 16f).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }) {
+            val tile = Modifier.width(if (phone) 172.dp else 200.dp).homeImpression(app, v).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }
+            if (s.hideThumbs) {
+                Text(titleOf(v, app), modifier = tile.background(MaterialTheme.colorScheme.surfaceContainer).padding(10.dp),
+                    maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            } else Box(tile.aspectRatio(9f / 16f)) {
                 Img(v.thumb, Modifier.fillMaxSize())
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xCC000000))))
                 Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
@@ -456,11 +459,13 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
     val shape = Round(if (phone) 24.dp else 30.dp)
     val calm = app.store.settings.value.calm
     Box(
-        Modifier.fillMaxWidth().aspectRatio(if (phone) 16f / 9f else 2.5f).clip(shape)
+        Modifier.fillMaxWidth().homeImpression(app, v).aspectRatio(if (phone) 16f / 9f else 2.5f).clip(shape)
             .tvClickable(shape) { app.watch(v) },
     ) {
-        Img(v.thumb, Modifier.fillMaxSize())
-        if (!phone) Img(v.thumbHigh, Modifier.fillMaxSize())
+        if (!app.store.settings.state.collectAsState().value.hideThumbs) {
+            Img(v.thumb, Modifier.fillMaxSize())
+            if (!phone) Img(v.thumbHigh, Modifier.fillMaxSize())
+        }
         DeArrowFrame(v, app)
         Box(Modifier.matchParentSize().background(
             if (phone) Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color(0xE6000000))
@@ -513,7 +518,7 @@ private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: an
     }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(videos, key = { it.id }) { v ->
-            Column(Modifier.width(cardW).clip(Round(20.dp)).tvClickable(Round(20.dp)) { app.watch(v) }) {
+            Column(Modifier.width(cardW).homeImpression(app, v).clip(Round(20.dp)).tvClickable(Round(20.dp)) { app.watch(v) }) {
                 Thumb(v, app, Modifier.fillMaxWidth(), rounded = 20)
                 Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = arrowLines(app),
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))

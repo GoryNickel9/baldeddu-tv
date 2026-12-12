@@ -3,6 +3,7 @@ package app.tubehaus.data
 import app.tubehaus.engine.Diag
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.str
+import app.tubehaus.rec.filterItalianWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -133,6 +134,19 @@ class Store(dir: Path) {
     // Keep private voter IDs out of settings, sync and library exports.
     val arrowIds = JsonFile(dir / "dearrow-ids.json", MapSerializer(String.serializer(), String.serializer()), emptyMap(), scope)
     val arrowVotes = JsonFile(dir / "dearrow-votes.json", MapSerializer(String.serializer(), JsonObject.serializer()), emptyMap(), scope)
+    // Installation-local pseudonyms. Neither settings sync nor library exports carry these.
+    private val statsDevices = JsonFile(dir / "stats-devices.json", MapSerializer(String.serializer(), String.serializer()), emptyMap(), scope)
+    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+    internal fun statsDevice(server: String, account: String): String {
+        require(server.isNotBlank() && account.isNotBlank())
+        val key = app.tubehaus.engine.sha256((server.trimEnd('/') + "\u0000" + account).encodeToByteArray()).hex()
+        fun valid(value: String?) = value != null && value.length == 32 && value.all { it in '0'..'9' || it in 'a'..'f' }
+        statsDevices.value[key]?.takeIf(::valid)?.let { return it }
+        val fresh = kotlin.uuid.Uuid.random().toString().replace("-", "")
+        statsDevices.update { if (valid(it[key])) it else it + (key to fresh) }
+        return statsDevices.value.getValue(key)
+    }
+
     val settings = JsonFile(dir / "settings.json", Settings.serializer(), Settings(), scope)
     /**
      * Incognito (#416): until it's switched off or the app closes, nothing watched or searched is remembered
@@ -157,8 +171,17 @@ class Store(dir: Path) {
     private val base = dir
     /** what each person has of their own; the channel pictures stay shared */
     private val own get() = listOf(lib to "library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
-        queue to "sync-queue.json", stats to "stats.json", music to "music.json", ownTaste to "taste-own.json")
+        queue to "sync-queue.json", stats to "stats.json", statsDevices to "stats-devices.json",
+        music to "music.json", ownTaste to "taste-own.json")
     private fun folder(id: String) = base / "people" / id
+
+    init { filterStoredInterests() }
+
+    private fun filterStoredInterests() {
+        taste.update { it.filterItalianWords() }
+        profiles.update { saved -> saved.mapValues { it.value.filterItalianWords() } }
+        ownTaste.update { it?.filterItalianWords() }
+    }
 
     /**
      * Another person's things in place of this one's: whoever uses the app now is put away in
@@ -173,6 +196,7 @@ class Store(dir: Path) {
         flush()
         for ((f, name) in own) f.copyTo(folder(cur.ifEmpty { "_first" }) / name)
         for ((f, name) in own) f.takeFrom(folder(id.ifEmpty { "_first" }) / name)
+        filterStoredInterests()
         // a new person starts in the device's language and look, not the defaults
         if (fresh) settings.update { it.copy(lang = shared.first, region = shared.second, dark = shared.third) }
         people.update { it.copy(current = id) }
@@ -209,7 +233,7 @@ class Store(dir: Path) {
 
     fun flush() {
         lib.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
-        stats.flushNow(); music.flushNow(); ownTaste.flushNow()
+        stats.flushNow(); statsDevices.flushNow(); music.flushNow(); ownTaste.flushNow()
     }
 
     companion object {
@@ -442,7 +466,7 @@ class Store(dir: Path) {
      */
     fun eraseAll() {
         val keep = settings.value.let { Triple(it.lang, it.region, it.dark) }
-        for (f in listOf(lib, taste, profiles, ownTaste, queue, stats, music, avatars, settings)) f.reset()
+        for (f in listOf(lib, taste, profiles, ownTaste, queue, stats, statsDevices, music, avatars, settings)) f.reset()
         settings.update { it.copy(lang = keep.first, region = keep.second, dark = keep.third) }
         settings.flushNow()
     }

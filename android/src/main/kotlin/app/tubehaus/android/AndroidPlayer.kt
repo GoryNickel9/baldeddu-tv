@@ -553,8 +553,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     private fun item(s: Stream): MediaItem {
-        val artUri = ArtProvider.uriFor(ctx, s.id, opts.artwork)
-            ?: opts.artwork.takeIf { it.isNotEmpty() }?.let(Uri::parse)
+        // An empty video artwork is deliberate. ArtProvider would otherwise rebuild the YouTube URL from the ID.
+        val artUri = if (!opts.music && opts.artwork.isEmpty()) null else
+            ArtProvider.uriFor(ctx, s.id, opts.artwork) ?: opts.artwork.takeIf { it.isNotEmpty() }?.let(Uri::parse)
         val meta = MediaMetadata.Builder()
             .setTitle(opts.title.ifEmpty { s.title })
             .setArtist(opts.artist.ifEmpty { s.author })

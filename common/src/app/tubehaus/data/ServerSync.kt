@@ -9,9 +9,12 @@ import app.tubehaus.engine.bool
 import app.tubehaus.engine.long
 import app.tubehaus.engine.str
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,6 +46,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     private val mutex = Mutex()
     private val kick = Channel<Unit>(Channel.CONFLATED)
+    private val preferences = Channel<Unit>(Channel.CONFLATED)
 
     val connected get() = normalize(store.settings.value.server) != null
 
@@ -75,7 +79,55 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** now, in the background: when the app comes to the front, after an import, "Sync now" */
     fun refreshSoon() {
-        if (connected) scope.launch { runCatching { sync() } }
+        if (connected) {
+            preferences.trySend(Unit)
+            scope.launch { runCatching { sync() } }
+        }
+    }
+
+    /** The optional settings endpoint has its own retries. An older server must still sync the library. */
+    internal fun startPreferenceSync() {
+        scope.launch {
+            store.settings.state.map { s ->
+                if (canSyncPreferences(s)) Triple(s.server, s.recAccount, AccountPreferences.snapshot(s)) else null
+            }.distinctUntilChanged().collect { state ->
+                if (state != null && state.third != store.settings.value.preferenceBaseline) preferences.trySend(Unit)
+            }
+        }
+        scope.launch {
+            while (true) {
+                withTimeoutOrNull(60_000) { preferences.receive(); delay(800) }
+                try {
+                    exchangePreferences()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Retry from the last acknowledged values after a network error or server upgrade.
+                }
+            }
+        }
+    }
+
+    private fun canSyncPreferences(s: Settings) = s.syncPreferences && s.server.isNotEmpty() &&
+        !s.recAccount.isNullOrEmpty() && !s.kids && s.profile.isEmpty()
+
+    internal suspend fun exchangePreferences() {
+        val s = store.settings.value
+        if (!canSyncPreferences(s)) return
+        val base = normalize(s.server) ?: return
+        val person = store.people.value.current
+        val sent = AccountPreferences.snapshot(s)
+        val body = AccountPreferences.request(s.recAccount ?: return, sent, s.preferenceBaseline)
+        val response = Net.post("$base/api/p/yt/preferences", body.toString(), headers(s))
+        val data = storeJson.parseToJsonElement(response) as? JsonObject ?: return
+        if (data["account"] != JsonPrimitive(s.recAccount)) return
+        val values = data["values"] as? JsonObject ?: return
+        store.settings.update { now ->
+            if (canSyncPreferences(now) && now.server == s.server && now.recAccount == s.recAccount &&
+                person == store.people.value.current && now.preferenceBaseline == s.preferenceBaseline)
+                AccountPreferences.merge(now, sent, values)
+            else now
+        }
     }
 
     @OptIn(ExperimentalEncodingApi::class)
@@ -257,7 +309,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         // this device's taste just went to the account: read it again at once, to take what the server made of it
         if (RecSync.pulled(store, base, headers(), RecSync.shorts(text), asOf)) return pull(base)
         // whose account it is, once (connected before the app knew to ask), so that signing in again keeps its state
-        if (store.settings.value.recHome && store.settings.value.recAccount == null)
+        if (store.settings.value.recAccount == null)
             account(base, store.settings.value)?.let { a -> store.settings.update { it.copy(recAccount = a) } }
         pullMusic(base)
         syncedAt.value = Sys.nowMs()
@@ -383,7 +435,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
                 val same = who != null && who == store.settings.value.recAccount && normalize(store.settings.value.server) == base
                 pushAll(base, s)
                 store.queue.update { q -> if (same) q.filter { it.path.startsWith("/yt/rec") } else emptyList() }
-                store.settings.update { if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false, recAccount = who) }
+                store.settings.update { if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false, recAccount = who, preferenceBaseline = null) }
                 if (!same) RecSync.restore(store)
                 // (one the server can't take now waits, and the account's taste with it: RecSync.pulled)
                 runCatching { flush(base) }
@@ -412,7 +464,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** this device keeps its copy of the library and goes back to being on its own */
     fun disconnect() {
-        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", serverHeaders = "", recHome = false, recLearn = true, recMerged = false, recAccount = null) }
+        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", serverHeaders = "", recHome = false, recLearn = true, recMerged = false, recAccount = null, preferenceBaseline = null) }
         RecSync.restore(store)
         store.queue.update { emptyList() }
         problem.value = null

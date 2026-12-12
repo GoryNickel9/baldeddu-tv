@@ -336,7 +336,7 @@ fun NearbyBanner(app: AppState) {
                 .background(c.surfaceContainerHigh).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Img(Video(now.id, now.title).thumb, Modifier.size(96.dp, 54.dp).clip(Round(12.dp)))
+            VideoCover(Video(now.id, now.title), app, Modifier.size(96.dp, 54.dp).clip(Round(12.dp)))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(kindIcon(d.kind).outline, null, Modifier.size(15.dp), tint = accent)

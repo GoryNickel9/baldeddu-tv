@@ -16,7 +16,7 @@ data class Song(
     /** the square album cover when known; else the video's picture is used */
     val art: String = "",
 ) {
-    fun video() = Video(id, title, artist, artistId, lengthSec)
+    fun video() = Video(id, title, artist, artistId, lengthSec, music = true)
     val cover: String get() = art.ifEmpty { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
 }
 

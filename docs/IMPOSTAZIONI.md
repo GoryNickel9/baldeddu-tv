@@ -1,0 +1,91 @@
+# Impostazioni di Baldeddu TV
+
+## Come funziona la sincronizzazione
+
+1. Accedi con lo stesso account sul web e nell’app Android collegata al server. Sul telefono usa il profilo principale. La modalità ospite e i server senza account non condividono le preferenze.
+2. Il primo dispositivo imposta i valori iniziali. Gli altri ricevono le scelte già presenti e aggiungono quelle mancanti. Se due dispositivi modificano opzioni diverse, il server conserva entrambe. Per la stessa opzione prevale l’ultima modifica ricevuta.
+3. Le modifiche partono dopo una breve pausa. Con l’app e la scheda aperte il controllo periodico avviene ogni minuto. Il browser controlla anche quando torni sulla scheda. Se sei offline, le modifiche locali restano sul dispositivo fino al prossimo scambio riuscito.
+4. Per escludere un dispositivo disattiva **Impostazioni → I tuoi dati → Account e sincronizzazione → Sincronizza impostazioni**. Quando lo riattivi, il dispositivo riprende le preferenze dell’account. La libreria continua a sincronizzarsi separatamente.
+
+## Barra della Home
+
+1. Crea i gruppi nelle **Iscrizioni** e scegli i canali da includere. Sul web puoi aprire **Gestisci gruppi** anche dalla barra della Home. Un canale può appartenere a più gruppi.
+2. In Home, dopo **Tutti**, trovi una scheda per gruppo. Seguono **Caricati di recente**, **Nuovi per te** e **Scopri**. La modalità tranquilla sul web mostra direttamente le iscrizioni.
+3. Seleziona un gruppo per limitare la Home ai video di quei canali. Il filtro dei video già visti rimane attivo. I gruppi non cambiano il peso dei canali nei consigli.
+4. Sul web la griglia mostra fino a quattro video per riga. In **Tutti** gli Shorts, se attivi, seguono la seconda riga o l’ultimo video se le righe sono meno di due. Da 1200 pixel di larghezza il menu laterale si apre a fianco della Home e il browser ricorda se lo richiudi.
+
+## Video già visti
+
+La Home, le righe Shorts e i suggerimenti automatici escludono sempre i video già visti. Il filtro vale anche per le dirette già in cronologia e per la scelta del prossimo video suggerito. Puoi riaprire un video dalla cronologia, da una playlist, dalla coda o da un link.
+
+1. Un video segnato come visto o riprodotto per almeno il 93% conta come visto. Se manca una durata valida, fa fede la cronologia, compresa quella importata da Google Takeout.
+2. Una posizione di ripresa parziale prevale sulla sola presenza in cronologia. **Continua a guardare** conserva i video da finire ed esclude gli Shorts riconosciuti e i brani di YouTube Music. Il sistema di raccomandazione può escludere prima altri video quasi terminati.
+3. La ricerca diretta e le Iscrizioni mantengono i video già visti e mostrano il tag **Guardato**. Il tag compare anche sulla pagina del canale. I suggerimenti restano filtrati.
+4. Per far tornare un video tra i candidati, scegli **Segna come non visto**. Il server comunica la modifica agli altri dispositivi alla sincronizzazione della libreria. Senza connessione l’app usa i dati locali.
+
+## Impostazioni su web e Android
+
+**Aspetto Home** raccoglie la schermata iniziale, il saluto e le righe visibili. **Contenuti** raccoglie le fonti. La Home mirata esclude le tendenze dalla vista Tutti. In **Consigli personalizzati** scegli come usare la tua attività. In **I tuoi dati → Personalizzazione** puoi aprire separatamente **Composizione della Home**, **Lingua e suggerimenti**, **I miei interessi** e **Ripristina preferenze**. In fondo trovi **Gestione dati**. Le opzioni di personalizzazione dipendono dalle funzioni attive per il profilo.
+
+In **Contenuti e pause → Filtri video** trovi **Traduci i titoli** e il conteggio dei Non mi piace. **Tempo di visione** conserva i promemoria. **SponsorBlock** gestisce i segmenti da saltare. In **Modalità TV** puoi configurare la navigazione con il telecomando e, sui dispositivi compatibili, la ricezione.
+
+In **DeArrow → Generale** trovi due interruttori. Attivando DeArrow, attivi anche **Nascondi miniature**. Disattivando **Nascondi miniature** spegni anche DeArrow. L’immagine alternativa appare dopo il caricamento. Se manca o il caricamento fallisce, resta il titolo. Quando disattivi DeArrow, puoi scegliere se tenere nascoste le miniature originali. Le schede Titoli, Miniature, Community e Avanzate sono accessibili solo con DeArrow attivo.
+
+In **Riproduci** puoi scegliere Generale, Qualità, Controlli o Funzioni avanzate. **I tuoi dati** separa account e sincronizzazione, cronologia, personalizzazione, importazione ed esportazione e privacy.
+
+Il design rimane **Baldeddu TV** per tutti e tre i temi. Chi usava il tema automatico conserva l’aspetto del sistema al primo avvio. Il vecchio Vetro chiaro diventa Vetro. Il bagliore del video si attiva automaticamente quando il lettore può campionare i fotogrammi. Sul web resta escluso per HDR e risoluzioni oltre 1440p.
+
+### Amministrazione e accessi
+
+Sul web il proprietario trova **Impostazioni del server** e **Usa queste impostazioni come predefinite per i nuovi dispositivi** in **Admin**. Sui server senza account protetti da password, Admin permette di aprire la pagina di sblocco. Le impostazioni predefinite si applicano ai browser che aprono per la prima volta quel server.
+
+**Accessi recenti** conserva fino a 20 eventi dell’account. Una sessione già aperta e le richieste dell’app con credenziali salvate possono non produrre nuovi eventi. Anche un accesso precedente alla disconnessione può restare nel registro.
+
+### Interessi automatici
+
+L’app usa la cronologia iniziale quando scegli di importarla e aggiorna gli interessi durante la visione se è attivo l’apprendimento. I video normali richiedono anche i consigli personalizzati in Home. L’opzione di raccolta delle statistiche è indipendente.
+
+Con **Profili separati per video e Shorts** attivo, ciascuna visione aggiorna gli interessi del proprio formato. Le aperture da YouTube Music restano fuori dai consigli. Un video musicale visto sul sito normale di YouTube può comunque influire sulla Home.
+
+Google Takeout conserva gli ID visti anche oltre le 20.000 aperture per cui l’app importa i dettagli. Le aperture da YouTube Music non occupano posti in questa finestra. Per distinguere gli Shorts l’app usa i dati del video, il percorso `/shorts/`, i formati già riconosciuti e gli hashtag come `#Shorts`. La sola durata non basta. Senza questi indizi, un video breve può comparire tra i video normali.
+
+Il filtro italiano scarta parole comuni come «siamo», «devi» e «delle» sia dai nuovi suggerimenti sia dai punteggi automatici già salvati. Il filtro considera parole intere. Conserva le espressioni composte e le preferenze che hai impostato a mano nell’account. La sigla «AI» resta distinta dalla preposizione «ai» nei nuovi titoli. Le vecchie chiavi «ai» rimangono perché l’archivio non conservava le maiuscole.
+
+### Statistiche dell’account
+
+1. Apri **Statistiche** e scegli Panoramica, Abitudini, Canali, Algoritmo o Funzionalità. Puoi confrontare il tempo di riproduzione con quello del periodo precedente. I periodi seguono il fuso orario di Roma e comprendono la giornata in corso. L’opzione per l’intero storico parte dalla prima attività registrata.
+2. In **I tuoi dati → Privacy** puoi sospendere **Raccogli statistiche dell’account** su tutti i dispositivi. Le statistiche precedenti restano consultabili. In incognito e come ospite la raccolta rimane sospesa.
+3. Il server somma il tempo di riproduzione dei dispositivi collegati, anche quando due riproduzioni avvengono contemporaneamente. Dopo 30 minuti di inattività inizia una nuova sessione. Una riproduzione conta come completata all’80%. Per il filtro dei video già visti vale la soglia distinta del 93%.
+4. I dati dei canali includono solo le riproduzioni per cui è disponibile un identificativo del canale. L’app raggruppa i canali in base alle iscrizioni attuali. Le apparizioni senza apertura sono una stima. Le metriche della personalizzazione delle ultime 48 ore restano separate e continuano a dipendere dall’apprendimento dei consigli.
+5. Il filtro **Dispositivo** permette di scegliere **Tutti i dispositivi**, **Questo dispositivo** o un’altra installazione dell’account. Due browser sullo stesso computer contano come due installazioni. Ogni account ha un codice casuale distinto. Cancellare i dati dell’app o del browser genera un nuovo codice.
+
+Le attività già registrate sul server prima del filtro e quelle inviate da app precedenti restano in **Tutti i dispositivi**. I vecchi minuti locali possono appartenere a più account e rimangono esclusi dal report. Il contatore locale serve ancora al promemoria giornaliero. Su Android e desktop alimenta anche i limiti e il riepilogo della modalità Bambini. La pausa dopo una visione continuativa usa un contatore in memoria. Sospendere la raccolta per l’account lascia attivi questi controlli locali. Google Takeout registra le aperture senza specificare il tempo di visione. La chiusura forzata o un periodo offline prolungato possono far perdere le ultime attività in attesa di invio.
+
+## Opzioni condivise
+
+| Area | Preferenze |
+|---|---|
+| Aspetto e Home | Lingua esplicita compatibile, tema Chiaro, Scuro o Vetro, scheda Musica, visibilità degli Shorts, schermata iniziale, righe Shorts, saluto, Continua a guardare, Home mirata, video correlati, Tendenze e Musica nella Home |
+| Riproduzione | Modalità tranquilla, riproduzione automatica, ripresa, velocità predefinita, qualità, priorità tra risoluzione e frequenza dei fotogrammi, parti più riviste |
+| Audio e sottotitoli | Lingue audio e sottotitoli, traduzione automatica dei sottotitoli, sottotitoli attivi, dimensioni e sfondo, normalizzazione, equalizzatore a dieci bande, ampiezza stereo, bilanciamento, modalità notte ed effetti sui video |
+| Contenuti e pause | Miniature, commenti, suggerimenti, intervallo tra le pause e promemoria giornaliero |
+| Integrazioni | SponsorBlock e categorie da saltare automaticamente, conteggio dei Non mi piace |
+| DeArrow | Attivazione, titoli e miniature, proposte della comunità, originali, formato ed emoji, traduzioni, numero di righe, scelta della miniatura mancante, avatar, test A/B, caricamento, saturazione, generazione remota, modalità Casual e soglie, memorizzazione dei voti, confronto al passaggio del mouse e visibilità del pulsante |
+
+Restano sul dispositivo il contatore dei promemoria e i vecchi totali di visione, le parole bloccate e l’attivazione del filtro AiSList e della traduzione dei titoli. Le quote e le lingue dei consigli usano direttamente il profilo sul server.
+
+La lingua automatica del browser resta locale. Sul web alcune scelte, tra cui la lingua, diventano visibili al ricaricamento. La preferenza per memorizzare i voti DeArrow si sincronizza. I voti effettivi, l’identificativo del votante, le eccezioni per canale, le opzioni in incognito e gli indirizzi personalizzati dei servizi restano locali. Lo scambio delle preferenze esclude credenziali, certificati, PIN, cronologia e dati dei video.
+
+## Controlli che cambiano tra le piattaforme
+
+La tabella confronta le schermate delle impostazioni. Alcune voci dipendono dal dispositivo, dalla modalità TV e dai permessi dell’account.
+
+| Area | Solo sul web | Solo nell’app Android |
+|---|---|---|
+| Aspetto | Lingua automatica del browser | Regione, caratteri, angoli, elenco compatto, barre di sistema e di navigazione, animazione iniziale |
+| Player | Buffer in secondi, risparmio dati, player nativo su iPhone e iPad | Navigazione per capitoli con pressioni configurabili, gesti, vibrazione, rotazione, riproduzione in background, Picture-in-Picture, riproduzione dopo la chiusura, memoria del buffer in MB, codec, qualità con dati mobili e qualità audio |
+| Home e filtri | Azzeramento delle statistiche e delle esposizioni | Righe delle iscrizioni, possibilità di nascondere singoli elementi sotto il video |
+| Audio, video e integrazioni | Nome del ricevitore nel browser | Posizione dei sottotitoli, momenti dai commenti, solo audio per la musica, posizione e traduzione dei testi, collegamenti YouTube, opzione SponsorBlock per ignorare del tutto una categoria, salto al momento saliente |
+| Dispositivo e account | Scorciatoie da tastiera, gestione degli accessi e delle sessioni, impostazioni del server e valori iniziali dei nuovi browser per il proprietario | Notifiche di sistema, download intelligenti, dispositivi vicini e sincronizzazione Wi-Fi con frase, persone sul dispositivo, modalità bambini, controllo aggiornamenti, aggiornamento del motore e registro errori |
+
+Modalità TV, mini player e invio a un altro schermo esistono su entrambe le piattaforme. Ogni dispositivo mantiene le proprie scelte per queste funzioni.

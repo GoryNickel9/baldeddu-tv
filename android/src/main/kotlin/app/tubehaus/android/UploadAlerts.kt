@@ -1,6 +1,5 @@
 package app.tubehaus.android
 
-import app.tubehaus.ui.Quiet
 import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,20 +8,28 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import app.tubehaus.data.Meta
+import app.tubehaus.data.meta
+import app.tubehaus.data.storeJson
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
+import app.tubehaus.ui.L
+import app.tubehaus.ui.Quiet
 import app.tubehaus.ui.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -30,13 +37,14 @@ import java.io.File
  * 15 minutes Android's own job scheduler wakes this, the subscriptions' feeds are read, and an upload not seen
  * before shows as a notification, while TubeHaus isn't on the screen (there the bell already counts it).
  * The same rules as the computer's (desktop/TrayMenu.kt): what was there the first time isn't news; Shorts,
- * channels muted in the bell and uploads older than two days are left out. One upload says its channel and
- * title, and opens it; several say how many, and open the app.
+ * channels muted in the bell and uploads older than two days are left out. Each upload or live stream
+ * has its own notification, deep link and Watch later action.
  */
 object UploadAlerts {
     private const val JOB_ID = 4711
     private const val CHANNEL = "uploads"
-    private const val NOTIFY_ID = 4712
+    internal const val NOTIFY_ID = 4712
+    private const val POST_INTERVAL_MS = 300L
     private const val EVERY_MS = 15 * 60_000L
     private const val MAX_AGE_SEC = 2 * 86400L
     /** besides what the feeds list now, this many uploads seen before are remembered, so each is told once */
@@ -60,6 +68,7 @@ object UploadAlerts {
     /** one look at the feeds; false when it should be tried again later */
     suspend fun check(ctx: Context): Boolean {
         val state = ctx.tube.state
+        val person = state.store.people.value.current
         val set = state.store.settings.value
         if (!set.uploadAlerts || set.subsFeedOff || set.kids || state.store.lib.value.subs.isEmpty()) return true
         val all = runCatching { state.feed.all(force = true) }.getOrNull().orEmpty()
@@ -68,8 +77,8 @@ object UploadAlerts {
         val first = !file.exists()
         val seen = if (first) emptyList() else file.readLines().filter { it.isNotBlank() }
         val (fresh, keep) = step(seen, all, set.bellMuted.toSet(), Sys.nowMs() / 1000 - MAX_AGE_SEC)
+        if (!first && fresh.isNotEmpty() && !onScreen()) notify(ctx, fresh, person)
         file.writeText(keep.joinToString("\n"))
-        if (!first && fresh.isNotEmpty() && !onScreen()) notify(ctx, fresh)
         return true
     }
 
@@ -94,26 +103,77 @@ object UploadAlerts {
         return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
-    private fun notify(ctx: Context, fresh: List<Video>) {
+    internal suspend fun notify(ctx: Context, fresh: List<Video>, person: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        L.lang = ctx.tube.state.store.settings.value.lang.ifEmpty { "en" }
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, tr("New video notifications"), NotificationManager.IMPORTANCE_DEFAULT))
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        val one = fresh.singleOrNull()
-        // one upload opens it (MainActivity opens YouTube links); several open the app
-        val open = Intent(ctx, MainActivity::class.java).apply {
-            if (one != null) { action = Intent.ACTION_VIEW; data = Uri.parse("https://www.youtube.com/watch?v=" + one.id) }
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        // Remove the previous version's combined alert, never another video's alert.
+        nm.cancel(NOTIFY_ID)
+        for ((index, video) in fresh.withIndex()) {
+            if (index > 0) delay(POST_INTERVAL_MS)
+            if (ctx.tube.state.store.people.value.current != person) return
+            val tag = "upload:$person:${video.id}"
+            nm.notify(tag, NOTIFY_ID, notification(ctx, video, person, tag, index > 0))
         }
-        val tap = PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(ctx, CHANNEL)
+    }
+
+    private fun notification(ctx: Context, video: Video, person: String, tag: String, quiet: Boolean): android.app.Notification {
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val open = Intent(ctx, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse("https://www.youtube.com/watch?v=" + video.id)
+            this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val save = Intent(ctx, WatchLaterReceiver::class.java).apply {
+            // PendingIntent identity includes the URI, but ignores the extras.
+            action = "cc.baldeddu.tv.WATCH_LATER"
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            data = Uri.fromParts("watchlater", tag, null)
+            putExtra("person", person)
+            putExtra("video", storeJson.encodeToString(Meta.serializer(), video.meta()))
+        }
+        return NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (one != null) one.author.ifEmpty { "Baldeddu TV" } else tr("{n} new videos").replace("{n}", "${fresh.size}"))
-            .setContentText(one?.title ?: fresh.take(3).joinToString(" · ") { it.author })
-            .setStyle(if (one == null) NotificationCompat.BigTextStyle().bigText(fresh.take(5).joinToString("\n") { it.author + ": " + it.title }) else null)
-            .setContentIntent(tap)
+            .setContentTitle(video.author.ifEmpty { "Baldeddu TV" })
+            .setContentText(video.title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(video.title))
+            .setGroup(tag)
+            .setSilent(quiet)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(PendingIntent.getActivity(ctx, 0, open, flags))
+            .addAction(R.drawable.ic_notification, tr("Watch later"), PendingIntent.getBroadcast(ctx, 0, save, flags))
             .setAutoCancel(true)
             .build()
-        nm.notify(NOTIFY_ID, n)
+    }
+}
+
+/** Save locally and persist the normal library sync queue even if the app is closed. */
+class WatchLaterReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val person = intent.getStringExtra("person") ?: return
+        val json = intent.getStringExtra("video") ?: return
+        val video = runCatching { storeJson.decodeFromString(Meta.serializer(), json).video() }.getOrNull() ?: return
+        val tag = intent.data?.schemeSpecificPart ?: return
+        if (tag != "upload:$person:${video.id}") return
+        val app = context.tube
+        val result = goAsync()
+        CoroutineScope(Dispatchers.IO + Quiet).launch {
+            try {
+                val store = app.state.store
+                val saved = withContext(Dispatchers.Main) {
+                    if (store.people.value.current != person || store.settings.value.kids) return@withContext false
+                    if (!store.inList("wl", video.id)) store.setInList("wl", video, true)
+                    true
+                }
+                if (!saved) return@launch
+                store.lib.flushNow()
+                store.queue.flushNow()
+                app.getSystemService(NotificationManager::class.java)?.cancel(tag, UploadAlerts.NOTIFY_ID)
+            } finally {
+                result.finish()
+            }
+        }
     }
 }
 

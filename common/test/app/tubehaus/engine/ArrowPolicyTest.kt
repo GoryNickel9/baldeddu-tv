@@ -3,6 +3,7 @@ package app.tubehaus.engine
 import app.tubehaus.data.Settings
 import app.tubehaus.data.storeJson
 import app.tubehaus.ui.ArrowVote
+import app.tubehaus.ui.isReplacement
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -30,6 +31,25 @@ class ArrowPolicyTest {
         assertEquals("Ho provato il gioco", ArrowPolicy.resolve(video, data, opt.copy(crowd = false)).title)
         assertEquals(video.title, ArrowPolicy.resolve(video, data, opt.copy(titles = false)).title)
         assertEquals("THE iPhone", ArrowPolicy.resolve(video, data, opt.copy(formatCustom = false)).title)
+    }
+
+    @Test fun hiddenOriginalAllowsOnlyActualReplacements() {
+        val original = parse("""{"thumbnails":[{"original":true,"votes":1}]}""").jsonObject
+        val community = parse("""{"thumbnails":[{"timestamp":0,"votes":2}]}""").jsonObject
+        assertTrue(ArrowPolicy.resolve(video, community, opt).isReplacement())
+        assertFalse(ArrowPolicy.resolve(video, original, opt).isReplacement())
+        for (fallback in listOf("start", "middle", "end", "random")) {
+            assertTrue(ArrowPolicy.resolve(video, null, opt.copy(fallback = fallback)).isReplacement())
+        }
+        for (fallback in listOf("original", "blank")) {
+            assertFalse(ArrowPolicy.resolve(video, null, opt.copy(fallback = fallback)).isReplacement())
+        }
+        assertFalse(ArrowPolicy.resolve(video.copy(short = true), null, opt).isReplacement())
+        assertFalse(ArrowPolicy.resolve(video.copy(lengthSec = 0), null, opt).isReplacement())
+        assertFalse(ArrowPolicy.Display("Loading", "pending").isReplacement())
+        assertFalse(ArrowPolicy.Display("Broken", "community", Double.NaN).isReplacement())
+        assertTrue(ArrowPolicy.resolve(video.copy(live = true), null, opt).isReplacement())
+        assertFalse(ArrowPolicy.resolve(video.copy(live = true), null, opt.copy(avatar = false)).isReplacement())
     }
 
     @Test fun hdFrameUsesOnlyConnectedServerAndStableMilliseconds() {

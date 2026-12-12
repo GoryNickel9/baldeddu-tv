@@ -22,9 +22,21 @@ Dopo i controlli sulle modifiche web e server di `main`, GitHub Actions compila 
 
 Per un’installazione ARM64 con le immagini precompilate usa [deploy/homelab/compose.yaml](deploy/homelab/compose.yaml). Configura `TUBEHAUS_PORT` e `TUBEHAUS_URL` in un file `.env` accanto al Compose. I nomi delle variabili restano compatibili con le versioni precedenti. Il progetto `baldeddu-tv` usa i volumi `baldeddu-tv_data` e `baldeddu-tv_warp`. Prima di migrare un’installazione esistente, arresta il vecchio servizio e copia entrambi i volumi con i relativi permessi. Il file `docker-compose.yml` nella radice del repository serve per lo sviluppo con i sorgenti locali.
 
+## Impostazioni
+
+La barra della Home segue i gruppi dei canali che hai creato nelle Iscrizioni. Puoi usarla per leggere i caricamenti di un gruppo o tornare a **Tutti**. Sul web trovi anche il collegamento **Gestisci gruppi**.
+
+Sul web e su Android vedi solo le opzioni della categoria selezionata. Il browser ricorda la categoria quando ricarichi la pagina o torni alle impostazioni con **Indietro**.
+
+Su Android la ricerca copre tutte le categorie. Cancella il testo per tornare alla categoria precedente oppure selezionane un’altra per chiudere la ricerca. In **Informazioni** puoi controllare gli aggiornamenti, leggere la versione e copiare il registro degli errori.
+
+Con lo stesso account sullo stesso server, web e Android sincronizzano automaticamente le [preferenze comuni](docs/IMPOSTAZIONI.md). In **Impostazioni → I tuoi dati → Sincronizza impostazioni** puoi escludere il dispositivo in uso. L’interruttore non modifica la sincronizzazione della libreria.
+
+Su Android ogni nuovo video o diretta delle iscrizioni ha la propria notifica. Tocca la notifica per aprire il video oppure **Guarda più tardi** per salvarlo senza aprire il player.
+
 ## DeArrow
 
-Sul web apri **Impostazioni → DeArrow**. Nel client Android le opzioni sono in **Impostazioni → Integrazioni → DeArrow**. Puoi attivare separatamente titoli e miniature. Dal menu **⋮ → DeArrow** confronti gli originali, imposti eccezioni per canale e proponi un titolo o un fotogramma. L’app chiede conferma prima di inviare un voto o una proposta.
+Apri **Impostazioni → DeArrow** sul web e su Android. Puoi attivare separatamente titoli e miniature. Dal menu **⋮ → DeArrow** confronti gli originali, imposti eccezioni per canale e proponi un titolo o un fotogramma. L’app chiede conferma prima di inviare un voto o una proposta.
 
 Se la comunità non ha scelto un titolo, l’app normalizza il testo di YouTube. Se manca la miniatura, sceglie un istante stabile per quel video, usando il suggerimento di SponsorBlock quando disponibile. Puoi mantenere gli originali dalle impostazioni.
 
@@ -45,6 +57,8 @@ Le modifiche Android hanno controlli dedicati su `main`. Per eseguire i test usa
 ```sh
 ./gradlew :android:testDebugUnitTest :android:assembleDebug
 ```
+
+Con un emulatore Android per telefoni avviato, esegui `./gradlew :android:connectedDebugAndroidTest` per verificare il cambio di categoria e la ricerca nelle impostazioni.
 
 Per distribuire una nuova versione aggiorna `app.version`, incrementa `app.versionCode` in `gradle.properties` e allinea `VERSION` in `SettingsScreen.kt`. La chiave privata di firma resta fuori dal repository. La build di distribuzione richiede `TUBEHAUS_KEYSTORE`, `TUBEHAUS_KEY_ALIAS` e `TUBEHAUS_KEYSTORE_PASSWORD`. Verifica il certificato della build con `apksigner verify --print-certs` prima di pubblicare una release stabile. Le build di debug non ricevono gli aggiornamenti firmati.
 

@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Quality, speed, audio track, captions, loop, sleep timer, ambient mode and stats for nerds:
+ * Quality, speed, audio track, captions, loop, sleep timer and stats for nerds:
  * a sheet on phones, a menu on the desktop.
  */
 @Composable
@@ -63,12 +63,6 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             }
             if (st.audioTracks.size > 1) {
                 SheetRow(Sym.VolumeUp.outline, tr("Audio track"), st.audioTracks.firstOrNull { it.first == st.audioTrack }?.second ?: "") { page = "a" }
-            }
-            if (app.platform.name == "android") {
-                val ambient = app.store.settings.state.collectAsState().value.ambient
-                SheetRow(Sym.BrightnessMedium.outline, tr("Ambient mode"), tr(if (ambient) "On" else "Off")) {
-                    app.store.settings.update { it.copy(ambient = !ambient) }
-                }
             }
             if (!app.playback.stream?.captions.isNullOrEmpty()) {
                 SheetRow(Sym.ClosedCaption.fill, tr("Captions"), st.captions?.let { c -> st.captionsTranslated?.let { l -> tr("Auto-translate") + " (" + langName(l) + ")" } ?: c.name } ?: tr("Off")) { page = "c" }

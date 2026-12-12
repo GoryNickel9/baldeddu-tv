@@ -638,7 +638,7 @@ object YouTube {
             val title = Regex("<title>([^<]*)</title>").find(e)?.groupValues?.get(1)?.let(::unxml) ?: ""
             val pub = Regex("<published>([^<]+)</published>").find(e)?.groupValues?.get(1)
             val views = Regex("views=\"(\\d+)\"").find(e)?.groupValues?.get(1)?.toLongOrNull() ?: 0
-            val short = e.contains("/shorts/")
+            val short = e.contains("/shorts/$id") || shortTag(title)
             Video(
                 id, title, author, channelId,
                 views = views,

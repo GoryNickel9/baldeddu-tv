@@ -101,6 +101,7 @@
             android:name=".UploadAlertJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".WatchLaterReceiver" android:exported="false" />
 
         <!-- while a video plays on a TV, which fetches it from the phone -->
         <service

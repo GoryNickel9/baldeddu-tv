@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.linkedVideo
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -97,7 +99,7 @@ fun AppState.searchFor(q: String, scope: CoroutineScope) {
         scope.launch {
             val r = runCatching { YouTube.resolve(t) }.getOrNull()
             when (r?.first) {
-                "video" -> watch(Video(r.second, ""))
+                "video" -> watch(linkedVideo(r.second, t))
                 "playlist" -> go(Screen.Playlist(r.second))
                 "channel" -> go(Screen.Channel(r.second))
                 else -> openSearch(t)
@@ -278,7 +280,7 @@ internal fun DeskGuide(app: AppState, cur: Screen, root: Screen?, main: List<Tab
         GuideItem(Sym.WatchLater.outline, tr("Watch later"), cur == Screen.Local("wl")) { app.go(Screen.Local("wl")) }
         GuideItem(Sym.ThumbUp.outline, tr("Liked videos"), cur == Screen.Local("likes")) { app.go(Screen.Local("likes")) }
         GuideItem(Sym.Download.outline, tr("Downloads"), cur == Screen.Downloads) { app.go(Screen.Downloads) }
-        GuideItem(Sym.BarChart.outline, tr("Watch time"), cur == Screen.Stats) { app.go(Screen.Stats) }
+        GuideItem(Sym.BarChart.outline, daText("Statistiche", "Statistics"), cur == Screen.Stats) { app.go(Screen.Stats) }
         if (lib.subs.isNotEmpty()) {
             GuideLine()
             GuideHeading(tr("Subscriptions"), cur == Screen.ManageSubs) { app.go(Screen.ManageSubs) }
@@ -340,10 +342,11 @@ private fun GuideLine() = HorizontalDivider(Modifier.padding(vertical = 12.dp), 
  */
 @Composable
 fun DeskShorts(app: AppState, edge: Dp) {
-    val s = app.store.settings.value
+    val s by app.store.settings.state.collectAsState()
     if (s.hideShorts || s.calm || s.kids) return
-    val list = remember { mutableStateListOf<Video>() }
-    LaunchedEffect(Unit) { if (list.isEmpty()) runCatching { app.rec.shorts(12) }.getOrNull()?.let { list.addAll(it) } }
+    val candidates = remember { mutableStateListOf<Video>() }
+    LaunchedEffect(Unit) { runCatching { app.rec.shorts(12) }.getOrNull()?.let { candidates.addAll(it) } }
+    val list = candidates.filter(homeVisibility(app, candidates))
     if (list.isEmpty()) return
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = edge, vertical = 8.dp)) {
@@ -356,8 +359,8 @@ fun DeskShorts(app: AppState, edge: Dp) {
             val n = (maxWidth / 200.dp).toInt().coerceIn(2, 8).coerceAtMost(list.size)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (v in list.take(n)) {
-                    Column(Modifier.weight(1f).clip(Round(12.dp)).warmOnPress(app, v).tvClickable(Round(12.dp)) { app.watch(v) }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(Round(12.dp)).background(c.surfaceContainer)) {
+                    Column(Modifier.weight(1f).homeImpression(app, v).clip(Round(12.dp)).warmOnPress(app, v).tvClickable(Round(12.dp)) { app.watch(v) }) {
+                        if (!s.hideThumbs) Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(Round(12.dp)).background(c.surfaceContainer)) {
                             Img(v.thumb, Modifier.fillMaxSize())
                         }
                         Text(titleOf(v, app), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, maxLines = 2,
@@ -383,7 +386,7 @@ internal fun GuideOverlay(app: AppState, cur: Screen, root: Screen?, main: List<
             Row(Modifier.height(52.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = close) { Icon(Sym.Menu.fill, tr("Menu")) }
                 // as in the top bar under it, so the button and the logo don't move when the menu opens or closes
-                if (!app.store.settings.state.collectAsState().value.hideLogo) Logo(Modifier.clickable { close(); app.go(Screen.Home) })
+                Logo(Modifier.clickable { close(); app.go(Screen.Home) })
             }
             Box(Modifier.heightIn(min = 0.dp).weight(1f)) {
                 DeskGuide(app, cur, root, main)

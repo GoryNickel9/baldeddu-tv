@@ -1,5 +1,7 @@
 package app.tubehaus.desktop
 
+import app.tubehaus.data.AppTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -199,7 +201,7 @@ private fun TrayMenu(state: AppState, platform: DesktopPlatform, at: IntOffset, 
         CompositionLocalProvider(
             LocalLayoutDirection provides if (settings.lang == "ar") LayoutDirection.Rtl else LocalLayoutDirection.current,
         ) {
-            TubeTheme(settings.dark, null, platform.font, look = settings.look, night = settings.nightTheme) {
+            TubeTheme(AppTheme.resolve(settings.dark, androidx.compose.foundation.isSystemInDarkTheme()), platform.font, settings.corners) {
                 val c = MaterialTheme.colorScheme
                 Box(Modifier.fillMaxSize().padding(8.dp)) {
                     Column(

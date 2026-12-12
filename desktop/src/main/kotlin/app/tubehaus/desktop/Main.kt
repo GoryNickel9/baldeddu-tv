@@ -443,7 +443,7 @@ private fun startApp() {
     if (isMac) {
         val dir = File("$home/Library/Application Support", "TubeHaus")
         val theme = runCatching { Regex(""""dark"\s*:\s*(\d)""").find(File(dir, "settings.json").readText())?.groupValues?.get(1) }.getOrNull()
-        System.setProperty("apple.awt.application.appearance", when (theme) { "2", "3" -> "NSAppearanceNameDarkAqua"; "1" -> "NSAppearanceNameAqua"; else -> "system" })
+        System.setProperty("apple.awt.application.appearance", when (theme) { "2", "3", "5" -> "NSAppearanceNameDarkAqua"; "1" -> "NSAppearanceNameAqua"; else -> "system" })
     }
     // libmpv-2.dll: next to the installed app, or in desktop/resources/windows when run from Gradle;
     // on macOS the libmpv inside the app first, else Homebrew's mpv (Apple Silicon /opt/homebrew, Intel /usr/local)

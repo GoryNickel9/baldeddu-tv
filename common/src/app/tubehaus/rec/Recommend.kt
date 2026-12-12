@@ -1,7 +1,10 @@
 package app.tubehaus.rec
 
 import app.tubehaus.patch.Patchable
+import app.tubehaus.data.FormatProfiles
+import app.tubehaus.data.FormatScores
 import app.tubehaus.data.Meta
+import app.tubehaus.data.Watched
 import app.tubehaus.data.RecSync
 import app.tubehaus.data.Store
 import app.tubehaus.data.Taste
@@ -43,9 +46,41 @@ import kotlin.random.Random
 
 private const val DECAY = 0.98          // per day: old tastes fade
 private const val CAP = 10.0
-private const val SHORT_MAX = 180       // seconds: what counts as a Short among search results
 
 private fun now() = Sys.nowMs() / 1000
+
+/** Read or edit the correct live format, retaining shared hides and seen IDs. */
+internal fun Taste.forShorts(): Taste {
+    val lane = formats?.shorts ?: return this
+    return copy(ch = lane.ch, kw = lane.kw, names = lane.names, kwTime = lane.kwTime,
+        decayed = lane.decayed, searched = emptyMap())
+}
+
+private inline fun Taste.updateFormat(short: Boolean, change: (Taste) -> Taste): Taste {
+    val split = formats
+    if (!short || split == null) return change(this)
+    val next = change(forShorts())
+    val lane = FormatScores(next.ch, next.kw, next.names, next.kwTime, next.decayed)
+    return copy(formats = split.copy(shorts = lane), seen = next.seen,
+        hiddenChannels = next.hiddenChannels, hiddenVideos = next.hiddenVideos)
+}
+
+/** Mirror the server's 60-day half-life. Historical words are for scoring only, never automatic searches. */
+internal fun Taste.forRanking(shorts: Boolean, time: Long): Taste {
+    val split = formats ?: return this
+    val history = if (shorts) split.shortsHistory else split.videoHistory
+    val fade = 0.5.pow((time - split.importedAt).coerceAtLeast(0L) / (60.0 * 86400))
+    fun combine(live: Map<String, Double>, prior: Map<String, Double>): Map<String, Double> {
+        if (prior.isEmpty()) return live
+        val out = live.toMutableMap()
+        for ((key, score) in prior) {
+            val current = live[key] ?: 0.0
+            if (current >= 0 && score * fade >= 0.05) out[key] = minOf(CAP, current + score * fade)
+        }
+        return out
+    }
+    return copy(ch = combine(ch, history.ch), kw = combine(kw, history.kw))
+}
 
 object Learn {
     /** words that say nothing about a video (data/RecSync leaves them out of what the server learned too) */
@@ -55,7 +90,8 @@ object Learn {
     @Patchable
     fun tokens(title: String, keywords: List<String> = emptyList()): List<String> {
         val tags = Regex("#([^\\s#]{2,40})").findAll(title).map { it.groupValues[1] }.toList()
-        return (keywords.take(15) + tags).map { it.trim().lowercase().removePrefix("#") }
+        return (keywords.take(15) + tags).map { it.trim().removePrefix("#") }
+            .filterNot { italianStopWord(it) }.map { it.lowercase() }
             .filter { it.length in 2..40 && it !in STOP }.distinct().take(20)
     }
 
@@ -86,8 +122,10 @@ object Learn {
 
     /** A title's own words, for the videos without tags: lower case, particles and everyday words left out. */
     fun words(title: String): List<String> =
-        title.lowercase().replace(Regex("#[^\\s#]+"), " ").let(::letterRuns).asSequence()
-            .map { w ->
+        title.replace(Regex("#[^\\s#]+"), " ").let(::letterRuns).asSequence()
+            .filterNot { italianStopWord(it) }
+            .map { raw ->
+                val w = raw.lowercase()
                 val hangul = w.any { it in '\uAC00'..'\uD7A3' }
                 if (!hangul) w else PARTICLES.firstOrNull { w.length > it.length + 1 && w.endsWith(it) }?.let { w.dropLast(it.length) } ?: w
             }
@@ -114,7 +152,8 @@ object Learn {
 
     fun searched(store: Store, q: String) {
         if (off(store)) return
-        val ws = words(q).take(5)
+        val excluded = store.taste.value.formats?.excludedLong.orEmpty()
+        val ws = words(q).filterNot { it in excluded }.take(5)
         if (ws.isEmpty()) return
         val b = bucket()
         store.taste.update { t ->
@@ -156,14 +195,16 @@ object Learn {
     /** Learn from one viewing. [short]: also remember it as seen so it doesn't come back. */
     fun learn(store: Store, v: Video, keywords: List<String>, watched: Double, length: Double,
               liked: Boolean = false, disliked: Boolean = false, short: Boolean = false) {
-        if (off(store)) return
-        RecSync.signal(store, v, keywords, watched, length, liked, disliked, short)
+        if (v.music || off(store)) return
+        RecSync.signal(store, v, keywords, watched, length, liked, disliked, short || v.short)
         val e = engagement(watched, length, liked, disliked)
-        val toks = tokens(v.title, keywords)
+        val split = store.taste.value.formats
+        val excluded = if (short || v.short) split?.excludedShort.orEmpty() else split?.excludedLong.orEmpty()
+        val toks = tokens(v.title, keywords).filterNot { it in excluded }
         // the title's words count too, less than the tags (most videos found in lists have no tags)
-        val ws = words(v.title).filter { it !in toks }
+        val ws = words(v.title).filter { it !in toks && it !in excluded }
         val b = bucket()
-        store.taste.update { t0 ->
+        store.taste.update { current -> current.updateFormat(short || v.short) { t0 ->
             val t = decayed(t0)
             val ch = t.ch.toMutableMap()
             val names = t.names.toMutableMap()
@@ -177,7 +218,7 @@ object Learn {
             // the same words by the time of the week: what you watch on weekday mornings, on weekend nights...
             val bt = (t.kwTime[b] ?: emptyMap()).toMutableMap()
             for (k in toks + ws) bt[k] = ((bt[k] ?: 0.0) + e * 0.4).coerceIn(-CAP, CAP)
-            val seen = if (short) (t.seen + (v.id to now())).let { s ->
+            val seen = if (short || v.short) (t.seen + (v.id to now())).let { s ->
                 if (s.size > 3000) s.entries.sortedByDescending { it.value }.take(3000).associate { it.key to it.value } else s
             } else t.seen
             fun trim(x: Map<String, Double>, keep: Int) =
@@ -185,22 +226,30 @@ object Learn {
             val chT = trim(ch, 400)
             t.copy(ch = chT, kw = trim(kw, 900), seen = seen, names = names.filterKeys { it in chT },
                 kwTime = t.kwTime + (b to trim(bt, 150)))
-        }
+        } }
     }
 
     /** Explicit signals from buttons. */
-    fun nudgeChannel(store: Store, channelId: String, name: String, by: Double) = store.taste.update { t ->
-        t.copy(ch = t.ch + (channelId to ((t.ch[channelId] ?: 0.0) + by).coerceIn(-CAP, CAP)), names = t.names + (channelId to name))
-    }
+    fun nudgeChannel(store: Store, channelId: String, name: String, by: Double, short: Boolean = false) =
+        store.taste.update { current -> current.updateFormat(short) { t ->
+            t.copy(ch = t.ch + (channelId to ((t.ch[channelId] ?: 0.0) + by).coerceIn(-CAP, CAP)), names = t.names + (channelId to name))
+        } }
 
     /** Settings → Your interests: [picked] liked as at the start, the other starter [all] topics forgotten */
     fun setTopics(store: Store, picked: List<String>, all: List<String>) = store.taste.update { t ->
-        val gone = all.map { it.lowercase() }.filter { a -> picked.none { it.lowercase() == a } }.toSet()
-        t.copy(kw = (t.kw - gone) + picked.associate { it.lowercase() to maxOf(2.0, t.kw[it.lowercase()] ?: 0.0) })
+        t.chooseTopics(picked, all)
     }
 
     fun pickTopics(store: Store, topics: List<String>) = store.taste.update { t ->
-        t.copy(kw = t.kw + topics.associate { it.lowercase() to maxOf(2.0, t.kw[it.lowercase()] ?: 0.0) })
+        t.chooseTopics(topics, emptyList())
+    }
+
+    private fun Taste.chooseTopics(picked: List<String>, all: List<String>): Taste {
+        val selected = picked.map { it.lowercase() }.toSet() - formats?.excludedLong.orEmpty()
+        val gone = all.map { it.lowercase() }.toSet() - selected
+        val scores = selected.associateWith { maxOf(2.0, kw[it] ?: archivedTerms[it] ?: 0.0) }
+        return copy(kw = (kw - gone) + scores, manualTopics = (manualTopics - gone) + selected,
+            archivedTerms = archivedTerms - gone - selected)
     }
 
     fun rememberRelated(store: Store, id: String, related: List<Video>) = store.taste.update { t ->
@@ -208,21 +257,22 @@ object Learn {
         t.copy(related = if (m.size > 40) m.entries.toList().takeLast(40).associate { it.key to it.value } else m)
     }
 
-    fun notInterested(store: Store, v: Video, channel: Boolean) = store.taste.update { t ->
+    fun notInterested(store: Store, v: Video, channel: Boolean) = store.taste.update { current -> current.updateFormat(v.short) { t ->
         if (channel) t.copy(hiddenChannels = (t.hiddenChannels + v.channelId).distinct().takeLast(500),
             ch = t.ch + (v.channelId to -CAP))
         else t.copy(hiddenVideos = (t.hiddenVideos + v.id).distinct().takeLast(2000),
             ch = if (v.channelId.isEmpty()) t.ch else t.ch + (v.channelId to ((t.ch[v.channelId] ?: 0.0) - 1.5).coerceIn(-CAP, CAP)))
-    }
+    } }
 
     /** Undo of [notInterested]: the video (or channel) as [before] had it; what was learned since stays */
-    fun undoNotInterested(store: Store, v: Video, channel: Boolean, before: Taste) = store.taste.update { t ->
-        val ch = if (v.channelId.isEmpty()) t.ch else before.ch[v.channelId]?.let { t.ch + (v.channelId to it) } ?: (t.ch - v.channelId)
+    fun undoNotInterested(store: Store, v: Video, channel: Boolean, before: Taste) = store.taste.update { current -> current.updateFormat(v.short) { t ->
+        val prior = if (v.short) before.forShorts() else before
+        val ch = if (v.channelId.isEmpty()) t.ch else prior.ch[v.channelId]?.let { t.ch + (v.channelId to it) } ?: (t.ch - v.channelId)
         if (channel) t.copy(hiddenChannels = t.hiddenChannels - v.channelId, ch = ch)
         else t.copy(hiddenVideos = t.hiddenVideos - v.id, ch = ch)
-    }
+    } }
 
-    fun reset(store: Store) = store.taste.update { Taste() }
+    fun reset(store: Store) = store.taste.update { Taste(formats = it.formats?.let { FormatProfiles() }) }
 }
 
 /**
@@ -244,7 +294,7 @@ object Profiles {
         if (name == from) return
         val cur = store.taste.value
         val stored = store.profiles.value[name]
-        val next = stored ?: Taste()
+        val next = stored?.filterItalianWords() ?: Taste()
         val lib = store.lib.value
         store.profiles.update {
             it - name + (from to cur.copy(seen = emptyMap(), hiddenVideos = emptyList(), hiddenChannels = emptyList(),
@@ -283,7 +333,8 @@ object Profiles {
      */
     fun export(store: Store, name: String): Pair<String, ByteArray> {
         val t = if (name == active(store)) store.taste.value else store.profiles.value[name] ?: Taste()
-        val clean = Taste(ch = t.ch, kw = t.kw, names = t.names.filterKeys { it in t.ch })  // no history: it's yours
+        val clean = Taste(ch = t.ch, kw = t.kw, names = t.names.filterKeys { it in t.ch },
+            manualTopics = t.manualTopics.intersect(t.kw.keys))  // no history: it's yours
         val slug = buildString {
             for (c in name.ifEmpty { "main" }) if (c.isLetterOrDigit() || c == '_' || c == '-') append(c) else if (lastOrNull() != '-') append('-')
         }.trim('-').ifEmpty { "profile" }
@@ -306,8 +357,9 @@ object Profiles {
                 ch = t.ch.mapValues { (_, v) -> v.coerceIn(-CAP, CAP) },
                 kw = t.kw.entries.take(2000).associate { (k, v) -> k to v.coerceIn(-CAP, CAP) },
                 names = t.names.filterKeys { it in t.ch },
+                manualTopics = t.manualTopics,
                 ownHist = true,  // someone else's profile starts with no history here
-            ))
+            ).filterItalianWords())
         }
         return n
     }
@@ -331,14 +383,15 @@ class Feed(private val store: Store) {
         }
     }
 
-    suspend fun all(force: Boolean = false): List<Video> = withContext(Sys.IO) {
-        val subs = store.lib.value.subs
+    suspend fun all(force: Boolean = false, channels: Set<String>? = null): List<Video> = withContext(Sys.IO) {
+        val all = store.lib.value.subs
+        val subs = if (channels == null) all else all.filterKeys { it in channels }
         val gate = Semaphore(8)
         val lists = coroutineScope {
             subs.keys.map { cid -> async { gate.withPermit { channel(cid, if (force) 60 else 900) } } }.awaitAll()
         }
         lives(subs.keys.toList(), gate)
-        updated = now()
+        if (channels == null) updated = now()
         withLive(lists.flatten().sortedByDescending { it.publishedAt }, subs.keys).map { v ->
             // the feed has no avatar; the subscription remembers one
             if (v.avatar.isEmpty()) v.copy(avatar = subs[v.channelId]?.thumb ?: "") else v
@@ -421,7 +474,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
     private suspend fun search(q: String, src: String, tag: String?, shorts: Boolean): List<Cand> =
         YouTube.search(q, if (shorts) YouTube.Filter.SHORT else YouTube.Filter.VIDEOS).items
             .filterIsInstance<Video>()
-            .filter { if (shorts) it.short || it.lengthSec in 1..SHORT_MAX else !it.short }
+            .filter { it.short == shorts && !it.music }
             .map { Cand(it, src, tag) }
 
     /** Starter topics for an empty profile. */
@@ -468,7 +521,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val chPools = likedCh.map { cid -> async { pool("ch:$cid", 3600) { feed.channel(cid, 3600).filter { !it.short }.map { Cand(it, "chan") } } } }
         // neighbour channels: ones YouTube lists beside the videos of two or more different channels you
         // watched (several of your channels agreeing on one is "made for the same audience")
-        val watchedCh = lib.hist.take(300).associate { it.id to it.authorId }
+        val watchedCh = lib.hist.asSequence().filterNot { it.music || t.formats != null && it.short }.take(300).associate { it.id to it.authorId }
         val near = HashMap<String, MutableSet<String>>()
         for ((vid, list) in t.related) {
             val src = watchedCh[vid]?.takeIf { it.isNotEmpty() } ?: continue
@@ -483,8 +536,9 @@ class Recommender(private val store: Store, private val feed: Feed) {
         val focused = store.settings.value.homeFocused && (liked.isNotEmpty() || lib.subs.isNotEmpty())
         if (cands.size < 30 && !(focused && cands.isNotEmpty())) {
             // a profile of its own stays on its words; the main one may wander into any topic
-            val any = (Profiles.active(store).isEmpty() || liked.isEmpty()) && !focused
-            val seeds = (liked + (if (any) topics.shuffled(rnd) else emptyList())).distinct().take(4)
+            val any = (Profiles.active(store).isEmpty() || liked.isEmpty()) && !focused && store.settings.value.homeTrending
+            val seeds = (liked + (if (any) topics.shuffled(rnd) else emptyList()))
+                .filterNot { it.lowercase() in t.formats?.excludedLong.orEmpty() }.distinct().take(4)
             cands += seeds.map { q -> async { pool("seed:$q", 3600) { search(q, "pop", q, false) } } }.awaitAll().flatten()
         }
         for (c in cands) if (c.v.id !in sources) sources[c.v.id] = c.src to (c.tag ?: "")
@@ -511,10 +565,10 @@ class Recommender(private val store: Store, private val feed: Feed) {
      * (what its app plays next) joins the pools; without any, the Shorts liked last start it.
      */
     suspend fun shorts(n: Int = 10, skip: Set<String> = emptySet(), seeds: List<String> = emptyList()): List<Video> = withContext(Dispatchers.Default) {
-        val t = store.taste.value
+        val t = store.taste.value.forShorts()
         val lib = store.lib.value
         val cands = ArrayList<Cand>()
-        val from = seeds.ifEmpty { lib.likes.filter { it.len in 1..SHORT_MAX }.map { it.id } }.distinct().take(2)
+        val from = seeds.ifEmpty { lib.likes.filter { it.short && !it.music }.map { it.id } }.distinct().take(2)
         val reels = from.map { id -> async { pool("reel:$id", 1800) { YouTube.shortsAfter(id).items.map { Cand(it, "reel") } } } }
         cands += feed.cached().filter { it.short }.map { Cand(it, "sub") }
         val likedCh = t.ch.entries.sortedByDescending { it.value }.filter { it.value > 0.5 && it.key !in lib.subs }.map { it.key }.take(6)
@@ -525,10 +579,11 @@ class Recommender(private val store: Store, private val feed: Feed) {
         cands += jobs.awaitAll().flatten()
         cands += reels.awaitAll().flatten()
         val seen = t.seen.filterValues { now() - it < 30 * 86400 }.keys
-        rank(cands.filter { it.v.id !in seen }, n, skip, t, emptyMap(), shorts = true)
+        rank(cands.filter { it.v.id !in seen }, n, skip + Watched.completed(lib), t, emptyMap(), shorts = true)
     }
 
-    private fun rank(items: List<Cand>, n: Int, skip: Set<String>, t: Taste, hist: Map<String, Meta>, shorts: Boolean, focused: Boolean = false): List<Video> {
+    private fun rank(items: List<Cand>, n: Int, skip: Set<String>, live: Taste, hist: Map<String, Meta>, shorts: Boolean, focused: Boolean = false): List<Video> {
+        val t = live.forRanking(shorts, now())
         val lib = store.lib.value
         val hiddenV = t.hiddenVideos.toSet() + lib.dislikes + skip
         val hiddenC = t.hiddenChannels.toSet()
@@ -538,11 +593,12 @@ class Recommender(private val store: Store, private val feed: Feed) {
         // the words you favour at this time of the week
         val nowKw = t.kwTime[Learn.bucket()].orEmpty()
         // enough watched to know: popular videos with nothing to do with you sink (subscriptions never)
-        val mature = lib.hist.size >= 80
+        val history = lib.hist.asSequence().filterNot { it.music || t.formats != null && it.short != shorts }
+        val mature = history.take(80).count() >= 80
         val topicOf = HashMap<String, String?>()
         val best = HashMap<String, Pair<Double, Cand>>()
         // momentum: a channel in two or more of the last ten videos watched is what you're into right now
-        val recent = lib.hist.take(10).groupingBy { it.authorId }.eachCount()
+        val recent = history.take(10).groupingBy { it.authorId }.eachCount()
         for (c in items) {
             val v = c.v
             if (v.id in hiddenV || v.channelId in hiddenC) continue

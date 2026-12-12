@@ -6,6 +6,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import app.tubehaus.engine.InnerTube
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -95,8 +99,13 @@ private object HomeCache {
 
 /** what the chips over the home feed (drawn with the top tabs, one row) ask the feed to do */
 object HomeCtl {
-    /** 0 All, 1 Discover, 2 New to you */
-    var show: (Int) -> Unit = {}
+    internal fun show(app: AppState, choice: HomeChoice) {
+        if (app.homeChoice == choice) fresh()
+        else {
+            clearHome()
+            app.homeChoice = choice
+        }
+    }
     var fresh: () -> Unit = {}
     var changed: () -> Unit = {}
 }
@@ -112,12 +121,81 @@ fun HomeScreen(app: AppState) {
         }
         return
     }
-    val profile = app.store.settings.state.collectAsState().value.profile
+    val settings by app.store.settings.state.collectAsState()
+    val profile = settings.profile
+    LaunchedEffect(settings.homeStart) {
+        if (settings.homeStart != app.homeDefault) {
+            app.homeDefault = settings.homeStart
+            HomeCtl.show(app, HomeChoice(settings.homeStart))
+        }
+    }
     var askTopics by remember(profile) { mutableStateOf(app.rec.needsTopics()) }
     if (askTopics) {
         TopicPicker(app) { askTopics = false }
         return
     }
+    key(app.homeChoice, profile, settings.server, settings.recAccount) {
+        if (app.subscriptionsOnly) HomeUploads(app, app.homeChoice)
+        else RecommendedHome(app)
+    }
+}
+
+/** Groups are finite RSS feeds. Do not mix in the general Home shelves or the Continue card. */
+@Composable
+private fun HomeUploads(app: AppState, choice: HomeChoice) {
+    val lib by app.store.lib.state.collectAsState()
+    val taste by app.store.taste.state.collectAsState()
+    val channels = remember(lib.groups, lib.subs, choice) { homeChannels(lib, choice) }
+    if (channels == null) {
+        LaunchedEffect(choice) { HomeCtl.show(app, HomeChoice(0)) }
+        return
+    }
+    var refresh by remember { mutableStateOf(0) }
+    var uploads by remember(channels) { mutableStateOf<List<Video>?>(null) }
+    var error by remember(channels) { mutableStateOf<String?>(null) }
+    HomeCtl.fresh = { refresh++ }
+    HomeCtl.changed = HomeCtl.fresh
+    LaunchedEffect(channels, refresh) {
+        error = null
+        try {
+            uploads = if (channels.isEmpty()) emptyList() else app.feed.all(
+                force = refresh > 0, channels = channels.takeIf { choice.group != null })
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = e.message ?: tr("Something went wrong") }
+    }
+    val raw = uploads
+    if (error != null) { Problem(error!!) { refresh++ }; return }
+    if (raw == null) { Skeleton(); return }
+    val recent = remember(raw, channels, taste.hiddenChannels, taste.hiddenVideos) { recentUploads(raw, channels, taste) }
+    val allow = homeVisibility(app)
+    val candidates = recent.filter(allow)
+    val syncedAt by app.sync.syncedAt.collectAsState()
+    val privateTab by app.store.incognito.collectAsState()
+    // Check the account's longer history in pages, including when every item in the first page was watched.
+    key(candidates, privateTab, syncedAt) {
+        var limit by remember { mutableStateOf(60) }
+        var checked by remember { mutableStateOf(0) }
+        val visible = remember { mutableStateListOf<Video>() }
+        LaunchedEffect(limit) {
+            while (checked < candidates.size && visible.size < limit) {
+                val batch = candidates.subList(checked, minOf(checked + 60, candidates.size))
+                val watched = app.checkHistory(batch.mapTo(hashSetOf()) { it.id })
+                visible.addAll(batch.filter { it.id !in watched })
+                checked += batch.size
+            }
+        }
+        when {
+            visible.isEmpty() && checked < candidates.size -> Skeleton()
+            visible.isEmpty() -> Empty(daText("Nessun nuovo video da mostrare", "No new videos to show"))
+            else -> ItemGrid(visible.toList(), app, refresh = { refresh++ },
+                onEnd = { if (checked < candidates.size && visible.size >= limit) limit += 60 })
+        }
+    }
+}
+
+@Composable
+private fun RecommendedHome(app: AppState) {
+    val settings by app.store.settings.state.collectAsState()
     val scope = rememberCoroutineScope { Quiet }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -128,7 +206,8 @@ fun HomeScreen(app: AppState) {
             val skip = if (more) HomeCache.items.map { it.id }.toSet() else emptySet()
             val got = if (app.discover) app.rec.discover(40, skip)
                 else if (app.newToYou) newToYou(app, skip)
-                else app.rec.home(40, skip)
+                else app.homeRecommendations(40, skip)
+            currentCoroutineContext().ensureActive()
             if (!more) HomeCache.items.clear()
             val before = HomeCache.items.size
             HomeCache.items.addAll(got.filter { g -> HomeCache.items.none { it.id == g.id } })
@@ -136,14 +215,14 @@ fun HomeScreen(app: AppState) {
             if (more && HomeCache.items.size == before && app.store.settings.value.homeFocused && !app.discover && !app.newToYou)
                 app.toast(tr("That's everything close to what you watch. Discover has more"))
             HomeCache.at = Sys.nowMs()
-            if (!more && !app.discover && !app.newToYou) app.saveHomeSnap(HomeCache.items.toList())
+            if (!more && !app.discover && !app.newToYou && !app.subscriptionsOnly) app.saveHomeSnap(HomeCache.items.toList())
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
         } finally { loading = false }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(settings.homeStart, settings.homeFocused, settings.homeMusic, settings.homeTrending, settings.recHome, settings.recLearn) {
         // the app just opened: the last Home at once, while the fresh one loads (HomeCache.at stays 0, so it does)
-        if (HomeCache.items.isEmpty() && HomeCache.at == 0L && !app.discover && !app.newToYou) {
+        if (HomeCache.items.isEmpty() && HomeCache.at == 0L && !app.discover && !app.newToYou && !app.subscriptionsOnly) {
             val last = app.readHomeSnap()
             if (HomeCache.items.isEmpty()) HomeCache.items.addAll(last)
         }
@@ -151,17 +230,15 @@ fun HomeScreen(app: AppState) {
     }
     // the chip already chosen, tapped again, brings a fresh feed (as does the refresh at the end)
     HomeCtl.fresh = { app.rec.clearCache(); scope.launch { load(false) }; Unit }
-    HomeCtl.show = { mode ->
-        if (homeMode(app) == mode) HomeCtl.fresh()
-        else { app.discover = mode == 1; app.newToYou = mode == 2; HomeCache.items.clear(); scope.launch { load(false) } }
-    }
     HomeCtl.changed = { HomeCache.items.clear(); app.rec.clearCache(); scope.launch { load(false) } }
+    val allow = homeVisibility(app, HomeCache.items)
+    val visible = HomeCache.items.filter { it !is Video || allow(it) }
     when {
-        HomeCache.items.isEmpty() && loading -> Skeleton()
-        HomeCache.items.isEmpty() && error != null -> Problem(error!!) { scope.launch { load(false) } }
-        HomeCache.items.isEmpty() -> Empty(tr("Nothing to show yet. Search for something you like"))
+        visible.isEmpty() && loading -> Skeleton()
+        visible.isEmpty() && error != null -> Problem(error!!) { scope.launch { load(false) } }
+        visible.isEmpty() -> Empty(tr("Nothing to show yet. Search for something you like"))
         else -> HomeFeed(
-            HomeCache.items, app, loading = loading,
+            visible, app, loading = loading,
             onEnd = { load(true) },
             hero = LocalLook.current == 1 && !app.discover,
             refresh = { app.rec.clearCache(); load(false) },
@@ -177,7 +254,7 @@ fun HomeScreen(app: AppState) {
                     if (app.store.settings.state.collectAsState().value.homeFocused) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Focused: only what's close to what you watch"), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { HomeCtl.show(1) }) { Text(tr("Discover")) }
+                        TextButton(onClick = { HomeCtl.show(app, HomeChoice(1)) }) { Text(tr("Discover")) }
                     }
                     ResumeCard(app)
                 }
@@ -189,8 +266,6 @@ fun HomeScreen(app: AppState) {
 
 fun profileLabel(name: String) = name.ifEmpty { tr("Main") }
 
-fun homeMode(app: AppState) = if (app.discover) 1 else if (app.newToYou) 2 else 0
-
 /**
  * The home feed without subscribed channels and without anything watched: a few rounds of it,
  * since a feed built on your taste is mostly those, until there are enough (or nothing new comes).
@@ -200,7 +275,7 @@ internal suspend fun newToYou(app: AppState, skip: Set<String>): List<Video> {
     val seen = HashSet<String>(skip).apply { lib.hist.forEach { add(it.id) }; addAll(lib.pos.keys) }
     val out = ArrayList<Video>()
     repeat(4) {
-        val got = app.rec.home(40, seen)
+        val got = app.homeRecommendations(40, seen)
         if (got.isEmpty()) return out
         for (v in got) {
             if (!seen.add(v.id)) continue

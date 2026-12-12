@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.linkedVideo
+
 import app.tubehaus.rec.Learn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -90,7 +92,7 @@ fun SearchScreen(app: AppState, initial: String) {
             scope.launch {
                 val r = runCatching { YouTube.resolve(t) }.getOrNull()
                 when (r?.first) {
-                    "video" -> app.watch(Video(r.second, ""))
+                    "video" -> app.watch(linkedVideo(r.second, t))
                     "playlist" -> app.go(Screen.Playlist(r.second))
                     "channel" -> app.go(Screen.Channel(r.second))
                     else -> { query = t }
@@ -349,9 +351,11 @@ private fun SearchShorts(app: AppState, list: List<Video>) {
         LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(list, key = { it.id }) { v ->
                 val shape = Round(14.dp)
-                androidx.compose.foundation.layout.Box(
-                    Modifier.width(if (LocalCompact.current) 140.dp else 170.dp).aspectRatio(9f / 16f).clip(shape).clickable { app.watch(v) },
-                ) {
+                val tile = Modifier.width(if (LocalCompact.current) 140.dp else 170.dp).clip(shape).clickable { app.watch(v) }
+                if (app.store.settings.state.collectAsState().value.hideThumbs) {
+                    Text(titleOf(v, app), modifier = tile.background(MaterialTheme.colorScheme.surfaceContainer).padding(10.dp),
+                        style = MaterialTheme.typography.labelLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                } else androidx.compose.foundation.layout.Box(tile.aspectRatio(9f / 16f)) {
                     Img(v.thumb, Modifier.fillMaxSize())
                     androidx.compose.foundation.layout.Box(Modifier.matchParentSize().background(
                         androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to androidx.compose.ui.graphics.Color.Transparent, 1f to androidx.compose.ui.graphics.Color(0xD9000000))))

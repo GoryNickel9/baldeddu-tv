@@ -1,6 +1,7 @@
 package app.tubehaus.ui
 
-import androidx.compose.ui.draw.alpha
+import app.tubehaus.data.Watched
+
 import app.tubehaus.engine.YouTube
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.map
@@ -195,11 +196,21 @@ fun ItemGrid(
     }
     val dismissed = app.store.taste.state.collectAsState().value.hiddenVideos.toSet()
     val own = app.ownList()
-    val hideWatched = app.store.settings.state.collectAsState().value.hideWatched
-    val pos = if (hideWatched && !own) app.store.lib.state.collectAsState().value.pos else emptyMap()
+    val library = app.store.lib.state.collectAsState().value
+    val watched = remember(library) { Watched.completed(library) }
+    val fixed = app.current == Screen.Home || app.current == Screen.Recommended || app.current is Screen.Topic
+    val tagOnly = app.current == Screen.Subs || app.current is Screen.Channel || app.current is Screen.Search
+    val candidates = if (tagOnly || app.current is Screen.Topic) items else emptyList()
+    val accountWatched = accountExclusions(app, candidates, pending = !tagOnly)
     val words = app.store.settings.state.collectAsState().value.blockWords
     val slop = aiSlopSet(app)
-    val list = items.distinctBy { it.id }.filter { own || !(it is Video && (it.id in dismissed || hideWatched && seenToEnd(pos[it.id]) || blockedBy(words, it) || it.channelId in slop)) }
+    val list = items.distinctBy { it.id }.filter { item ->
+        if (own || item !is Video) return@filter true
+        val suggested = app.current is Screen.Search && item.section.isNotEmpty()
+        item.id !in dismissed && (!(fixed || suggested) || item.id !in accountWatched) && !(suggested && app.store.settings.value.hideRelated) &&
+            (!(fixed || suggested) || item.id !in watched) &&
+            !blockedBy(words, item) && item.channelId !in slop
+    }
     // TV: the first card takes the remote's focus when the list arrives, so the arrows work at once
     val tv = LocalPlatform.current.tv
     val first = remember { FocusRequester() }
@@ -224,26 +235,28 @@ fun ItemGrid(
         state = state,
         // a computer: a scroll bar to drag, for those who'd rather not wheel (#371)
         modifier = Modifier.let { if (big) it.widthIn(max = 1120.dp) else it }.fillMaxSize().let { if (!app.platform.touch && !tv) it.scrollBar(state) else it },
-        horizontalArrangement = Arrangement.spacedBy(if (app.desk && !rows) 16.dp else if (LocalCompact.current || look == 3) 0.dp else if (tv) 22.dp else 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 22.dp else if (app.desk && !rows) 16.dp else 0.dp),
         contentPadding = PaddingValues(horizontal = if (LocalCompact.current) 0.dp else if (tv) TV_EDGE else 24.dp, vertical = if (tv) 16.dp else 8.dp),
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
         // with a shelf: the first items, the shelf across, the rest
         val cut = if (shelf != null) minOf(shelfAt, list.size) else list.size
         val cell: @Composable (Int, Item) -> Unit = { i, it ->
-            Box((if (tv && it.id == list[0].id) Modifier.focusRequester(first) else Modifier).arrive(it.id, i, seen).let { m -> if (it is Video && watchedDim(app, it)) m.alpha(0.45f) else m }) {
-                when (it) {
-                    is Video -> if (rows) VideoRow(it, app, queue = if (playsOn) after(list, i) else emptyList(), thumbWidth = if (big) bigThumb else 168.dp, big = big,
-                        // all of the list in the watch page's box, the videos before this one too, under its name
-                        onClick = if (playsOn) ({ app.watch(it, after(list, i), listName, before = before(list, i)) }) else null)
-                        // TV: the big-screen card, which grows in a white frame when chosen
-                        else if (tv) TvCard(it, app, Modifier.fillMaxWidth().padding(bottom = 30.dp))
-                        else if (hero && i == 0) HeroCard(it, app)
-                        // a computer: YouTube's website's card (no box), whatever the design
-                        else if (look == 3 && !app.desk) BigCard(it, app)
-                        else VideoCard(it, app, queue = if (playsOn) after(list, i) else emptyList(), earlier = if (playsOn) before(list, i) else emptyList())
-                    is Channel -> ChannelRow(it, app)
-                    is Playlist -> PlaylistRow(it, app)
+            androidx.compose.runtime.CompositionLocalProvider(LocalWatchedIds provides accountWatched) {
+                Box((if (tv && it.id == list[0].id) Modifier.focusRequester(first) else Modifier).arrive(it.id, i, seen)) {
+                    when (it) {
+                        is Video -> if (rows) VideoRow(it, app, queue = if (playsOn) after(list, i) else emptyList(), thumbWidth = if (big) bigThumb else 168.dp, big = big,
+                            // all of the list in the watch page's box, the videos before this one too, under its name
+                            onClick = if (playsOn) ({ app.watch(it, after(list, i), listName, before = before(list, i)) }) else null)
+                            // TV: the big-screen card, which grows in a white frame when chosen
+                            else if (tv) TvCard(it, app, Modifier.fillMaxWidth().padding(bottom = 30.dp))
+                            else if (hero && i == 0) HeroCard(it, app)
+                            // a computer: YouTube's website's card (no box), whatever the design
+                            else if (look == 3 && !app.desk) BigCard(it, app)
+                            else VideoCard(it, app, queue = if (playsOn) after(list, i) else emptyList(), earlier = if (playsOn) before(list, i) else emptyList())
+                        is Channel -> ChannelRow(it, app)
+                        is Playlist -> PlaylistRow(it, app)
+                    }
                 }
             }
         }

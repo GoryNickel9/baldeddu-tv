@@ -1,7 +1,11 @@
 package app.tubehaus.ui
 
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import app.tubehaus.data.AppTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -22,37 +26,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.sp
 
-// The look of the TubeHaus web app 1.0 (web/y/app.css, "Flow look"): one calm background, soft grey
-// boxes instead of lines, big round corners, pill buttons and tabs, a soft teal for "you are here",
-// bolder titles, and the Pretendard font.
 val Red = Color(0xFFFF0033)
 val Blue = Color(0xFF065FD4)
 /** the TubeHaus teal (the house in the logo); on a TV it marks what the remote has selected */
 val Teal = Color(0xFF2DD4BF)
 
-/** the teal of "you are here" and of switches that are on: deeper on a light page, as on the web (--acc) */
 val accent: Color
-    @Composable @ReadOnlyComposable get() = when {
-        LocalLook.current == 3 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF3EA6FF) else Color(0xFF065FD4)
-        LocalLook.current == 4 -> YouTubeRed
-        MaterialTheme.colorScheme.background.luminance() < 0.5f -> Teal
-        else -> Color(0xFF0D9488)
-    }
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.secondary
 
-/** the soft teal behind the open tab and the chosen section (--acc-soft) */
 val accentSoft: Color
-    @Composable @ReadOnlyComposable get() = when {
-        LocalLook.current == 3 -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
-        LocalLook.current == 4 -> YouTubeRed.copy(alpha = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) 0.2f else 0.12f)
-        MaterialTheme.colorScheme.background.luminance() < 0.5f -> Teal.copy(alpha = 0.18f)
-        else -> Color(0xFF14B8A6).copy(alpha = 0.16f)
-    }
+    @Composable @ReadOnlyComposable get() =
+        if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color.White.copy(alpha = 0.14f)
+        else Color.Black.copy(alpha = 0.07f)
 
-/** Settings → Design: 0 classic, 3 TubeHaus 1.5, 4 YouTube (1 and 2 were the big cards and glass looks, now shown as 3) */
-val LocalLook = androidx.compose.runtime.compositionLocalOf { 0 }
+/** Existing responsive layouts all use the Baldeddu TV design, including Glass. */
+val LocalLook = androidx.compose.runtime.compositionLocalOf { 3 }
 
-// TubeHaus 1.5: YouTube's own greys, a near-black night (dark) or plain white (light), with YouTube's
-// blue for "you are here" (it was a blue-tinted night with periwinkle, which looked unlike YouTube)
 private val auroraDark by lazy { dark.copy(
     background = Color(0xFF0F0F0F), surface = Color(0xFF0F0F0F), surfaceContainerLowest = Color(0xFF0F0F0F),
     surfaceContainerLow = Color(0xFF161616), surfaceContainer = Color(0xFF1E1E1E), surfaceContainerHigh = Color(0xFF272727),
@@ -68,13 +57,31 @@ private val auroraLight by lazy { light.copy(
     secondary = Color(0xFF065FD4),
 ) }
 
-/** the YouTube look's red: the colour of YouTube's logo, its progress bar and Subscribe */
-private val YouTubeRed = Color(0xFFFF0033)
+// Translucent cards over the same four colour fields as the web theme. Popups stay opaque.
+private val glass by lazy { auroraDark.copy(
+    background = Color(0xFF0D0F18), surface = Color(0xFF1E202A),
+    surfaceContainerLowest = Color(0xFF0D0F18), surfaceContainerLow = Color(0xAA22242E),
+    surfaceContainer = Color(0x8922242E), surfaceContainerHigh = Color(0xEE303241),
+    surfaceContainerHighest = Color(0xFF424558), surfaceVariant = Color(0x20FFFFFF),
+    onSurfaceVariant = Color(0xFFD4D7E2), outline = Color(0x44FFFFFF), outlineVariant = Color(0x24FFFFFF),
+) }
 
-// the YouTube look: YouTube's own greys (as TubeHaus 1.5), with its red where that one has blue
-private val youtubeDark by lazy { auroraDark.copy(secondary = YouTubeRed, secondaryContainer = YouTubeRed.copy(alpha = 0.2f)) }
-private val youtubeLight by lazy { auroraLight.copy(secondary = YouTubeRed, secondaryContainer = YouTubeRed.copy(alpha = 0.12f)) }
-
+internal fun Modifier.themeBackdrop(theme: AppTheme) = if (theme != AppTheme.GLASS) this else drawWithCache {
+    fun tint(x: Float, y: Float, color: Color) = Brush.radialGradient(
+        listOf(color, color.copy(alpha = 0f)), center = Offset(size.width * x, size.height * y),
+        radius = (size.maxDimension * 0.5f).coerceAtLeast(1f),
+    )
+    val red = tint(0.15f, 0.2f, Color(0x50FF5050))
+    val blue = tint(0.85f, 0.15f, Color(0x584678FF))
+    val purple = tint(0.7f, 0.9f, Color(0x45AA50FF))
+    val teal = tint(0.2f, 0.85f, Color(0x3600C8B4))
+    onDrawBehind {
+        drawRect(red)
+        drawRect(blue)
+        drawRect(purple)
+        drawRect(teal)
+    }
+}
 // surfaceVariant: chips, pills, picture placeholders (--chip); surfaceContainer: the boxes that hold
 // rows, settings and descriptions (--box); surfaceContainerHigh: what sits on a box, such as the circle
 // behind a row's icon (--box2); secondaryContainer: the pill behind the open tab (--acc-soft)
@@ -101,14 +108,6 @@ private val dark = darkColorScheme(
     surfaceContainer = Color(0xFF1C1D20), surfaceContainerHigh = Color(0xFF2B2D31), surfaceContainerHighest = Color(0xFF303237),
     outline = Color(0xFF2A2C30), outlineVariant = Color(0xFF2A2C30), error = Color(0xFFFF4E45),
 )
-
-/** dark with pure black behind everything: the pixels of an AMOLED screen switch off */
-private val black by lazy {
-    dark.copy(
-        background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0B0B0C),
-        surfaceVariant = Color(0xFF1C1D20), surfaceContainer = Color(0xFF141517), surfaceContainerHigh = Color(0xFF232428),
-    )
-}
 
 /** the web's type: bold titles drawn a touch tighter, quiet details */
 private fun type(f: FontFamily?): Typography {
@@ -171,25 +170,14 @@ object Motion {
 }
 
 @Composable
-fun TubeTheme(mode: Int, wallpaper: ((Boolean) -> ColorScheme?)? = null, font: FontFamily? = null, look: Int = 0, night: Int = 2,
-              corners: Int = 100, content: @Composable () -> Unit) {
+internal fun TubeTheme(theme: AppTheme, font: FontFamily? = null, corners: Int = 100, content: @Composable () -> Unit) {
     (corners.coerceIn(0, 200) / 100f).let { if (Corners.k != it) Corners.k = it }
-    // 0 follow the system, 1 light, 2 dark, 3 black (pure black for AMOLED screens),
-    // 4 the wallpaper's colours (Material You, Android 12+), light or dark with the system
-    val darkOn = when (mode) { 1 -> false; 2, 3 -> true; else -> isSystemInDarkTheme() }
-    val scheme = when {
-        mode == 3 -> black
-        // following the system, its dark side can be the black one (#78)
-        mode == 0 && darkOn && night == 3 -> black
-        mode == 4 -> wallpaper?.invoke(darkOn) ?: if (darkOn) dark else light
-        look == 3 -> if (darkOn) auroraDark else auroraLight
-        look == 4 -> if (darkOn) youtubeDark else youtubeLight
-        darkOn -> dark
-        else -> light
+    val scheme = when (theme) {
+        AppTheme.LIGHT -> auroraLight
+        AppTheme.DARK -> auroraDark
+        AppTheme.GLASS -> glass
     }
     val typography = androidx.compose.runtime.remember(font) { type(font) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalLook provides look) {
-        val shapes = androidx.compose.runtime.remember(Corners.k) { shapes() }
-        MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
-    }
+    val shapes = androidx.compose.runtime.remember(Corners.k) { shapes() }
+    MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
 }

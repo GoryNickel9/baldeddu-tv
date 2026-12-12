@@ -1,0 +1,189 @@
+package app.tubehaus.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import app.tubehaus.data.Library
+import app.tubehaus.data.RecSync
+import app.tubehaus.data.SubGroup
+import app.tubehaus.data.Taste
+import app.tubehaus.data.Watched
+import app.tubehaus.engine.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+
+private val musicTitle = Regex(
+    """official\s*(music\s*)?(video|audio|mv|visuali[sz]er)|\bm/?v\b|\blyrics?\b|lyric video|full album|\(audio\)|\[audio]|뮤직\s*비디오|가사|歌詞|リリック""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun musicVideo(v: Video) = v.author.endsWith(" - Topic") || v.author.contains("VEVO", true) ||
+    v.channelId.contains("VEVO", true) || musicTitle.containsMatchIn(v.title)
+
+internal fun musicChannels(sample: List<Video>): Set<String> = sample.groupBy { it.channelId }
+    .filter { (id, videos) -> id.isNotBlank() && videos.size >= 3 && videos.count(::musicVideo) * 5 >= videos.size * 3 }
+    .keys
+
+/** A Takeout import can contain more IDs than the 20,000 history entries on the device.
+ * Query only IDs in the current selection, using the same account endpoint as the browser. */
+internal fun serverWatched(ids: Set<String>, response: JsonObject): Set<String> {
+    val history = response["history"].arr.mapNotNull { it.str }.toSet()
+    return ids.filterTo(mutableSetOf()) { id ->
+        val p = response[id].arr
+        val len = p.getOrNull(1)?.long ?: 0L
+        if (len > 0) Watched.isWatchedPos(listOf(p.firstOrNull()?.long ?: 0L, len)) else id in history
+    }
+}
+
+private fun AppState.historyEndpoint() = sync.endpoint()?.takeIf {
+    val s = store.settings.value
+    s.profile.isEmpty() && !s.kids && !store.incognito.value
+}
+
+internal suspend fun AppState.checkHistory(ids: Set<String>): Set<String> {
+    val endpoint = historyEndpoint() ?: return emptySet()
+    val (base, headers) = endpoint
+    val watched = mutableSetOf<String>()
+    try {
+        withTimeoutOrNull(2500) {
+            for (batch in ids.chunked(100)) {
+                if (historyEndpoint() != endpoint) break
+                val url = "$base/api/p/yt/pos?history=1&ids=" + batch.joinToString(",")
+                val response = parse(Net.get(url, headers)).obj ?: continue
+                watched.addAll(serverWatched(batch.toSet(), response))
+            }
+        }
+    } catch (e: CancellationException) { throw e }
+    catch (_: Exception) { /* Offline devices still apply the synced library. */ }
+    return if (historyEndpoint() == endpoint) watched else emptySet()
+}
+
+internal suspend fun AppState.unseenShorts(items: List<Video>): List<Video> {
+    if (items.isEmpty()) return emptyList()
+    val ids = items.map { it.id }.filter(Watched::isValidVideoId).toSet()
+    val excluded = checkHistory(ids) + Watched.completed(store.lib.value)
+    return items.filter { it.id in ids && it.id !in excluded }
+}
+
+internal suspend fun AppState.checkRelated(page: Page<Item>): Page<Item> {
+    val ids = page.items.filterIsInstance<Video>().map { it.id }.filter(Watched::isValidVideoId).toSet()
+    val excluded = checkHistory(ids)
+    return page.copy(items = page.items.filterNot { it is Video && it.id in excluded })
+}
+
+/** Only recheck the additional IDs as a list grows. The library below stays authoritative offline. */
+@Composable
+internal fun accountExclusions(app: AppState, candidates: List<Item>, pending: Boolean = true): Set<String> {
+    val s by app.store.settings.state.collectAsState()
+    val privateTab by app.store.incognito.collectAsState()
+    if (candidates.isEmpty() || privateTab || s.kids || s.profile.isNotEmpty() || !app.sync.connected) return emptySet()
+    val syncedAt by app.sync.syncedAt.collectAsState()
+    val checked = remember(s.server, s.recAccount, s.serverUser) { mutableStateMapOf<String, Pair<Long, Boolean>>() }
+    val ids = candidates.filterIsInstance<Video>().map { it.id }.filter(Watched::isValidVideoId).toSet()
+    LaunchedEffect(ids, s.server, s.recAccount, s.serverUser, syncedAt) {
+        val missing = ids.filterTo(mutableSetOf()) { checked[it]?.first != syncedAt }
+        if (missing.isNotEmpty()) {
+            val seen = app.checkHistory(missing)
+            checked.putAll(missing.associateWith { syncedAt to (it in seen) })
+        }
+    }
+    return ids.filterTo(mutableSetOf()) { checked[it]?.second ?: pending }
+}
+
+/** Recheck the live library at display time, even for an old Home snapshot or a TV shelf. */
+@Composable
+internal fun homeVisibility(app: AppState, candidates: List<Item> = emptyList()): (Video) -> Boolean {
+    val library by app.store.lib.state.collectAsState()
+    val prefs by app.store.settings.state.collectAsState()
+    val watched = remember(library) { Watched.completed(library) }
+    val excluded = accountExclusions(app, candidates)
+    val slop = aiSlopSet(app)
+    val channels = remember(prefs.homeMusic, library.subs) {
+        if (prefs.homeMusic) emptySet() else musicChannels(app.feed.cached())
+    }
+    return { v ->
+        v.id !in watched && v.id !in excluded && !blockedBy(prefs.blockWords, v) && v.channelId !in slop &&
+            (prefs.homeMusic || (!musicVideo(v) && v.channelId !in channels))
+    }
+}
+
+internal fun serverPicks(data: JsonObject, skip: Set<String>): List<Video>? {
+    if (data.at("items") !is kotlinx.serialization.json.JsonArray) return null
+    return data.at("items").arr.mapNotNull { item ->
+        val id = item.at("id").str?.takeIf(Watched::isValidVideoId) ?: return@mapNotNull null
+        if (id in skip) return@mapNotNull null
+        Video(id, item.at("title").str ?: return@mapNotNull null,
+            author = item.at("author").str.orEmpty(), channelId = item.at("authorId").str.orEmpty(),
+            lengthSec = item.at("len").int ?: 0, views = item.at("views").long ?: 0L,
+            publishedAt = item.at("published").long ?: 0L,
+            live = item.at("live").bool, upcoming = item.at("upcoming").bool,
+            short = item.at("short").bool || item.at("isShort").bool, music = item.at("music").bool)
+            .takeUnless { it.short || it.music }
+    }.distinctBy { it.id }
+}
+
+/** Mode numbers are shared with the existing Home startup preference. A group is a
+ * temporary filter on recent subscriptions, independent from the Subscriptions tab. */
+internal data class HomeChoice(val mode: Int, val group: String? = null) {
+    fun label() = group ?: when (mode) {
+        1 -> daText("Scopri", "Discover")
+        2 -> daText("Nuovi per te", "New to you")
+        3 -> daText("Caricati di recente", "Recently uploaded")
+        else -> daText("Tutti", "All")
+    }
+}
+
+internal fun homeChoices(groups: List<SubGroup>) = buildList {
+    add(HomeChoice(0))
+    for (group in groups.distinctBy { it.name }) if (group.name.isNotBlank()) add(HomeChoice(3, group.name))
+    add(HomeChoice(3))
+    add(HomeChoice(2))
+    add(HomeChoice(1))
+}
+
+/** A deleted group is distinct from an empty group. Never show unrelated uploads for either. */
+internal fun homeChannels(lib: Library, choice: HomeChoice): Set<String>? {
+    if (choice.group == null) return lib.subs.keys
+    val group = lib.groups.firstOrNull { it.name == choice.group } ?: return null
+    return group.channels.intersect(lib.subs.keys)
+}
+
+internal fun recentUploads(items: List<Video>, channels: Set<String>, taste: Taste): List<Video> {
+    val blocked = taste.hiddenChannels.toSet()
+    val dismissed = taste.hiddenVideos.toSet()
+    return items.asSequence().filter {
+        it.channelId in channels && it.channelId !in blocked && it.id !in dismissed &&
+            !it.music && !it.short && !it.members && Watched.isValidVideoId(it.id)
+    }.sortedByDescending { it.publishedAt }.distinctBy { it.id }.toList()
+}
+
+/** Only an opted-in primary profile can use the account's ranked Home. */
+internal suspend fun AppState.homeRecommendations(n: Int, skip: Set<String> = emptySet()): List<Video> {
+    val s = store.settings.value
+    if (subscriptionsOnly) {
+        val done = Watched.completed(store.lib.value)
+        return feed.all().filter { !it.short && it.id !in skip && it.id !in done }.take(n)
+    }
+    val endpoint = sync.endpoint()
+    if (endpoint != null && RecSync.on(s) && s.recLearn && !s.kids && !store.incognito.value) {
+        val (base, headers) = endpoint
+        val related = if ("related" in s.homeHidden) 0 else 1
+        val trends = if (s.homeTrending && !s.homeFocused) 1 else 0
+        val query = "n=200&region=" + InnerTube.gl + "&hl=" + InnerTube.hl + "&rel=" + related + "&trend=" + trends
+        val response = try {
+            withTimeoutOrNull(4500) { parse(Net.get("$base/api/p/yt/home?$query", headers)).obj }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (response != null && sync.endpoint() == endpoint && RecSync.on(store.settings.value)) {
+            val picks = serverPicks(response, skip + Watched.completed(store.lib.value))
+            if (picks != null && (picks.isNotEmpty() || response.at("mixActive").bool)) {
+                accountActivity.sources(response)
+                return picks.filter { !it.members && (s.homeMusic || !musicVideo(it)) }.take(n)
+            }
+        }
+    }
+    return rec.home(n, skip)
+}

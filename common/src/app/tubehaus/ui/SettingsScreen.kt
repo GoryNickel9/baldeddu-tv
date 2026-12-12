@@ -1,5 +1,6 @@
 package app.tubehaus.ui
 
+import app.tubehaus.data.AppTheme
 import app.tubehaus.engine.Diag
 import app.tubehaus.data.Store
 import app.tubehaus.engine.SponsorBlock
@@ -29,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,12 +59,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
@@ -83,39 +84,39 @@ private class Cat(val key: String, val icon: Symbol, val title: String, val sub:
 private fun cats(app: AppState) = listOfNotNull(
     Cat("display", Sym.Palette, "Display & theme", "Theme, text size, tabs"),
     Cat("language", Sym.Language, "Language & region", "The app's language, the region of videos"),
-    Cat("player", Sym.PlayCircle, "Player & playback", "Speed, autoplay, captions, background play"),
-    Cat("quality", Sym.HighQuality, "Quality", "Resolution, mobile data, video codec"),
+    Cat("player", Sym.PlayCircle, daText("Riproduci", "Playback"), "Speed, autoplay, captions, background play"),
     Cat("music", Sym.Music, "Music", "Sound only, lyrics"),
-    Cat("focus", Sym.Feed, "Feeds & focus", "Home, Shorts, thumbnails, what's under the video"),
-    Cat("home", Sym.Home, "Home page", "Continue watching, Shorts, your interests, its rows"),
-    Cat("integrations", Sym.Extension, "Integrations", "SponsorBlock, DeArrow, dislikes"),
-    Cat("wellbeing", Sym.Wellbeing, "Wellbeing", "Watch time and break reminders"),
+    Cat("focus", Sym.Feed, daText("Contenuti e pause", "Content and breaks"), daText("Filtri video e tempo di visione", "Video filters and watch time")),
+    Cat("home", Sym.Home, "Home", "Continue watching, Shorts, your interests, its rows"),
+    Cat("cast", Sym.Cast, "TV mode", daText("Telecomando e dispositivi", "Remote and devices")),
+    Cat("sponsor", Sym.Extension, "SponsorBlock", daText("Segmenti da saltare", "Segments to skip")),
+    if (app.platform.name != "android") Cat("integrations", Sym.Extension, "Integrations", "Extensions") else null,
+    Cat("dearrow", Sym.Tune, "DeArrow", daText("Titoli e miniature", "Titles and thumbnails")),
+    Cat("stats", Sym.BarChart, daText("Statistiche", "Statistics"), daText("Attività dell’account", "Account activity")),
     Cat("data", Sym.Database, "Your data", "History, import and export, TubeHaus server"),
     // the computer's own: only where TubeHaus has a tray icon (Windows)
     if (app.platform.hasTray) Cat("system", Sym.Tune, "System", if (app.platform.canAutostart) "Start with Windows, the tray, new video notifications" else "The tray, new video notifications")
     else if (app.platform.canStayOnTop) Cat("system", Sym.Tune, "System", "Always on top") else null,
-    Cat("about", Sym.Info, "About", "Version, updates, source code"),
+    Cat("about", Sym.Info, "About", if (app.platform.name == "android") "Check for updates" else "Version, updates, source code"),
 )
 
 fun catTitleOf(key: String) = catTitle(key)
 
 private fun catIcon(key: String): Symbol = when (key) {
     "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
-    "music" -> Sym.Music; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "wellbeing" -> Sym.Wellbeing
+    "music" -> Sym.Music; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "cast" -> Sym.Cast; "dearrow" -> Sym.Tune
+    "sponsor" -> Sym.Extension; "stats" -> Sym.BarChart
     "data" -> Sym.Database; "home" -> Sym.Home; "system" -> Sym.Tune; else -> Sym.Info
 }
 
 private fun catTitle(key: String): String = when (key) {
-    "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> tr("Player & playback")
-    "quality" -> tr("Quality"); "music" -> tr("Music"); "focus" -> tr("Feeds & focus"); "home" -> tr("Home page"); "integrations" -> tr("Integrations")
+    "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> daText("Riproduci", "Playback")
+    "quality" -> tr("Quality"); "transfer" -> tr("Import and export"); "music" -> tr("Music"); "focus" -> daText("Contenuti e pause", "Content and breaks"); "home" -> tr("Home"); "integrations" -> tr("Integrations"); "dearrow" -> "DeArrow"
+    "cast" -> tr("TV mode"); "sponsor" -> "SponsorBlock"; "stats" -> daText("Statistiche", "Statistics")
     "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
 }
 
-/**
- * Settings' first page. Phones, tablets and computers: as the web app 1.0 draws it, every category as
- * a rounded card on one page and a menu that jumps to them ([SettingsHome]). A TV: a search box over
- * every setting and the categories as cards, each opening a page of its own.
- */
+/** The selected category is shown on its own. TV opens categories as separate pages. */
 @Composable
 fun SettingsScreen(app: AppState) {
     if (app.store.settings.state.collectAsState().value.kids) { KidsLock(app); return }
@@ -135,13 +136,10 @@ private fun TvSettingsScreen(app: AppState) {
                 trailingIcon = if (q.isNotEmpty()) ({ IconButton(onClick = { q = "" }) { Icon(Sym.Close.fill, tr("Clear")) } }) else null,
             )
             if (q.isBlank()) {
-                val today = app.store.stats.state.collectAsState().value.days[Sys.today()]
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(cats(app), key = { it.key }) { c ->
-                        val sub = if (c.key == "wellbeing" && today != null && today.video + today.music >= 60)
-                            tr("Today: {t}").replace("{t}", minutesText((today.video + today.music) / 60)) else tr(c.sub)
-                        CatCard(c.icon, tr(c.title), sub) { app.go(Screen.SettingsPage(c.key)) }
+                        CatCard(c.icon, tr(c.title), tr(c.sub)) { app.go(Screen.SettingsPage(c.key)) }
                     }
                 }
             } else SettingsRows(app, null, q.trim())
@@ -149,56 +147,41 @@ private fun TvSettingsScreen(app: AppState) {
     }
 }
 
-/** One category of Settings: on a TV a page of its own, elsewhere the settings scrolled to it */
+/** Open a specific category from a shortcut or the TV menu. */
 @Composable
 fun SettingsPageScreen(app: AppState, key: String) {
     if (app.store.settings.state.collectAsState().value.kids) { KidsLock(app); return }
     if (!app.platform.tv) { SettingsHome(app, key); return }
     Narrow {
         Column(Modifier.fillMaxSize()) {
-            if (!app.platform.tv) SectionTitle(catTitle(key))
-            SettingsRows(app, key, "")
+            SettingsRows(app, categoryFor(key), "", start = key)
         }
     }
 }
 
-/**
- * The web app 1.0's settings: wide screens have the title, the search box and the categories on the
- * left and the cards on the right; phones and narrow windows have the title and the search box on
- * top, then the categories as pills that stay at the top while the cards scroll under them. The
- * category the list is at is lit; a tap scrolls to its card. [start]: the category to open at.
- */
+private fun categoryFor(start: String?) = when (start) {
+    "wellbeing" -> "focus"
+    "quality" -> "player"
+    "transfer" -> "data"
+    else -> start
+}
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsHome(app: AppState, start: String?) {
-    var q by remember { mutableStateOf("") }
-    val list = rememberLazyListState()
-    // where each category's card starts in the list (filled while the list is built)
-    val starts = remember { HashMap<String, Int>() }
-    var jump by remember { mutableStateOf(start) }
     val all = remember { cats(app) }
-    val scope = rememberCoroutineScope { Quiet }
+    var selected by rememberSaveable(start) {
+        val key = categoryFor(start)
+        mutableStateOf(all.firstOrNull { it.key == key }?.key ?: all.first().key)
+    }
+    var q by rememberSaveable(start) { mutableStateOf("") }
+    val filter = selected.takeIf { q.isBlank() }
+    val list = rememberLazyListState()
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val wide = !LocalCompact.current && maxWidth >= 860.dp
-        val top = if (wide) 0 else 3
-        // the pills cover the top of the list on a phone
-        val navPx = with(LocalDensity.current) { (if (wide) 0.dp else 52.dp).roundToPx() }
-        val at by remember(wide) {
-            derivedStateOf {
-                val here = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index >= top && it.offset + it.size > navPx + 1 }?.index ?: 0
-                all.lastOrNull { (starts[it.key] ?: Int.MAX_VALUE) <= here }?.key ?: all.first().key
-            }
-        }
         val go: (String) -> Unit = { k ->
-            if (q.isNotEmpty()) { q = ""; jump = k }
-            else starts[k]?.let { i -> scope.launch { list.animateScrollToItem(i, -navPx) } }
-        }
-        LaunchedEffect(jump, q) {
-            val k = jump ?: return@LaunchedEffect
-            if (q.isNotEmpty()) return@LaunchedEffect
-            withFrameNanos { }
-            starts[k]?.let { list.scrollToItem(it, -navPx) }
-            jump = null
+            selected = k
+            q = ""
+            list.requestScrollToItem(0)
         }
         if (wide) Row(Modifier.widthIn(max = 1080.dp).fillMaxSize().padding(horizontal = 24.dp)) {
             Column(Modifier.width(240.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 24.dp)) {
@@ -206,19 +189,19 @@ private fun SettingsHome(app: AppState, start: String?) {
                     modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 14.dp))
                 SearchField(q, { q = it }, tr("Search settings..."), Modifier.padding(bottom = 12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    for (k in all) NavButton(k, k.key == at && q.isEmpty(), pill = false) { go(k.key) }
+                    for (k in all) NavButton(k, k.key == selected && q.isBlank(), pill = false) { go(k.key) }
                 }
             }
             Spacer(Modifier.width(16.dp))
-            SettingsRows(app, null, q.trim(), list, starts, Modifier.weight(1f).fillMaxHeight())
+            SettingsRows(app, filter, q.trim(), list, Modifier.weight(1f).fillMaxHeight(), start = start)
         } else Box(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-            SettingsRows(app, null, q.trim(), list, starts, Modifier.fillMaxSize(), top = top) {
+            SettingsRows(app, filter, q.trim(), list, Modifier.fillMaxSize(), start = start) {
                 item("title") {
                     Text(tr("Settings"), fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp))
                 }
                 item("search") { SearchField(q, { q = it }, tr("Search settings..."), Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
-                stickyHeader("nav") { NavPills(all, if (q.isEmpty()) at else "", go) }
+                stickyHeader("nav") { NavPills(all, if (q.isBlank()) selected else "", go) }
             }
         }
     }
@@ -229,7 +212,10 @@ private fun SettingsHome(app: AppState, start: String?) {
 private fun NavPills(all: List<Cat>, at: String, go: (String) -> Unit) {
     val row = rememberScrollState()
     val xs = remember { HashMap<String, Int>() }
-    LaunchedEffect(at) { xs[at]?.let { row.animateScrollTo((it - 48).coerceAtLeast(0)) } }
+    LaunchedEffect(at) {
+        if (at !in xs) withFrameNanos { }
+        xs[at]?.let { row.animateScrollTo((it - 48).coerceAtLeast(0)) }
+    }
     Row(
         Modifier.fillMaxWidth().height(52.dp).background(MaterialTheme.colorScheme.background).horizontalScroll(row).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
@@ -248,6 +234,7 @@ private fun NavButton(k: Cat, on: Boolean, pill: Boolean, onClick: () -> Unit) {
     val bg by animateColorAsState(if (on) accentSoft else if (pill) c.surfaceContainer else Color.Transparent, tween(Motion.SHORT))
     Row(
         (if (pill) Modifier.height(36.dp) else Modifier.fillMaxWidth().height(44.dp))
+            .semantics { selected = on }
             .tvClickable(shape, sink = 0.96f, onClick = onClick).clip(shape).background(bg)
             .padding(start = if (pill) 11.dp else 12.dp, end = if (pill) 14.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -286,30 +273,28 @@ fun minutesText(min: Long): String =
  * Adds the rows of one category ([cat]) or, while searching ([q]), the rows whose words match it,
  * under the name of their category.
  */
-private class Rows(val scope: LazyListScope, val cat: String?, val q: String, val tv: Boolean, private var n: Int, val starts: MutableMap<String, Int>?) {
+private class Rows(val scope: LazyListScope, val cat: String?, val q: String, val tv: Boolean) {
+    private var n = 0
     private var lastCat: String? = null
     var count = 0
     /** the card being filled: how many pieces it has (read when they are drawn, after it is complete) */
     private class Card { var size = 0 }
     private var card = Card()
-    private var afterHead = false
-    init { starts?.clear() }
     private fun add(content: @Composable () -> Unit) {
         val k = card; val i = k.size++
-        afterHead = false
         n++
-        scope.item { Piece(tv, i == 0, i == k.size - 1, content) }
+        scope.item(key = "$lastCat-$n") { Piece(tv, i == 0, i == k.size - 1, content) }
     }
     /** a title above a group (Material 3's segmented lists): outside the cards, and the rows after it a group of their own */
     private fun head(content: @Composable () -> Unit) {
         n++
         scope.item { content() }
-        card = Card(); afterHead = true
+        card = Card()
     }
     /** every category shown (the settings page, or a search): each starts with its name */
     private fun enter(c: String) {
-        if (cat != null || c == lastCat) return
-        lastCat = c; card = Card(); starts?.put(c, n)
+        if ((tv && cat != null) || c == lastCat) return
+        lastCat = c; card = Card()
         val t = catTitle(c)
         if (tv) head { Group(t) } else { val ic = catIcon(c); head { CatHead(ic, t) } }
     }
@@ -350,9 +335,34 @@ private fun CatHead(icon: Symbol, title: String) {
 }
 
 @Composable
+internal fun SettingsTabs(current: String, options: List<Pair<String, String>>,
+                          locked: Boolean = false, select: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val scroll = options.size > 3
+    val tabRow = if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+    Row(Modifier.fillMaxWidth().then(tabRow).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((key, label) in options) {
+            val active = key == current
+            val enabled = !locked || key == "general"
+            val width = if (scroll) Modifier else Modifier.weight(if (key == "personal") 1.4f else 1f)
+            Box(width.alpha(if (enabled) 1f else 0.45f)
+                .clip(Round(10.dp))
+                .background(if (active) colors.secondaryContainer else Color.Transparent)
+                .semantics { selected = active }
+                .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Tab) { select(key) }
+                .padding(horizontal = if (scroll) 12.dp else 3.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                Text(label, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (active) colors.onSecondaryContainer else colors.onSurface,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsRows(
-    app: AppState, cat: String?, q: String, list: LazyListState = rememberLazyListState(), starts: MutableMap<String, Int>? = null,
-    modifier: Modifier = Modifier.fillMaxSize(), top: Int = 0, head: LazyListScope.() -> Unit = {},
+    app: AppState, cat: String?, q: String, list: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier.fillMaxSize(), start: String? = null, head: LazyListScope.() -> Unit = {},
 ) {
     val s by app.store.settings.state.collectAsState()
     fun set(f: (Settings) -> Settings) = app.store.settings.update(f)
@@ -360,6 +370,16 @@ private fun SettingsRows(
     val heights = listOf(0, 2160, 1440, 1080, 720, 480, 360, 240, 144)
     fun hLabel(h: Int) = if (h == 0) tr("Best available") else "${h}p"
     val android = app.platform.name == "android"
+    var homeTab by rememberSaveable { mutableStateOf("look") }
+    var focusTab by rememberSaveable(start) { mutableStateOf(if (start == "wellbeing") "time" else "filters") }
+    var playerTab by rememberSaveable(start) { mutableStateOf(if (start == "quality") "quality" else "general") }
+    var dataTab by rememberSaveable(start) { mutableStateOf(if (start == "transfer") "transfer" else "account") }
+    var arrowTab by rememberSaveable(s.dearrow) { mutableStateOf("general") }
+    val activeArrow = (if (s.dearrow) arrowTab else "general").takeIf { cat == "dearrow" && q.isBlank() }
+    val activePlayer = playerTab.takeIf { cat == "player" && q.isBlank() }
+    val activeData = dataTab.takeIf { cat == "data" && q.isBlank() }
+    val activeHome = homeTab.takeIf { cat == "home" && q.isBlank() }
+    val activeFocus = focusTab.takeIf { cat == "focus" && q.isBlank() }
     val touch = app.platform.touch
     // a phone: no side menu (its pages can't be added to one)
     val compact = LocalCompact.current
@@ -367,18 +387,48 @@ private fun SettingsRows(
     val devices = remember { if (app.platform.player.hasVolume) app.platform.player.audioDevices() else emptyList() }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         head()
-        val r = Rows(this, cat, q, app.platform.tv, top, starts)
+        val r = Rows(this, cat, q, app.platform.tv)
+        if (activeHome != null) r.row("home", "") {
+            SettingsTabs(activeHome, listOf(
+                "look" to daText("Aspetto Home", "Home layout"),
+                "content" to daText("Contenuti", "Content"),
+                "personal" to daText("Consigli personalizzati", "Personal recommendations"),
+            )) { homeTab = it }
+        }
+        if (activeFocus != null) r.row("focus", "") {
+            SettingsTabs(activeFocus, listOf(
+                "filters" to daText("Filtri video", "Video filters"),
+                "time" to daText("Tempo di visione", "Watch time"),
+            )) { focusTab = it }
+        }
+        if (activePlayer != null) r.row("player", "") {
+            SettingsTabs(activePlayer, listOf(
+                "general" to daText("Generale", "General"), "quality" to tr("Quality"),
+                "controls" to daText("Controlli", "Controls"),
+                "advanced" to daText("Funzioni avanzate", "Advanced features"),
+            )) { playerTab = it }
+        }
+        if (activeData != null) r.row("data", "") {
+            SettingsTabs(activeData, listOf(
+                "account" to daText("Account e sincronizzazione", "Account and sync"),
+                "history" to tr("History"), "personal" to daText("Personalizzazione", "Personalization"),
+                "transfer" to daText("Importazione ed esportazione", "Import and export"),
+                "privacy" to "Privacy",
+            )) { dataTab = it }
+        }
+        if (activeArrow != null) r.row("dearrow", "") {
+            SettingsTabs(activeArrow, listOf(
+                "general" to daText("Generale", "General"), "titles" to daText("Titoli", "Titles"),
+                "thumbs" to daText("Miniature", "Thumbnails"), "community" to "Community",
+                "advanced" to daText("Avanzate", "Advanced"),
+            ), locked = !s.dearrow) { arrowTab = it }
+        }
         // ------------------------------------------------------------------ display
         run {
-            val themes = listOf("0" to tr("Follow the system"), "1" to tr("Light"), "2" to tr("Dark"), "3" to tr("Black (AMOLED)")) +
-                // Android 12+: Material You, the colours of the wallpaper
-                listOfNotNull(("4" to tr("Wallpaper colours")).takeIf { app.platform.wallpaperColors(false) != null })
-            r.row("display", tr("Theme") + " dark light black") { Seg(tr("Theme"), "${s.dark}", themes) { c -> set { it.copy(dark = c.toInt()) } } }
-            if (s.dark == 0) r.row("display", tr("When it's dark") + " night dark black amoled") {
-                Seg(tr("When it's dark"), "${s.nightTheme}", listOf("2" to tr("Dark"), "3" to tr("Black (AMOLED)"))) { c -> set { it.copy(nightTheme = c.toInt()) } }
-            }
-            if (!app.platform.tv) r.row("display", tr("Design") + " look style layout cards") {
-                Seg(tr("Design"), "${when (s.look) { 0 -> 0; 4 -> 4; else -> 3 }}", listOf("3" to "Baldeddu TV", "0" to tr("Classic"), "4" to "YouTube")) { c -> set { it.copy(look = c.toInt()) } }
+            val themes = listOf(AppTheme.LIGHT.id.toString() to tr("Light"), AppTheme.DARK.id.toString() to tr("Dark"),
+                AppTheme.GLASS.id.toString() to tr("Glass"))
+            r.row("display", tr("Theme") + themes.joinToString(" ") { it.second }) {
+                Seg(tr("Theme"), s.dark.toString(), themes) { c -> set { it.copy(dark = c.toInt()) } }
             }
             if (!app.platform.tv) r.row("display", tr("Corners") + " round rounded square shape radius") {
                 val steps = listOf("0" to tr("Square"), "50" to tr("Less round"), "100" to tr("Normal"), "150" to tr("Rounder"), "200" to tr("Round"))
@@ -395,11 +445,6 @@ private fun SettingsRows(
             r.row("display", tr("Text size") + " font") {
                 Seg(tr("Text size"), "${sizes.firstOrNull { it.first == s.textScale }?.first ?: 1f}", sizes.map { "${it.first}" to it.second }) { c -> set { it.copy(textScale = c.toFloat()) } }
             }
-        }
-        // computers too: a mini PC under the TV driven by a remote (#422); there Automatic is off
-        if (android || app.platform.name == "desktop") r.row("display", tr("TV mode")) {
-            val modes = if (android) listOf("0" to tr("Automatic"), "1" to tr("On"), "2" to tr("Off")) else listOf("0" to tr("Off"), "1" to tr("On"))
-            Seg(tr("TV mode"), "${s.tvMode}", modes) { c -> set { it.copy(tvMode = c.toInt()) } }
         }
         if (touch) r.row("display", tr("Hide the tabs while scrolling") + tr("The tabs and the top bar slide away as you scroll down")) {
             Toggle(tr("Hide the tabs while scrolling"), tr("The tabs and the top bar slide away as you scroll down"), s.autoHideNav) { b -> set { it.copy(autoHideNav = b) } }
@@ -442,8 +487,8 @@ private fun SettingsRows(
                 }
             }
         }
-        r.row("display", tr("Logo in the top bar") + " logo") {
-            Toggle(tr("Logo in the top bar"), tr("The TubeHaus name and house at the top"), !s.hideLogo) { b -> set { it.copy(hideLogo = !b) } }
+        if (app.platform.linkSettings) r.row("display", tr("Open YouTube links in TubeHaus") + " links youtube open") {
+            SItem(tr("Open YouTube links in TubeHaus"), tr("Android asks for this once: under \"Open by default\", turn on the YouTube addresses")) { app.platform.openLinkSettings() }
         }
         // the logo's opening animation covers the page, already loaded, for about two seconds
         r.row("display", tr("Opening animation") + " intro logo animation start splash") {
@@ -455,193 +500,182 @@ private fun SettingsRows(
             SItem(tr("Region"), s.region.ifEmpty { app.platform.deviceRegion() + " (" + tr("from this device") + ")" }) { dialog = "region" }
         }
         // ------------------------------------------------------------------ player
-        if (!app.platform.touch && !app.platform.tv) r.row("player", tr("Leaving the video page") + " mini player pip pause stop") {
-            androidx.compose.foundation.layout.Column {
-            Toggle(tr("Pause when leaving the video page"), tr("No mini player: the video pauses"), s.leaveVideo == 1) { b -> set { it.copy(leaveVideo = if (b) 1 else 0) } }
-            Toggle(tr("Stop when leaving the video page"), tr("No mini player: the video closes"), s.leaveVideo == 2) { b -> set { it.copy(leaveVideo = if (b) 2 else 0) } }
+        if (activePlayer == null || activePlayer == "general") {
+            r.row("player", tr("Default speed") + " speed") {
+                val now = if (s.speed == 1f) tr("Normal") else speedText(s.speed)
+                if (app.platform.tv) Choice(tr("Default speed"), now, (SPEEDS + s.speed).distinct().sorted().map { "$it" to if (it == 1f) tr("Normal") else speedText(it) }) { c -> set { it.copy(speed = c.toFloat()) } }
+                else SItem(tr("Default speed"), now) { dialog = "speed" }
+            }
+            r.row("player", tr("Autoplay") + tr("Play the next video when one ends; off, a Short you open plays alone")) {
+                // Calm mode stops it: the switch says so instead of looking on (#186)
+                Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends; off, a Short you open plays alone"), s.autoplay && !s.calm) { b ->
+                    set { it.copy(autoplay = b, calm = if (b) false else it.calm) }
+                }
+            }
+            r.row("player", daText("Riprendi video", "Resume videos")) {
+                Toggle(daText("Riprendi dall’ultima posizione", "Resume from last position"),
+                    daText("Se disattivata, la cronologia resta disponibile.", "Turning this off preserves your history."), s.resumePlayback) { b -> set { it.copy(resumePlayback = b) } }
+            }
+            r.row("player", daText("Traduzione automatica sottotitoli", "Automatic subtitle translation")) {
+                Toggle(daText("Traduzione automatica sottotitoli", "Automatic subtitle translation"),
+                    daText("Se manca la lingua scelta, richiedi la traduzione a YouTube.", "Request a YouTube translation when your language is unavailable."), s.autoTranslate) { b -> set { it.copy(autoTranslate = b) } }
+            }
+            r.row("player", tr("Captions") + " subtitles") { Toggle(tr("Captions"), tr("Turn captions on when a video has them"), s.captions) { b -> set { it.copy(captions = b) } } }
+            // the look of the captions, as in the web player's caption menu, plus where they sit (#54)
+            r.row("player", tr("Caption size") + " subtitles captions text") {
+                Choice(tr("Caption size"), "${s.captionSize}%", listOf(50, 75, 100, 150, 200).map { "$it" to "$it%" }) { c -> set { it.copy(captionSize = c.toInt()) } }
+            }
+            r.row("player", tr("Caption background") + " subtitles captions box") {
+                Choice(tr("Caption background"), "${s.captionBg}%", listOf(0, 50, 75, 100).map { "$it" to "$it%" }) { c -> set { it.copy(captionBg = c.toInt()) } }
+            }
+            val capPos = listOf("0" to tr("At the bottom"), "1" to tr("A little higher"), "2" to tr("At the top"))
+            r.row("player", tr("Caption position") + " subtitles captions") {
+                Choice(tr("Caption position"), (capPos.getOrNull(s.captionPos) ?: capPos[0]).second, capPos) { c -> set { it.copy(captionPos = c.toInt()) } }
+            }
+            if (app.platform.touch) r.row("player", tr("Full screen picture") + " fit fill stretch zoom aspect") {
+                Choice(tr("Full screen picture"), tr(FITS.firstOrNull { it.first == s.fitDefault }?.second ?: "Best fit"), FITS.map { it.first to tr(it.second) }) { c -> set { it.copy(fitDefault = c) } }
+            }
+            if (!app.platform.touch && !app.platform.tv) r.row("player", tr("Leaving the video page") + " mini player pip pause stop") {
+                androidx.compose.foundation.layout.Column {
+                Toggle(tr("Pause when leaving the video page"), tr("No mini player: the video pauses"), s.leaveVideo == 1) { b -> set { it.copy(leaveVideo = if (b) 1 else 0) } }
+                Toggle(tr("Stop when leaving the video page"), tr("No mini player: the video closes"), s.leaveVideo == 2) { b -> set { it.copy(leaveVideo = if (b) 2 else 0) } }
+                }
             }
         }
-        r.row("player", tr("Your benefits") + " premium jump ahead smart downloads lock") {
-            SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
-        }
-        // the speeds the player offers (#367): its slider and chips, on a TV its list (with a speed set before, too)
-        if (app.platform.touch) r.row("player", tr("Full screen picture") + " fit fill stretch zoom aspect") {
-            Choice(tr("Full screen picture"), tr(FITS.firstOrNull { it.first == s.fitDefault }?.second ?: "Best fit"), FITS.map { it.first to tr(it.second) }) { c -> set { it.copy(fitDefault = c) } }
-        }
-        r.row("player", tr("Default speed") + " speed") {
-            val now = if (s.speed == 1f) tr("Normal") else speedText(s.speed)
-            if (app.platform.tv) Choice(tr("Default speed"), now, (SPEEDS + s.speed).distinct().sorted().map { "$it" to if (it == 1f) tr("Normal") else speedText(it) }) { c -> set { it.copy(speed = c.toFloat()) } }
-            else SItem(tr("Default speed"), now) { dialog = "speed" }
-        }
-        r.row("player", tr("Remember the speed for each channel") + " speed") {
-            Toggle(tr("Remember the speed for each channel"), tr("A speed you pick while watching is kept for that channel's videos"), s.speedPerChannel) { b -> set { it.copy(speedPerChannel = b) } }
-        }
-        if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
-            SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }
-        }
-        r.row("player", tr("Autoplay") + tr("Play the next video when one ends; off, a Short you open plays alone")) {
-            // Calm mode stops it: the switch says so instead of looking on (#186)
-            Toggle(tr("Autoplay"), tr(if (s.calm) "Off while Calm mode is on" else "Play the next video when one ends; off, a Short you open plays alone"), s.autoplay && !s.calm) { b ->
-                set { it.copy(autoplay = b, calm = if (b) false else it.calm) }
+        if (activePlayer == null || activePlayer == "quality") {
+            r.row("player", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; if (!app.platform.metered()) app.playback.settingsChanged(keepHeight = false) } }
+            if (android && !app.platform.tv) r.row("player", tr("Quality on mobile data")) {
+                Choice(tr("Quality on mobile data"), hLabel(s.maxHeightMobileData), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeightMobileData = c.toInt()) }; if (app.platform.metered()) app.playback.settingsChanged(keepHeight = false) }
+            }
+            // which wins when the limit allows a bigger picture at 30 fps or a smaller one at 60 (#411)
+            r.row("player", tr("Frame rate") + " fps 60 smooth") {
+                val opts = listOf("" to tr("Automatic"), "res" to tr("Resolution first, 60 fps at the same size"), "fps" to tr("60 fps first, then the highest resolution"))
+                Choice(tr("Frame rate"), opts.firstOrNull { it.first == s.fpsPref }?.second ?: tr("Automatic"), opts) { c -> val was = s.fpsPref; set { it.copy(fpsPref = c) }; if (c != was) app.playback.settingsChanged(keepHeight = false) }
+            }
+            r.row("player", tr("Video codec") + " codec h264 vp9 av1") {
+                val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")
+                Choice(tr("Video codec"), opts.firstOrNull { it.first == s.codec }?.second ?: tr("Automatic"), opts) { c -> val was = s.codec; set { it.copy(codec = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
+            }
+            r.row("player", tr("Sound quality") + " audio opus m4a aac bitrate") {
+                val opts = listOf("" to tr("Best"), "opus" to "Opus", "m4a" to "M4A (AAC)", "low" to tr("Data saver"))
+                Choice(tr("Sound quality"), opts.firstOrNull { it.first == s.audioQuality }?.second ?: tr("Best"), opts) { c -> val was = s.audioQuality; set { it.copy(audioQuality = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
+            }
+            r.row("player", tr("Video codec") + " codec") {
+                Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
+            }
+            if (devices.isNotEmpty()) r.row("player", tr("Sound output") + " audio speaker headphones") {
+                // the desktop: which speaker or headphones (#46)
+                val opts = listOf("" to tr("System default")) + devices.filter { it.first != "auto" }.map { (n, d) -> n to d.ifEmpty { n } }
+                Choice(tr("Sound output"), opts.firstOrNull { it.first == s.audioDevice }?.second ?: s.audioDevice, opts) { c -> set { it.copy(audioDevice = c) } }
+            }
+            if (app.platform.player.canSound) {
+                r.row("player", tr("Loudness matching") + " volume loudness normalize") {
+                    Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
+                }
             }
         }
-        // a long video in chapters (an album's tracks) gone through like a list
-        r.row("player", tr("Next and Previous by chapters") + " chapters tracks album skip next previous double press") {
-            Toggle(tr("Next and Previous by chapters"), tr("In a video split into chapters, such as an album: Next goes to the next chapter, and pressed twice quickly to the next video. Previous goes back to the start of the chapter, or near its start to the one before"),
-                s.chapterSkip) { b -> set { it.copy(chapterSkip = b) } }
-        }
-        if (s.chapterSkip) {
-            r.row("player", tr("Press Next twice within") + " chapters double press next video time") {
-                Choice(tr("Press Next twice within"), shortSecs(s.chapterDoubleMs),
-                    listOf(300, 500, 700, 1000, 1500, 2000).map { "$it" to shortSecs(it) }) { v -> set { it.copy(chapterDoubleMs = v.toInt()) } }
+        if (activePlayer == null || activePlayer == "controls") {
+            // a long video in chapters (an album's tracks) gone through like a list
+            r.row("player", tr("Next and Previous by chapters") + " chapters tracks album skip next previous double press") {
+                Toggle(tr("Next and Previous by chapters"), tr("In a video split into chapters, such as an album: Next goes to the next chapter, and pressed twice quickly to the next video. Previous goes back to the start of the chapter, or near its start to the one before"),
+                    s.chapterSkip) { b -> set { it.copy(chapterSkip = b) } }
             }
-            r.row("player", tr("Previous restarts the chapter after") + " chapters previous restart time") {
-                Choice(tr("Previous restarts the chapter after"), shortSecs(s.chapterBackMs),
-                    listOf(1000, 2000, 3000, 4000, 5000, 7000, 10000, 15000).map { "$it" to shortSecs(it) }) { v -> set { it.copy(chapterBackMs = v.toInt()) } }
+            if (s.chapterSkip) {
+                r.row("player", tr("Press Next twice within") + " chapters double press next video time") {
+                    Choice(tr("Press Next twice within"), shortSecs(s.chapterDoubleMs),
+                        listOf(300, 500, 700, 1000, 1500, 2000).map { "$it" to shortSecs(it) }) { v -> set { it.copy(chapterDoubleMs = v.toInt()) } }
+                }
+                r.row("player", tr("Previous restarts the chapter after") + " chapters previous restart time") {
+                    Choice(tr("Previous restarts the chapter after"), shortSecs(s.chapterBackMs),
+                        listOf(1000, 2000, 3000, 4000, 5000, 7000, 10000, 15000).map { "$it" to shortSecs(it) }) { v -> set { it.copy(chapterBackMs = v.toInt()) } }
+                }
             }
-        }
-        if (touch) r.row("player", tr("Tap the video to pause")) {
-            Toggle(tr("Tap the video to pause"), tr("A tap plays or pauses; the controls show with it"), s.tapToPause) { b -> set { it.copy(tapToPause = b) } }
-        }
-        r.row("player", tr("Captions") + " subtitles") { Toggle(tr("Captions"), tr("Turn captions on when a video has them"), s.captions) { b -> set { it.copy(captions = b) } } }
-        // the look of the captions, as in the web player's caption menu, plus where they sit (#54)
-        r.row("player", tr("Caption size") + " subtitles captions text") {
-            Choice(tr("Caption size"), "${s.captionSize}%", listOf(50, 75, 100, 150, 200).map { "$it" to "$it%" }) { c -> set { it.copy(captionSize = c.toInt()) } }
-        }
-        r.row("player", tr("Caption background") + " subtitles captions box") {
-            Choice(tr("Caption background"), "${s.captionBg}%", listOf(0, 50, 75, 100).map { "$it" to "$it%" }) { c -> set { it.copy(captionBg = c.toInt()) } }
-        }
-        val capPos = listOf("0" to tr("At the bottom"), "1" to tr("A little higher"), "2" to tr("At the top"))
-        r.row("player", tr("Caption position") + " subtitles captions") {
-            Choice(tr("Caption position"), (capPos.getOrNull(s.captionPos) ?: capPos[0]).second, capPos) { c -> set { it.copy(captionPos = c.toInt()) } }
-        }
-        // the player's touch gestures, one switch each (#57), and full screen when a phone turns sideways (#58)
-        if (touch) r.row("player", tr("Double-tap to skip") + " gestures seek") {
-            Toggle(tr("Double-tap to skip"), tr("Double-tap the left or right of the video to go back or forward 10 seconds"), s.doubleTapSeek) { b -> set { it.copy(doubleTapSeek = b) } }
-        }
-        if (touch) r.row("player", tr("Swipe to seek") + " gestures scrub") {
-            Toggle(tr("Swipe to seek"), tr("Swipe sideways over the video to move through it; off, only the progress bar does"), s.swipeSeek) { b -> set { it.copy(swipeSeek = b) } }
-        }
-        if (touch) r.row("player", tr("Swipe for brightness and volume") + " gestures") {
-            Toggle(tr("Swipe for brightness and volume"), tr("In full screen, swipe up or down on the left for brightness, on the right for volume"), s.swipeGestures) { b -> set { it.copy(swipeGestures = b) } }
-        }
-        if (touch && !app.platform.tv) r.row("player", tr("Vibration") + " haptics vibrate") {
-            Toggle(tr("Vibration"), tr("A light buzz on gestures, skips and likes"), s.haptics) { b -> set { it.copy(haptics = b) } }
-        }
-        if (touch && !app.platform.tv) r.row("player", tr("Full screen when turned sideways") + " rotate landscape") {
-            Toggle(tr("Full screen when turned sideways"), tr("Turning the phone sideways while a video plays goes full screen"), s.rotateFull) { b -> set { it.copy(rotateFull = b) } }
-        }
-        if (app.platform.airplay != null || app.platform.caster != null) r.row("player", tr("Cast button") + " airplay cast tv") {
-            Toggle(tr("Cast button"), tr("The AirPlay or cast button on the player"), !s.hideCastButton) { b -> set { it.copy(hideCastButton = !b) } }
-        }
-        r.row("player", tr("Video at a glance") + " summary smart chapters keywords") {
-            Toggle(tr("Video at a glance"), tr("A summary, key moments and chapters made on this device from the captions"), s.smart) { b -> set { it.copy(smart = b) } }
-        }
-        if (app.near.available) r.row("player", tr("Nearby devices") + " remote tv handoff wifi cast") {
-            Toggle(tr("Nearby devices"), tr("Find TubeHaus on your other devices on this Wi-Fi: carry on watching, send videos, use this as a remote"), s.nearby) { b -> set { it.copy(nearby = b) } }
-        }
-        if (app.serverCast.available && (app.platform.tv || s.nearby)) r.row("player", tr("Videos from every account") + " send to tv cast server accounts family") {
-            Toggle(tr("Videos from every account"), tr("Everyone with an account on your TubeHaus server can send videos to this device, not only this account"),
-                app.serverCast.fromAll) { b -> set { it.copy(castFromAll = b) } }
-        }
-        if (app.near.available && s.nearby) r.row("player", tr("Sync library") + " nearby devices wifi qr sync another device") {
-            SItem(tr("Sync library"), tr("With another device on this Wi-Fi: both get everything either has, without a server")) { dialog = "libsync" }
-        }
-        if (app.near.available) r.row("player", tr("Sync phrase") + " passphrase sync devices no account") {
-            SItem(tr("Sync phrase"), if (s.syncPhrase.isEmpty()) tr("Off. Devices with the same phrase sync by themselves on this Wi-Fi, no account")
-                else tr("On: devices with the same phrase sync by themselves on this Wi-Fi")) { dialog = "phrase" }
-        }
-        if (app.near.available && s.nearAllowed.isNotEmpty()) r.row("player", tr("Forget allowed devices") + " nearby") {
-            SItem(tr("Forget allowed devices"), tr("Devices allowed to control this one: {n}").replace("{n}", "${s.nearAllowed.size}")) { set { it.copy(nearAllowed = emptyList()) } }
-        }
-        r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
-        r.row("player", tr("Moments from comments") + " timestamps comments chapters") {
-            Toggle(tr("Moments from comments"), tr("Times people mention in the top comments show as dots on the seek bar with what they said, and a comment that lists the parts gives chapters"), s.commentMoments) { b -> set { it.copy(commentMoments = b) } }
-        }
-        if (!app.platform.tv) r.row("player", tr("Progress line under the video") + " seek bar red line hidden controls") {
-            Toggle(tr("Progress line under the video"), tr("A thin line shows how far the video has played while the controls are hidden"),
-                progressLine(s.progressLine, app.platform.touch)) { b -> set { it.copy(progressLine = b) } }
-        }
-        if (android && !app.platform.tv) r.row("player", tr("Ambient mode")) {
-            Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambient) { b -> set { it.copy(ambient = b) } }
-            if (!app.platform.touch && !app.platform.tv)
-                Toggle(tr("Theater mode"), tr("The video across the window, everything else under it (T)"), s.theater) { b -> set { it.copy(theater = b) } }
-                Toggle(tr("Only the video"), tr("No up next beside it; the comments open with a button"), s.watchFocus) { b -> set { it.copy(watchFocus = b) } }
-        }
-        if (android) r.row("player", tr("Background play")) {
-            Toggle(tr("Background play"), tr("Keep playing with the screen off or in another app"), s.backgroundPlay) { b -> set { it.copy(backgroundPlay = b) } }
-        }
-        if (android && !app.platform.tv) r.row("player", tr("Picture in picture when leaving the app") + " pip floating window small") {
-            Toggle(tr("Picture in picture when leaving the app"), tr("Off: leaving the app doesn't make the video a small window"), s.pipOnLeave) { b -> set { it.copy(pipOnLeave = b) } }
-        }
-        if (android && !app.platform.tv) r.row("player", tr("Keep playing after swiping the app away") + " background recent close") {
-            Toggle(tr("Keep playing after swiping the app away"), tr("Off: swiping TubeHaus away from recent apps stops the video and closes it"), s.playAfterSwipe) { b -> set { it.copy(playAfterSwipe = b) } }
-        }
-        r.row("player", tr("Read further ahead") + " buffer") {
-            Toggle(tr("Read further ahead"), tr("About 20 minutes of the video instead of 5, for fewer stops on a fast connection. Uses more memory") +
-                if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }
-        }
-        if (app.platform.player.memoryLimit) r.row("player", tr("Memory for the video (MB)") + " memory buffer ram") {
-            // an exact number of MB (#87); 0 = automatic
-            var text by remember { mutableStateOf(if (s.bufferMb > 0) s.bufferMb.toString() else "0") }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("Memory for the video (MB)"), style = MaterialTheme.typography.bodyLarge)
-                Text(tr("How much of the video the player keeps in memory, ahead and behind. 0 = automatic: 150 MB, or 2 GB with Read further ahead"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(text, { t ->
-                    text = t.filter(Char::isDigit).take(5)
-                    val mb = (text.toIntOrNull() ?: 0).let { if (it == 0) 0 else it.coerceIn(16, 16384) }
-                    set { it.copy(bufferMb = mb) }
-                }, Modifier.width(140.dp).padding(top = 8.dp), singleLine = true, suffix = { Text("MB") })
+            if (touch) r.row("player", tr("Tap the video to pause")) {
+                Toggle(tr("Tap the video to pause"), tr("A tap plays or pauses; the controls show with it"), s.tapToPause) { b -> set { it.copy(tapToPause = b) } }
+            }
+            // the player's touch gestures, one switch each (#57), and full screen when a phone turns sideways (#58)
+            if (touch) r.row("player", tr("Double-tap to skip") + " gestures seek") {
+                Toggle(tr("Double-tap to skip"), tr("Double-tap the left or right of the video to go back or forward 10 seconds"), s.doubleTapSeek) { b -> set { it.copy(doubleTapSeek = b) } }
+            }
+            if (touch) r.row("player", tr("Swipe to seek") + " gestures scrub") {
+                Toggle(tr("Swipe to seek"), tr("Swipe sideways over the video to move through it; off, only the progress bar does"), s.swipeSeek) { b -> set { it.copy(swipeSeek = b) } }
+            }
+            if (touch) r.row("player", tr("Swipe for brightness and volume") + " gestures") {
+                Toggle(tr("Swipe for brightness and volume"), tr("In full screen, swipe up or down on the left for brightness, on the right for volume"), s.swipeGestures) { b -> set { it.copy(swipeGestures = b) } }
+            }
+            if (touch && !app.platform.tv) r.row("player", tr("Vibration") + " haptics vibrate") {
+                Toggle(tr("Vibration"), tr("A light buzz on gestures, skips and likes"), s.haptics) { b -> set { it.copy(haptics = b) } }
+            }
+            if (touch && !app.platform.tv) r.row("player", tr("Full screen when turned sideways") + " rotate landscape") {
+                Toggle(tr("Full screen when turned sideways"), tr("Turning the phone sideways while a video plays goes full screen"), s.rotateFull) { b -> set { it.copy(rotateFull = b) } }
+            }
+            if (!app.platform.tv) r.row("player", tr("Progress line under the video") + " seek bar red line hidden controls") {
+                Toggle(tr("Progress line under the video"), tr("A thin line shows how far the video has played while the controls are hidden"),
+                    progressLine(s.progressLine, app.platform.touch)) { b -> set { it.copy(progressLine = b) } }
+            }
+            if (android && !app.platform.tv) {
+                if (!app.platform.touch) r.row("player", tr("Theater mode")) {
+                    Toggle(tr("Theater mode"), tr("The video across the window, everything else under it (T)"), s.theater) { b -> set { it.copy(theater = b) } }
+                }
+                r.row("player", tr("Only the video")) {
+                    Toggle(tr("Only the video"), tr("No up next beside it; the comments open with a button"), s.watchFocus) { b -> set { it.copy(watchFocus = b) } }
+                }
+            }
+            // the computer: more buttons on the video's bar, left of Cast, each one switched on here
+            val pl = app.platform.player
+            if ((pl.canScreenshot || pl.canBoost || pl.canPicture) && !app.platform.tv) {
+                r.group("player", tr("Buttons on the video"))
+                if (!touch) r.row("player", tr("Speed button") + " speed playback rate button") {
+                    Toggle(tr("Speed button"), tr("The speed: the mouse wheel over it changes it by 0.1x, a click puts it back to 1x"), s.btnSpeed) { b -> set { it.copy(btnSpeed = b) } }
+                }
+                if (pl.canScreenshot) r.row("player", tr("Screenshot button") + " screenshot capture picture frame button") {
+                    Toggle(tr("Screenshot button"), tr(if (touch) "Saves the frame showing now in your gallery and copies it" else "Saves the frame showing now in Pictures › TubeHaus and copies it"), s.btnShot) { b -> set { it.copy(btnShot = b) } }
+                }
+                if (pl.canPicture) r.row("player", tr("Picture button") + " filter brightness contrast saturation sharpness color button") {
+                    Toggle(tr("Picture button"), tr("Brightness, contrast, colour and sharpness of the video"), s.btnPicture) { b -> set { it.copy(btnPicture = b) } }
+                }
+                if (pl.canBoost) r.row("player", tr("Volume boost button") + " boost louder volume amplify button") {
+                    Toggle(tr("Volume boost button"), tr(if (touch) "Louder than the phone's highest volume, up to twice" else "Louder than the slider's highest, up to twice"), s.btnBoost) { b -> set { it.copy(btnBoost = b) } }
+                }
             }
         }
-        if (devices.isNotEmpty()) r.row("player", tr("Sound output") + " audio speaker headphones") {
-            // the desktop: which speaker or headphones (#46)
-            val opts = listOf("" to tr("System default")) + devices.filter { it.first != "auto" }.map { (n, d) -> n to d.ifEmpty { n } }
-            Choice(tr("Sound output"), opts.firstOrNull { it.first == s.audioDevice }?.second ?: s.audioDevice, opts) { c -> set { it.copy(audioDevice = c) } }
-        }
-        // the computer: more buttons on the video's bar, left of Cast, each one switched on here
-        val pl = app.platform.player
-        if ((pl.canScreenshot || pl.canBoost || pl.canPicture) && !app.platform.tv) {
-            r.group("player", tr("Buttons on the video"))
-            if (!touch) r.row("player", tr("Speed button") + " speed playback rate button") {
-                Toggle(tr("Speed button"), tr("The speed: the mouse wheel over it changes it by 0.1x, a click puts it back to 1x"), s.btnSpeed) { b -> set { it.copy(btnSpeed = b) } }
+        if (activePlayer == null || activePlayer == "advanced") {
+            if (android) r.row("player", tr("Background play")) {
+                Toggle(tr("Background play"), tr("Keep playing with the screen off or in another app"), s.backgroundPlay) { b -> set { it.copy(backgroundPlay = b) } }
             }
-            if (pl.canScreenshot) r.row("player", tr("Screenshot button") + " screenshot capture picture frame button") {
-                Toggle(tr("Screenshot button"), tr(if (touch) "Saves the frame showing now in your gallery and copies it" else "Saves the frame showing now in Pictures › TubeHaus and copies it"), s.btnShot) { b -> set { it.copy(btnShot = b) } }
+            if (android && !app.platform.tv) r.row("player", tr("Picture in picture when leaving the app") + " pip floating window small") {
+                Toggle(tr("Picture in picture when leaving the app"), tr("Off: leaving the app doesn't make the video a small window"), s.pipOnLeave) { b -> set { it.copy(pipOnLeave = b) } }
             }
-            if (pl.canPicture) r.row("player", tr("Picture button") + " filter brightness contrast saturation sharpness color button") {
-                Toggle(tr("Picture button"), tr("Brightness, contrast, colour and sharpness of the video"), s.btnPicture) { b -> set { it.copy(btnPicture = b) } }
+            if (android && !app.platform.tv) r.row("player", tr("Keep playing after swiping the app away") + " background recent close") {
+                Toggle(tr("Keep playing after swiping the app away"), tr("Off: swiping TubeHaus away from recent apps stops the video and closes it"), s.playAfterSwipe) { b -> set { it.copy(playAfterSwipe = b) } }
             }
-            if (pl.canBoost) r.row("player", tr("Volume boost button") + " boost louder volume amplify button") {
-                Toggle(tr("Volume boost button"), tr(if (touch) "Louder than the phone's highest volume, up to twice" else "Louder than the slider's highest, up to twice"), s.btnBoost) { b -> set { it.copy(btnBoost = b) } }
+            r.row("player", tr("Read further ahead") + " buffer") {
+                Toggle(tr("Read further ahead"), tr("About 20 minutes of the video instead of 5, for fewer stops on a fast connection. Uses more memory") +
+                    if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }
             }
-        }
-        // ------------------------------------------------------------------ quality
-        r.row("quality", tr("Quality") + " resolution") { Choice(tr("Quality"), hLabel(s.maxHeight), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeight = c.toInt()) }; if (!app.platform.metered()) app.playback.settingsChanged(keepHeight = false) } }
-        if (android && !app.platform.tv) r.row("quality", tr("Quality on mobile data")) {
-            Choice(tr("Quality on mobile data"), hLabel(s.maxHeightMobileData), heights.map { "$it" to hLabel(it) }) { c -> set { it.copy(maxHeightMobileData = c.toInt()) }; if (app.platform.metered()) app.playback.settingsChanged(keepHeight = false) }
-        }
-        // which wins when the limit allows a bigger picture at 30 fps or a smaller one at 60 (#411)
-        r.row("quality", tr("Frame rate") + " fps 60 smooth") {
-            val opts = listOf("" to tr("Automatic"), "res" to tr("Resolution first, 60 fps at the same size"), "fps" to tr("60 fps first, then the highest resolution"))
-            Choice(tr("Frame rate"), opts.firstOrNull { it.first == s.fpsPref }?.second ?: tr("Automatic"), opts) { c -> val was = s.fpsPref; set { it.copy(fpsPref = c) }; if (c != was) app.playback.settingsChanged(keepHeight = false) }
-        }
-        r.row("quality", tr("Video codec") + " codec h264 vp9 av1") {
-            val opts = listOf("" to tr("Automatic"), "h264" to "H.264 (AVC)", "vp9" to "VP9", "av1" to "AV1")
-            Choice(tr("Video codec"), opts.firstOrNull { it.first == s.codec }?.second ?: tr("Automatic"), opts) { c -> val was = s.codec; set { it.copy(codec = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
-        }
-        r.row("quality", tr("Sound quality") + " audio opus m4a aac bitrate") {
-            val opts = listOf("" to tr("Best"), "opus" to "Opus", "m4a" to "M4A (AAC)", "low" to tr("Data saver"))
-            Choice(tr("Sound quality"), opts.firstOrNull { it.first == s.audioQuality }?.second ?: tr("Best"), opts) { c -> val was = s.audioQuality; set { it.copy(audioQuality = c) }; if (c != was) app.playback.settingsChanged(keepHeight = true) }
-        }
-        r.row("quality", tr("Video codec") + " codec") {
-            Note(tr("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another."))
+            if (app.platform.player.memoryLimit) r.row("player", tr("Memory for the video (MB)") + " memory buffer ram") {
+                // an exact number of MB (#87); 0 = automatic
+                var text by remember { mutableStateOf(if (s.bufferMb > 0) s.bufferMb.toString() else "0") }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(tr("Memory for the video (MB)"), style = MaterialTheme.typography.bodyLarge)
+                    Text(tr("How much of the video the player keeps in memory, ahead and behind. 0 = automatic: 150 MB, or 2 GB with Read further ahead"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(text, { t ->
+                        text = t.filter(Char::isDigit).take(5)
+                        val mb = (text.toIntOrNull() ?: 0).let { if (it == 0) 0 else it.coerceIn(16, 16384) }
+                        set { it.copy(bufferMb = mb) }
+                    }, Modifier.width(140.dp).padding(top = 8.dp), singleLine = true, suffix = { Text("MB") })
+                }
+            }
+            r.row("player", tr("Most replayed") + " heatmap") { Toggle(tr("Most replayed"), tr("A wave over the seek bar shows the parts people watch again"), s.heatmap) { b -> set { it.copy(heatmap = b) } } }
+            r.row("player", tr("Moments from comments") + " timestamps comments chapters") {
+                Toggle(tr("Moments from comments"), tr("Times people mention in the top comments show as dots on the seek bar with what they said, and a comment that lists the parts gives chapters"), s.commentMoments) { b -> set { it.copy(commentMoments = b) } }
+            }
+            r.row("player", tr("Your benefits") + " premium jump ahead smart downloads lock") {
+                SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
+            }
         }
         // ------------------------------------------------------------------ music
         if (app.platform.player.canSound) {
-            r.row("player", tr("Loudness matching") + " volume loudness normalize") {
-                Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
-            }
             r.row("music", tr("Equalizer & effects") + " equalizer eq bass sound night stereo balance") {
                 SItem(tr("Equalizer & effects"), tr("Presets and a 10-band equalizer, stereo width, balance, night mode")) { app.playback.soundOpen = true }
             }
@@ -662,94 +696,161 @@ private fun SettingsRows(
             }
         }
         // ------------------------------------------------------------------ focus
-        r.row("focus", tr("Calm mode") + tr("No view counts, no Shorts, nothing plays by itself")) { Toggle(tr("Calm mode"), tr("No view counts, no Shorts, nothing plays by itself"), s.calm) { b -> set { it.copy(calm = b) } } }
-        r.row("focus", tr("Hide thumbnails")) { Toggle(tr("Hide thumbnails"), tr("Titles only, no pictures to click on"), s.hideThumbs) { b -> set { it.copy(hideThumbs = b) } } }
-        r.row("focus", tr("Hide comments")) { Toggle(tr("Hide comments"), tr("No comments under videos"), s.hideComments) { b -> set { it.copy(hideComments = b) } } }
-        r.row("focus", tr("Hide watched videos")) { Toggle(tr("Hide watched videos"), tr("Videos you've watched to the end are left out of Home, Subscriptions, search and related videos"), s.hideWatched) { b -> set { it.copy(hideWatched = b, dimWatched = it.dimWatched && !b) } } }
-        if (!s.homeOff) r.row("focus", tr("Home opens on") + " home start default chip discover new") {
-            Seg(tr("Home opens on"), "${s.homeStart}", listOf("0" to tr("All"), "2" to tr("New to you"), "1" to tr("Discover"))) { c -> set { it.copy(homeStart = c.toInt()) } }
-        }
-        r.row("focus", tr("Turn off the home feed")) { Toggle(tr("Turn off the home feed"), tr("Home becomes a search page"), s.homeOff) { b -> set { it.copy(homeOff = b) } } }
-        r.row("focus", tr("Fade watched videos")) { Toggle(tr("Fade watched videos"), tr("In Subscriptions, videos you've watched are drawn faded"), s.dimWatched) { b -> set { it.copy(dimWatched = b, hideWatched = it.hideWatched && !b) } } }
-        r.row("focus", tr("Group feeds: last 30 days")) { Toggle(tr("Group feeds: last 30 days"), tr("A subscription group shows the last 30 days instead of 7"), s.groupDays >= 30) { b -> set { it.copy(groupDays = if (b) 30 else 7) } } }
-        // a phone or tablet: by the bell, as there is no System section (no tray)
-        if (app.platform.notifiesUploads) r.row("focus", tr("New video notifications") + " notification upload subscriptions alert") {
-            Toggle(tr("New video notifications"), tr("A notification when a channel you follow uploads, also while TubeHaus is closed"), s.uploadAlerts) { b -> set { it.copy(uploadAlerts = b) } }
-        }
-        r.row("focus", tr("Hide the notification bell")) { Toggle(tr("Hide the notification bell"), tr("No count of new videos at the top"), s.bellOff) { b -> set { it.copy(bellOff = b) } } }
-        r.row("focus", tr("Turn off the subscription feed")) { Toggle(tr("Turn off the subscription feed"), tr("Subscriptions shows your channels, not their new videos"), s.subsFeedOff) { b -> set { it.copy(subsFeedOff = b) } } }
-        r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }
-        r.row("focus", tr("Shorts from the same channel")) { Toggle(tr("Shorts from the same channel"), tr("A Short opened on a channel goes on with that channel's Shorts"), s.shortsSameChannel) { b -> set { it.copy(shortsSameChannel = b) } } }
-        r.row("focus", tr("Hide Shorts")) { Toggle(tr("Hide Shorts"), tr("No Shorts tab, no Shorts in lists"), s.hideShorts || s.calm) { b -> set { it.copy(hideShorts = b) } } }
-        r.row("focus", tr("Hide videos with these words") + " filter block keyword mute words channel") {
-            // a word per comma; a video whose title or channel has one is left out of every list but your own
-            var text by remember { mutableStateOf(s.blockWords.joinToString(", ")) }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("Hide videos with these words"), style = MaterialTheme.typography.bodyLarge)
-                Text(tr("Separated by commas. A video whose title or channel has one of them is left out of Home, Subscriptions, search and related videos"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(text, { t ->
-                    text = t.take(2000)
-                    set { it.copy(blockWords = text.split(',').map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
-                }, Modifier.fillMaxWidth().padding(top = 8.dp))
+        if (activeFocus != "time") {
+            r.row("focus", tr("Calm mode") + tr("No view counts, no Shorts, nothing plays by itself")) { Toggle(tr("Calm mode"), tr("No view counts, no Shorts, nothing plays by itself"), s.calm) { b -> set { it.copy(calm = b) } } }
+            r.row("focus", daText("Traduci i titoli", "Translate titles")) {
+                Toggle(daText("Traduci i titoli", "Translate titles"),
+                    daText("I titoli in altri alfabeti passano dal server collegato a Google. Esclusa la navigazione in incognito.",
+                        "Titles in other scripts go through the connected server to Google. Disabled in incognito."),
+                    s.translateTitles, s.server.isNotBlank() || s.translateTitles) { b -> set { it.copy(translateTitles = b) } }
             }
-        }
-        r.row("focus", tr("Hide AI-made channels") + " ai slop aislist generated filter") {
-            Toggle(tr("Hide AI-made channels"), tr("Channels on AiSList, a community list of AI-generated channels, are left out of Home, search and related videos, and others it warns about are marked. Not your subscriptions. The list (CC BY-NC 4.0) is fetched from GitHub once a day"), s.aiSlop) { b -> set { it.copy(aiSlop = b) } }
-        }
-        r.row("focus", tr("Hide related videos")) { Toggle(tr("Hide related videos"), tr("Nothing suggested next to or under a video"), s.hideRelated) { b -> set { it.copy(hideRelated = b) } } }
-        // immersive mode: what is left under the video, down to just the player
-        r.group("focus", tr("Immersive mode"))
-        r.row("focus", tr("Under the video") + tr("Immersive mode")) {
-            Column {
-                Note(tr("Choose what shows under a video while you watch: everything, only the title, or just the player. With everything, switch off the parts you don't want one by one."))
-                val opts = listOf("0" to tr("Everything"), "1" to tr("Only the title"), "2" to tr("Nothing, just the player"))
-                Choice(tr("Under the video"), opts.getOrNull(s.underVideo)?.second ?: opts[0].second, opts) { c -> set { it.copy(underVideo = c.toInt()) } }
+            r.row("focus", tr("Show dislikes") + " Return YouTube Dislike") {
+                Toggle(tr("Show dislikes"), tr("An estimate from Return YouTube Dislike (returnyoutubedislikeapi.com), which is sent the video's ID"), s.showDislikes) { b -> set { it.copy(showDislikes = b) } }
             }
-        }
-        // with "everything": each part on its own (grey while "nothing" or "only the title" is chosen)
-        for ((k, label) in UNDER_PARTS) r.row("focus", tr(label) + tr("Under the video")) {
-            Box(Modifier.padding(start = 24.dp).alpha(if (s.underVideo == 0) 1f else 0.4f)) {
-                Toggle(tr(label), "", k !in s.hideUnder, enabled = s.underVideo == 0) { b ->
-                    set { it.copy(hideUnder = if (b) it.hideUnder - k else (it.hideUnder + k).distinct()) }
+            r.row("focus", tr("Hide comments")) { Toggle(tr("Hide comments"), tr("No comments under videos"), s.hideComments) { b -> set { it.copy(hideComments = b) } } }
+            r.row("focus", tr("Group feeds: last 30 days")) { Toggle(tr("Group feeds: last 30 days"), tr("A subscription group shows the last 30 days instead of 7"), s.groupDays >= 30) { b -> set { it.copy(groupDays = if (b) 30 else 7) } } }
+            // a phone or tablet: by the bell, as there is no System section (no tray)
+            if (app.platform.notifiesUploads) r.row("focus", tr("New video notifications") + " notification upload subscriptions alert") {
+                Toggle(tr("New video notifications"), tr("A notification when a channel you follow uploads, also while TubeHaus is closed"), s.uploadAlerts) { b -> set { it.copy(uploadAlerts = b) } }
+            }
+            r.row("focus", tr("Hide the notification bell")) { Toggle(tr("Hide the notification bell"), tr("No count of new videos at the top"), s.bellOff) { b -> set { it.copy(bellOff = b) } } }
+            r.row("focus", tr("Turn off the subscription feed")) { Toggle(tr("Turn off the subscription feed"), tr("Subscriptions shows your channels, not their new videos"), s.subsFeedOff) { b -> set { it.copy(subsFeedOff = b) } } }
+            r.row("focus", tr("Only my groups in Subscriptions")) { Toggle(tr("Only my groups in Subscriptions"), tr("With subscription groups: no \"All\" tab, just the groups"), s.subsHideAll) { b -> set { it.copy(subsHideAll = b) } } }
+            r.row("focus", tr("Shorts from the same channel")) { Toggle(tr("Shorts from the same channel"), tr("A Short opened on a channel goes on with that channel's Shorts"), s.shortsSameChannel) { b -> set { it.copy(shortsSameChannel = b) } } }
+            r.row("focus", tr("Hide Shorts")) { Toggle(tr("Hide Shorts"), tr("No Shorts tab, no Shorts in lists"), s.hideShorts || s.calm) { b -> set { it.copy(hideShorts = b) } } }
+            r.row("focus", tr("Hide videos with these words") + " filter block keyword mute words channel") {
+                // a word per comma; a video whose title or channel has one is left out of every list but your own
+                var text by remember { mutableStateOf(s.blockWords.joinToString(", ")) }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(tr("Hide videos with these words"), style = MaterialTheme.typography.bodyLarge)
+                    Text(tr("Separated by commas. A video whose title or channel has one of them is left out of Home, Subscriptions, search and related videos"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(text, { t ->
+                        text = t.take(2000)
+                        set { it.copy(blockWords = text.split(',').map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
+                    }, Modifier.fillMaxWidth().padding(top = 8.dp))
                 }
+            }
+            r.row("focus", tr("Hide AI-made channels") + " ai slop aislist generated filter") {
+                Toggle(tr("Hide AI-made channels"), tr("Channels on AiSList, a community list of AI-generated channels, are left out of Home, search and related videos, and others it warns about are marked. Not your subscriptions. The list is fetched from GitHub once a day"), s.aiSlop) { b -> set { it.copy(aiSlop = b) } }
+            }
+            r.row("focus", tr("Hide related videos")) { Toggle(tr("Hide related videos"), tr("Nothing suggested next to or under a video"), s.hideRelated) { b -> set { it.copy(hideRelated = b) } } }
+            // immersive mode: what is left under the video, down to just the player
+            r.group("focus", tr("Immersive mode"))
+            r.row("focus", tr("Under the video") + tr("Immersive mode")) {
+                Column {
+                    Note(tr("Choose what shows under a video while you watch: everything, only the title, or just the player. With everything, switch off the parts you don't want one by one."))
+                    val opts = listOf("0" to tr("Everything"), "1" to tr("Only the title"), "2" to tr("Nothing, just the player"))
+                    Choice(tr("Under the video"), opts.getOrNull(s.underVideo)?.second ?: opts[0].second, opts) { c -> set { it.copy(underVideo = c.toInt()) } }
+                }
+            }
+            // with "everything": each part on its own (grey while "nothing" or "only the title" is chosen)
+            for ((k, label) in UNDER_PARTS) r.row("focus", tr(label) + tr("Under the video")) {
+                Box(Modifier.padding(start = 24.dp).alpha(if (s.underVideo == 0) 1f else 0.4f)) {
+                    Toggle(tr(label), "", k !in s.hideUnder, enabled = s.underVideo == 0) { b ->
+                        set { it.copy(hideUnder = if (b) it.hideUnder - k else (it.hideUnder + k).distinct()) }
+                    }
+                }
+            }
+        }
+        if (activeFocus != "filters") {
+            val mins = listOf(0, 15, 30, 45, 60, 90, 120)
+            r.row("focus", tr("Remind me to take a break") + " break reminder") {
+                Choice(tr("Remind me to take a break"), if (s.breakMinutes == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(s.breakMinutes.toLong())),
+                    mins.map { "$it" to if (it == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(breakMinutes = c.toInt()) } }
+            }
+            r.row("focus", tr("Remind me when it's bedtime") + " bedtime sleep night") {
+                BedtimeRows(s.bedStart, s.bedEnd) { a, b -> set { it.copy(bedStart = a, bedEnd = b) } }
+            }
+            val daily = listOf(0, 30, 60, 90, 120, 180, 240)
+            r.row("focus", tr("Daily reminder") + " limit") {
+                Choice(tr("Daily reminder"), if (s.dailyMinutes == 0) tr("Off") else tr("After {t} a day").replace("{t}", minutesText(s.dailyMinutes.toLong())),
+                    daily.map { "$it" to if (it == 0) tr("Off") else tr("After {t} a day").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(dailyMinutes = c.toInt()) } }
+            }
+            r.row("focus", tr("Kids mode") + " children child parental pin lock") {
+                SItem(tr("Kids mode"), tr("Only the channels you pick, a daily time limit, and a PIN to leave it")) { dialog = "kids" }
             }
         }
         // ------------------------------------------------------------------ home page: what Home shows (Home2.kt HOME_PARTS)
-        // the interests picked at the first start, changed any time (Discord: "only when the app was first launched")
-        r.row("home", tr("Your interests") + " interests topics change edit") {
-            // synced with the server's account: picked topics would last only until the next sync, so it says where they come from
-            if (RecSync.on(s)) SItem(tr("Your interests"), tr("Your server learns them from what you watch on all your devices")) { app.go(Screen.Learned) }
-            else SItem(tr("Your interests"), tr("Add or remove the topics Home and recommendations start from")) { app.go(Screen.Interests) }
-        }
-        r.row("home", tr("Focused Home") + " focused narrow diversity explore") {
-            Toggle(tr("Focused Home"), tr("Only videos close to what you watch and subscribe to: no starter topics or exploring. Discover still has the rest"), s.homeFocused) { b ->
-                set { it.copy(homeFocused = b) }; app.rec.clearCache(); HomeCtl.changed()
+        if (activeHome == null || activeHome == "look") {
+            if (!s.homeOff) r.row("home", tr("Home opens on") + " home start default chip discover new") {
+                val starts = listOf("0" to tr("All"), "2" to tr("New to you"), "1" to tr("Discover"), "3" to HomeChoice(3).label())
+                Choice(tr("Home opens on"), starts.firstOrNull { it.first == s.homeStart.toString() }?.second ?: tr("All"), starts) { c ->
+                    set { it.copy(homeStart = c.toInt()) }
+                }
             }
-        }
-        r.row("home", tr("Continue watching on Home") + " resume continue left off") {
-            Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
-        }
-        for ((k, label) in HOME_PARTS) {
-            // the greeting is only on phones and tablets; a TV's Home has only the subscriptions' and the topics' rows (TvBrowse.kt)
-            if (k == "greeting" && !app.platform.touch) continue
-            if (app.platform.tv && k != "subs" && k != "picked") continue
-            r.row("home", tr(label) + " home shelf row") {
-                Toggle(tr(label), tr("Shown on Home"), k !in s.homeHidden) { b ->
-                    set { it.copy(homeHidden = if (b) it.homeHidden - k else (it.homeHidden + k).distinct()) }
+            r.row("home", tr("Turn off the home feed")) { Toggle(tr("Turn off the home feed"), tr("Home becomes a search page"), s.homeOff) { b -> set { it.copy(homeOff = b) } } }
+            r.row("home", tr("Continue watching on Home") + " resume continue left off") {
+                Toggle(tr("Continue watching on Home"), tr("Home starts with the video you stopped in the middle, even after TubeHaus was closed"), s.continueHome) { b -> set { it.copy(continueHome = b, resumeHidden = "") } }
+            }
+            for ((k, label) in HOME_PARTS) {
+                // the greeting is only on phones and tablets; a TV's Home has only the subscriptions' and the topics' rows (TvBrowse.kt)
+                if (k == "greeting" && !app.platform.touch) continue
+                if (app.platform.tv && k != "subs" && k != "picked") continue
+                r.row("home", tr(label) + " home shelf row") {
+                    Toggle(tr(label), tr("Shown on Home"), k !in s.homeHidden) { b ->
+                        set { it.copy(homeHidden = if (b) it.homeHidden - k else (it.homeHidden + k).distinct()) }
+                    }
                 }
             }
         }
-        // ------------------------------------------------------------------ integrations
-        r.group("integrations", "SponsorBlock")
-        if (app.platform.linkSettings) r.row("integrations", tr("Open YouTube links in TubeHaus") + " links youtube open") {
-            SItem(tr("Open YouTube links in TubeHaus"), tr("Android asks for this once: under \"Open by default\", turn on the YouTube addresses")) { app.platform.openLinkSettings() }
+        if (activeHome == null || activeHome == "content") {
+            r.row("home", daText("Tendenze", "Trending")) {
+                Toggle(daText("Tendenze nella Home", "Trending on Home"),
+                    daText("Disattivate nella Home mirata. Scopri resta disponibile.", "Off in Focused Home. Discover stays available."),
+                    s.homeTrending, !s.homeFocused) { b -> set { it.copy(homeTrending = b) }; clearHome() }
+            }
+            r.row("home", daText("Musica nella Home", "Music on Home")) {
+                Toggle(daText("Musica nella Home", "Music on Home"), daText("La scheda Musica resta disponibile.", "The Music tab stays available."), s.homeMusic) { b ->
+                    set { it.copy(homeMusic = b) }; clearHome()
+                }
+            }
+            r.row("home", tr("Focused Home") + " focused narrow diversity explore") {
+                Toggle(tr("Focused Home"), tr("Only videos close to what you watch and subscribe to: no starter topics or exploring. Discover still has the rest"), s.homeFocused) { b ->
+                    set { it.copy(homeFocused = b) }; app.rec.clearCache(); HomeCtl.changed()
+                }
+            }
         }
-        r.row("integrations", "SponsorBlock sponsor skip") {
+        if (activeHome == null || activeHome == "personal") {
+            r.row("home", tr("Your interests") + " interests topics change edit") {
+                // synced with the server's account: picked topics would last only until the next sync, so it says where they come from
+                if (RecSync.on(s)) SItem(tr("Your interests"), tr("Your server learns them from what you watch on all your devices")) { app.go(Screen.Learned) }
+                else SItem(tr("Your interests"), tr("Add or remove the topics Home and recommendations start from")) { app.go(Screen.Interests) }
+            }
+            r.row("home", tr("Don't learn from what I watch")) {
+                // synced with the server's account: its "Learn from what I watch" goes with it (said only when it is off there)
+                val synced = RecSync.on(s)
+                Toggle(tr("Don't learn from what I watch"),
+                    if (synced && !s.recLearn) tr("History stays, and your server stops learning too") else tr("History stays, but nothing goes into what TubeHaus learned about you"),
+                    s.learnOff || synced && !s.recLearn) { b ->
+                    set { it.copy(learnOff = b) }
+                    if (synced) app.scope.launch { if (!RecSync.set(app.store, app.sync, learn = !b)) app.toast(tr("Couldn't change it on the server")) }
+                }
+            }
+        }
+        // computers too: a mini PC under the TV driven by a remote (#422); there Automatic is off
+        if (android || app.platform.name == "desktop") r.row("cast", tr("TV mode")) {
+            val modes = if (android) listOf("0" to tr("Automatic"), "1" to tr("On"), "2" to tr("Off")) else listOf("0" to tr("Off"), "1" to tr("On"))
+            Seg(tr("TV mode"), "${s.tvMode}", modes) { c -> set { it.copy(tvMode = c.toInt()) } }
+        }
+        if (app.platform.airplay != null || app.platform.caster != null) r.row("cast", tr("Cast button") + " airplay cast tv") {
+            Toggle(tr("Cast button"), tr("The AirPlay or cast button on the player"), !s.hideCastButton) { b -> set { it.copy(hideCastButton = !b) } }
+        }
+        if (app.near.available) r.row("cast", tr("Nearby devices") + " remote tv handoff wifi cast") {
+            Toggle(tr("Nearby devices"), tr("Find TubeHaus on your other devices on this Wi-Fi: carry on watching, send videos, use this as a remote"), s.nearby) { b -> set { it.copy(nearby = b) } }
+        }
+        if (app.serverCast.available && (app.platform.tv || s.nearby)) r.row("cast", tr("Videos from every account") + " send to tv cast server accounts family") {
+            Toggle(tr("Videos from every account"), tr("Everyone with an account on your TubeHaus server can send videos to this device, not only this account"),
+                app.serverCast.fromAll) { b -> set { it.copy(castFromAll = b) } }
+        }
+        if (app.near.available && s.nearAllowed.isNotEmpty()) r.row("cast", tr("Forget allowed devices") + " nearby") {
+            SItem(tr("Forget allowed devices"), tr("Devices allowed to control this one: {n}").replace("{n}", "${s.nearAllowed.size}")) { set { it.copy(nearAllowed = emptyList()) } }
+        }
+        r.row("sponsor", "SponsorBlock sponsor skip") {
             Column {
                 Toggle("SponsorBlock", tr("Skips sponsors and other parts people marked inside videos (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video"), s.sponsor) { b -> set { it.copy(sponsor = b) } }
             }
         }
-        for (c in SponsorBlock.CATS) r.row("integrations", tr(c.label) + " SponsorBlock") {
+        for (c in SponsorBlock.CATS) r.row("sponsor", tr(c.label) + " SponsorBlock") {
             // each kind: skipped by itself, a button that offers the skip, or not shown at all (#316)
             val opts = listOf("auto" to tr("Skip by itself"), "ask" to tr("Skip button"), "off" to tr("Not shown"))
             val now = when (c.key) { in s.sponsorIgnore -> "off"; in s.sponsorCats -> "auto"; else -> "ask" }
@@ -762,48 +863,32 @@ private fun SettingsRows(
             }
         }
         // the highlight is jumped to, never skipped: only shown or not (#350)
-        r.row("integrations", tr("Jump to the highlight") + " SponsorBlock highlight") {
+        r.row("sponsor", tr("Jump to the highlight") + " SponsorBlock highlight") {
             Box(Modifier.padding(start = 24.dp).alpha(if (s.sponsor) 1f else 0.4f)) {
                 Toggle(tr("Jump to the highlight"), "", SponsorBlock.HIGHLIGHT !in s.sponsorIgnore, enabled = s.sponsor) { b ->
                     set { it.copy(sponsorIgnore = if (b) it.sponsorIgnore - SponsorBlock.HIGHLIGHT else (it.sponsorIgnore + SponsorBlock.HIGHLIGHT).distinct()) }
                 }
             }
         }
-        r.group("integrations", tr("Titles and votes"))
-        r.row("integrations", "DeArrow clickbait") {
-            Toggle("DeArrow", daText("Scegli titoli e miniature per i video.", "Choose video titles and thumbnails."), s.dearrow) { b -> set { it.copy(dearrow = b) } }
-        }
-        if (s.dearrow) {
-            r.row("integrations", tr("DeArrow thumbnails") + " DeArrow") {
-                Toggle(tr("DeArrow thumbnails"), daText("Sostituisci miniature", "Replace thumbnails"), s.dearrowThumbs) { b -> set { it.copy(dearrowThumbs = b) } }
-            }
-            r.row("integrations", "DeArrow SponsorBlock Casual server " + daText("titoli miniature voti originali", "titles thumbnails votes originals")) {
-                ArrowSettings(s.arrow) { a ->
-                    if (a.original != s.arrow.original) app.arrowFlips.clear()
-                    set { it.copy(arrow = a) }
+        if (!android) {
+            // your own AI, asked about a video from its transcript (#314)
+            r.group("integrations", tr("AI assistant"))
+            r.row("integrations", tr("AI assistant") + " ai llm openai ollama gemini chatgpt summary summarize ask") {
+                var url by remember { mutableStateOf(s.aiUrl) }
+                var key by remember { mutableStateOf(s.aiKey) }
+                var model by remember { mutableStateOf(s.aiModel) }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(tr("AI assistant"), style = MaterialTheme.typography.bodyLarge)
+                    Text(tr("Ask about a video with your own AI: its transcript and your question go to this address, only when you ask. Any service with OpenAI's chat API works, also Ollama or LM Studio on your computer (http://localhost:11434/v1). Then \"Ask AI\" is in the transcript"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(url, { t -> url = t.take(500); set { it.copy(aiUrl = url.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                        singleLine = true, label = { Text(tr("Address")) }, placeholder = { Text("https://api.openai.com/v1") })
+                    OutlinedTextField(key, { t -> key = t.take(500); set { it.copy(aiKey = key.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                        singleLine = true, label = { Text(tr("API key (if it needs one)")) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    OutlinedTextField(model, { t -> model = t.take(200); set { it.copy(aiModel = model.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                        singleLine = true, label = { Text(tr("Model")) }, placeholder = { Text("gpt-4o-mini, gemini-2.5-flash, llama3.2…") })
                 }
-            }
-        }
-        r.row("integrations", tr("Show dislikes") + " Return YouTube Dislike") {
-            Toggle(tr("Show dislikes"), tr("An estimate from Return YouTube Dislike (returnyoutubedislikeapi.com), which is sent the video's ID"), s.showDislikes) { b -> set { it.copy(showDislikes = b) } }
-        }
-        // your own AI, asked about a video from its transcript (#314)
-        r.group("integrations", tr("AI assistant"))
-        r.row("integrations", tr("AI assistant") + " ai llm openai ollama gemini chatgpt summary summarize ask") {
-            var url by remember { mutableStateOf(s.aiUrl) }
-            var key by remember { mutableStateOf(s.aiKey) }
-            var model by remember { mutableStateOf(s.aiModel) }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(tr("AI assistant"), style = MaterialTheme.typography.bodyLarge)
-                Text(tr("Ask about a video with your own AI: its transcript and your question go to this address, only when you ask. Any service with OpenAI's chat API works, also Ollama or LM Studio on your computer (http://localhost:11434/v1). Then \"Ask AI\" is in the transcript"),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(url, { t -> url = t.take(500); set { it.copy(aiUrl = url.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                    singleLine = true, label = { Text(tr("Address")) }, placeholder = { Text("https://api.openai.com/v1") })
-                OutlinedTextField(key, { t -> key = t.take(500); set { it.copy(aiKey = key.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                    singleLine = true, label = { Text(tr("API key (if it needs one)")) },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                OutlinedTextField(model, { t -> model = t.take(200); set { it.copy(aiModel = model.trim()) } }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                    singleLine = true, label = { Text(tr("Model")) }, placeholder = { Text("gpt-4o-mini, gemini-2.5-flash, llama3.2…") })
             }
         }
         // extensions: tools fetched only when asked, from their own makers (on a computer: yt-dlp)
@@ -827,54 +912,87 @@ private fun SettingsRows(
                 }
             }
         }
-        // ------------------------------------------------------------------ wellbeing
-        r.row("wellbeing", tr("Watch time") + " stats statistics recap") {
-            val st by app.store.stats.state.collectAsState()
-            val d = st.days[Sys.today()]
-            SItem(tr("Watch time"), tr("Today: {t}").replace("{t}", minutesText(((d?.video ?: 0) + (d?.music ?: 0)) / 60)) + " · " + tr("By day, channel and month")) { app.go(Screen.Stats) }
-        }
-        val mins = listOf(0, 15, 30, 45, 60, 90, 120)
-        r.row("wellbeing", tr("Remind me to take a break") + " break reminder") {
-            Choice(tr("Remind me to take a break"), if (s.breakMinutes == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(s.breakMinutes.toLong())),
-                mins.map { "$it" to if (it == 0) tr("Off") else tr("Every {t}").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(breakMinutes = c.toInt()) } }
-        }
-        r.row("wellbeing", tr("Remind me when it's bedtime") + " bedtime sleep night") {
-            BedtimeRows(s.bedStart, s.bedEnd) { a, b -> set { it.copy(bedStart = a, bedEnd = b) } }
-        }
-        val daily = listOf(0, 30, 60, 90, 120, 180, 240)
-        r.row("wellbeing", tr("Daily reminder") + " limit") {
-            Choice(tr("Daily reminder"), if (s.dailyMinutes == 0) tr("Off") else tr("After {t} a day").replace("{t}", minutesText(s.dailyMinutes.toLong())),
-                daily.map { "$it" to if (it == 0) tr("Off") else tr("After {t} a day").replace("{t}", minutesText(it.toLong())) }) { c -> set { it.copy(dailyMinutes = c.toInt()) } }
-        }
-        r.row("wellbeing", tr("Kids mode") + " children child parental pin lock") {
-            SItem(tr("Kids mode"), tr("Only the channels you pick, a daily time limit, and a PIN to leave it")) { dialog = "kids" }
-        }
-        r.row("wellbeing", tr("Watch time")) {
-            Note(watchTimeNote(s))
-        }
-        // ------------------------------------------------------------------ data
-        r.row("data", tr("Pause watch history") + " history") { Toggle(tr("Pause watch history"), tr("Videos you watch aren't added to history and don't shape recommendations"), s.historyOff) { b -> set { it.copy(historyOff = b) } } }
-        r.row("data", tr("Don't learn from what I watch")) {
-            // synced with the server's account: its "Learn from what I watch" goes with it (said only when it is off there)
-            val synced = RecSync.on(s)
-            Toggle(tr("Don't learn from what I watch"),
-                if (synced && !s.recLearn) tr("History stays, and your server stops learning too") else tr("History stays, but nothing goes into what TubeHaus learned about you"),
-                s.learnOff || synced && !s.recLearn) { b ->
-                set { it.copy(learnOff = b) }
-                if (synced) app.scope.launch { if (!RecSync.set(app.store, app.sync, learn = !b)) app.toast(tr("Couldn't change it on the server")) }
+        if (activeArrow == null || activeArrow == "general") {
+            r.row("dearrow", "DeArrow clickbait") {
+                Toggle("DeArrow", daText("Scegli titoli e miniature per i video.", "Choose video titles and thumbnails."), s.dearrow) { b ->
+                    set { it.withDeArrow(b) }
+                }
+            }
+            r.row("dearrow", tr("Hide thumbnails")) {
+                Toggle(tr("Hide thumbnails"), if (s.dearrow) daText(
+                    "Mostra solo le miniature DeArrow disponibili. Se disattivi questa opzione, disattivi anche DeArrow.",
+                    "Only available DeArrow thumbnails appear. Turning this off also turns off DeArrow.",
+                ) else daText("Nascondi le miniature originali.", "Hide original thumbnails."), s.hideThumbs) { b ->
+                    set { it.withHiddenThumbnails(b) }
+                }
             }
         }
-        r.row("data", tr("What TubeHaus learned about you") + " taste recommendations") { SItem(tr("What TubeHaus learned about you"), tr("See and change what your recommendations are based on")) { app.go(Screen.Learned) } }
-        r.row("data", tr("Import") + " takeout newpipe freetube invidious opml") { SItem(tr("Import"), tr("Subscriptions, history and playlists from YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or OPML")) { importFile(app) } }
-        r.row("data", tr("Import from Google Takeout") + " takeout youtube music songs history playlists liked watch later") { SItem(tr("Import from Google Takeout"), tr("Pick which file it is, so it works in any language")) { dialog = "takeout" } }
-        r.row("data", tr("Manage subscriptions")) { SItem(tr("Manage subscriptions"), tr("Remove channels, or all of them")) { app.go(Screen.ManageSubs) } }
-        r.row("data", tr("Export") + " backup") { SItem(tr("Export"), tr("A backup you can import here, into TubeHaus on a server, or into other apps")) { dialog = "export" } }
-        r.row("data", tr("Clear watch history") + " history") { SItem(tr("Clear watch history"), "") { dialog = "clear" } }
-        r.row("data", tr("Erase everything") + " reset wipe delete all data start over") { SItem(tr("Erase everything"), tr("Subscriptions, history, playlists, what TubeHaus learned and settings, on this device")) { dialog = "erase" } }
-        r.group("data", tr("People on this device"))
-        r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
-        r.group("data", tr("TubeHaus server"))
-        r.row("data", tr("TubeHaus server") + " sync server") { ServerItems(app) { dialog = "server" } }
+        if (s.dearrow && activeArrow != "general") {
+            if (activeArrow == null || activeArrow == "thumbs") r.row("dearrow", tr("DeArrow thumbnails") + " DeArrow") {
+                Toggle(tr("DeArrow thumbnails"), daText("Sostituisci miniature", "Replace thumbnails"), s.dearrowThumbs) { b ->
+                    set { if (it.dearrow) it.copy(dearrowThumbs = b) else it }
+                }
+            }
+            r.row("dearrow", "DeArrow SponsorBlock Casual server Community " +
+                daText("titoli miniature voti originali emoji saturazione formato", "titles thumbnails votes originals emoji saturation format")) {
+                ArrowSettings(s.arrow, activeArrow) { a ->
+                    if (a.original != s.arrow.original) app.arrowFlips.clear()
+                    set { if (it.dearrow) it.copy(arrow = a) else it }
+                }
+            }
+        }
+        r.row("stats", daText("Statistiche dell’account, panoramica, abitudini, canali, algoritmo, funzionalità",
+            "Account statistics, overview, habits, channels, algorithm, features")) {
+            HomeStatistics(app, s)
+        }
+        if (activeData == null || activeData == "account") {
+            r.group("data", tr("People on this device"))
+            r.row("data", tr("People on this device") + " family household profile account switch user") { PeopleItems(app) }
+            r.group("data", tr("TubeHaus server"))
+            r.row("data", tr("TubeHaus server") + " sync server") { ServerItems(app) { dialog = "server" } }
+            if (android && s.server.isNotEmpty() && !s.recAccount.isNullOrEmpty() && s.profile.isEmpty()) {
+                val label = daText("Sincronizza impostazioni", "Sync settings")
+                r.row("data", "$label sync account") {
+                    Toggle(label, daText(
+                        "Condividi le opzioni comuni con i dispositivi dello stesso account. Disattiva solo per questo dispositivo.",
+                        "Share common preferences across this account. Turn off for this device only.",
+                    ), s.syncPreferences) { on -> set { it.copy(syncPreferences = on, preferenceBaseline = null) } }
+                }
+            }
+            if (app.near.available && s.nearby) r.row("data", tr("Sync library") + " nearby devices wifi qr sync another device") {
+                SItem(tr("Sync library"), tr("With another device on this Wi-Fi: both get everything either has, without a server")) { dialog = "libsync" }
+            }
+            if (app.near.available) r.row("data", tr("Sync phrase") + " passphrase sync devices no account") {
+                SItem(tr("Sync phrase"), if (s.syncPhrase.isEmpty()) tr("Off. Devices with the same phrase sync by themselves on this Wi-Fi, no account")
+                    else tr("On: devices with the same phrase sync by themselves on this Wi-Fi")) { dialog = "phrase" }
+            }
+            r.row("data", tr("Manage subscriptions")) { SItem(tr("Manage subscriptions"), tr("Remove channels, or all of them")) { app.go(Screen.ManageSubs) } }
+        }
+        if (activeData == null || activeData == "history") {
+            r.row("data", tr("Pause watch history") + " history") { Toggle(tr("Pause watch history"), tr("Videos you watch aren't added to history and don't shape recommendations"), s.historyOff) { b -> set { it.copy(historyOff = b) } } }
+            r.row("data", tr("Clear watch history") + " history") { SItem(tr("Clear watch history"), "") { dialog = "clear" } }
+        }
+        if (activeData == null || activeData == "personal") {
+            val personal = daText("Personalizzazione I miei interessi Ripristina preferenze Non mi interessa Canali nascosti",
+                "Personalization My interests Reset preferences Not interested Hidden channels")
+            val account = if (RecSync.on(s) && s.recLearn && !s.kids)
+                daText("Composizione della Home Lingua e suggerimenti Gestione dati Profili separati",
+                    "Home mix Language and recommendations Data management Separate profiles") else ""
+            r.row("data", "$personal $account " + tr("What TubeHaus learned about you") + " taste recommendations") {
+                HomeAccountSettings(app, s)
+            }
+        }
+        if (activeData == null || activeData == "transfer") {
+            r.row("data", tr("Import") + " takeout newpipe freetube invidious opml") { SItem(tr("Import"), tr("Subscriptions, history and playlists from YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or OPML")) { importFile(app) } }
+            r.row("data", tr("Import from Google Takeout") + " takeout youtube music songs history playlists liked watch later") { SItem(tr("Import from Google Takeout"), tr("Pick which file it is, so it works in any language")) { dialog = "takeout" } }
+            r.row("data", tr("Export") + " backup") { SItem(tr("Export"), tr("A backup you can import here, into TubeHaus on a server, or into other apps")) { dialog = "export" } }
+        }
+        if (activeData == null || activeData == "privacy") {
+            r.row("data", daText("Raccogli statistiche dell’account", "Collect account statistics")) {
+                StatsPrivacy(app, s)
+            }
+            r.row("data", tr("Erase everything") + " reset wipe delete all data start over") { SItem(tr("Erase everything"), tr("Subscriptions, history, playlists, what TubeHaus learned and settings, on this device")) { dialog = "erase" } }
+        }
         // ------------------------------------------------------------------ system (Windows: the tray, notifications)
         // starting with Windows, in the tray (read from Windows itself, where the switch lives)
         if (app.platform.canAutostart) r.row("system", tr("Start with Windows") + " startup autostart login boot tray") {
@@ -948,24 +1066,25 @@ private fun SettingsRows(
                 }
             }
         }
-        r.row("about", tr("What's new") + " changelog") { SItem(tr("What's new"), tr("What changed in the last versions")) { app.showWhatsNew() } }
+        if (!android) r.row("about", tr("What's new") + " changelog") { SItem(tr("What's new"), tr("What changed in the last versions")) { app.showWhatsNew() } }
         r.row("about", "Baldeddu TV version") {
-            SItem("Baldeddu TV $VERSION",
+            val description =
                 if (RecSync.on(s)) tr("It talks to YouTube directly, with no tracking. Your library and recommendations are shared only with your own TubeHaus server, and Home is still worked out on this device.")
-                else tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server, no account and no tracking. Your library and recommendations never leave it.")) {
-                app.platform.openExternal("https://github.com/GoryNickel9/baldeddu-tv/tree/main")
-            }
+                else tr("Everything happens on this device: it talks to YouTube directly, with no TubeHaus server, no account and no tracking. Your library and recommendations never leave it.")
+            if (android) SItem("Baldeddu TV $VERSION", description)
+            else SItem("Baldeddu TV $VERSION", description) { app.platform.openExternal("https://github.com/GoryNickel9/baldeddu-tv/tree/main") }
         }
-        r.row("about", "TubeHaus · GPL-3.0") {
-            SItem("TubeHaus · GPL-3.0", "Baldeddu TV $VERSION · TubeHaus 2.9.0") {
-                app.platform.openExternal("https://github.com/GoryNickel9/baldeddu-tv/blob/main/LICENSE.android")
+        if (!android) {
+            r.row("about", "TubeHaus · GPL-3.0") {
+                SItem("TubeHaus · GPL-3.0", "Baldeddu TV $VERSION · TubeHaus 2.9.0") {
+                    app.platform.openExternal("https://github.com/GoryNickel9/baldeddu-tv/blob/main/LICENSE.android")
+                }
             }
+            r.row("about", tr("Source code and updates") + " github") { SItem(tr("Source code and updates"), "github.com/GoryNickel9/baldeddu-tv") { app.platform.openExternal("https://github.com/GoryNickel9/baldeddu-tv/releases") } }
+            r.row("about", tr("Support on Ko-fi") + " donate support kofi") { SItem(tr("Support on Ko-fi"), tr("Supporters get new versions to try first and a monthly note on what's coming")) { app.platform.openExternal(KOFI_URL) } }
+            r.row("about", tr("Thank you, supporters") + " supporters credits thanks donors") { SItem(tr("Thank you, supporters"), tr("Everyone whose support keeps TubeHaus going")) { app.platform.openExternal(SUPPORTERS_URL) } }
+            r.row("about", "Discord" + " community chat help") { SItem("Discord", tr("Help, bug reports, ideas and news")) { app.platform.openExternal(DISCORD) } }
         }
-        r.row("about", tr("Source code and updates") + " github") { SItem(tr("Source code and updates"), "github.com/GoryNickel9/baldeddu-tv") { app.platform.openExternal("https://github.com/GoryNickel9/baldeddu-tv/releases") } }
-        r.row("about", tr("Support on Ko-fi") + " donate support kofi") { SItem(tr("Support on Ko-fi"), tr("Supporters get new versions to try first and a monthly note on what's coming")) { app.platform.openExternal(KOFI_URL) } }
-        r.row("about", tr("Thank you, supporters") + " supporters credits thanks donors") { SItem(tr("Thank you, supporters"), tr("Everyone whose support keeps TubeHaus going")) { app.platform.openExternal(SUPPORTERS_URL) } }
-        r.row("about", "Discord" + " community chat help") { SItem("Discord", tr("Help, bug reports, ideas and news")) { app.platform.openExternal(DISCORD) } }
-        r.row("about", tr("Disclaimer")) { SItem(tr("Disclaimer"), tr("TubeHaus is independent, free, open-source software, not affiliated with YouTube or Google. It doesn't host any videos and comes with no warranty. Downloaded videos are for your own viewing: sharing or re-uploading them is your own responsibility. Use it in line with your local laws and the terms of the services it connects to.")) { app.platform.openExternal("https://github.com/GoryNickel9/baldeddu-tv#disclaimer") } }
         if (q.isNotEmpty() && r.count == 0) item { Empty(tr("No setting matches \"{q}\"").replace("{q}", q)) }
     }
     when (dialog) {

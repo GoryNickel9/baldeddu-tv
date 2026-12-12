@@ -692,7 +692,7 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
         return MediaItem.Builder().setMediaId("$parent|${v.id}")
             .setUri("tubehaus://video/${v.id}")
             .setMediaMetadata(
-                MediaMetadata.Builder().setTitle(v.title).setArtist(v.author).setArtworkUri(ArtProvider.uri(ctx, v.id))
+                MediaMetadata.Builder().setTitle(v.title).setArtist(v.author).setArtworkUri(if (app.store.settings.value.hideThumbs) null else ArtProvider.uri(ctx, v.id))
                     .setIsBrowsable(false).setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO)
                     .apply { if (!extras.isEmpty) setExtras(extras) }
                     .build(),

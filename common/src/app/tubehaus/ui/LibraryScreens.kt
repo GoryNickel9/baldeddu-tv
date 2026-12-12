@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import app.tubehaus.data.Meta
+import app.tubehaus.data.Watched
 import app.tubehaus.engine.YouTube
 import kotlinx.coroutines.coroutineScope
 import androidx.compose.runtime.collectAsState
@@ -130,10 +131,11 @@ fun SubsScreen(app: AppState) {
         return
     }
     val base = items.filter { (!it.short || !app.noShorts) && it.channelId in shown }
-    // a group: its own short feed (unwatched, the last 7 days, every channel's newest first, at most 20)
-    val feed = if (group != null) groupFeed(base, lib.hist.mapTo(HashSet()) { it.id }, app.store.settings.value.groupDays) else base
+    // Groups keep the latest video per channel, including watched uploads.
+    val feed = if (group != null) groupFeed(base, app.store.settings.value.groupDays) else base
     // the row of pictures in the order YouTube keeps it: who uploaded last first; a dot for an unwatched upload of the last 3 days
-    val watchedIds = remember(lib.hist) { lib.hist.mapTo(HashSet()) { it.id } }
+    val watchedIds = remember(lib) { Watched.completed(lib) }
+    val noResume = remember(lib.hist) { lib.hist.filter { it.short || it.music }.mapTo(hashSetOf()) { it.id } }
     val latest = remember(items) { items.groupBy { it.channelId }.mapValues { (_, l) -> l.maxOf { it.publishedAt } } }
     val fresh = remember(items, watchedIds) {
         val since = Sys.nowMs() / 1000 - 3 * 86400
@@ -145,7 +147,7 @@ fun SubsScreen(app: AppState) {
     val today = Sys.today()
     val compact = LocalCompact.current
     ItemGrid(
-        feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos) &&
+        feed.filter { v -> (only == null || v.channelId == only) && subKind(v, kind, today, watchedIds, lib.pos, noResume) &&
             words.all { w -> w in v.title.lowercase() || w in v.author.lowercase() } }, app, loading = loading,
         refresh = { load(true) },
         header = {
@@ -154,7 +156,8 @@ fun SubsScreen(app: AppState) {
                 // above the search, where they're seen at once
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (group != null) Text(
-                        tr(if (app.store.settings.value.groupDays >= 30) "Each channel's newest video from the last 30 days, if you haven't watched it" else "Each channel's newest video from the last 7 days, if you haven't watched it"),
+                        daText("Ultimo video di ogni canale negli ultimi ${app.store.settings.value.groupDays} giorni",
+                            "Latest video from each channel in the last ${app.store.settings.value.groupDays} days"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f).padding(start = 4.dp, end = 8.dp),
                     ) else Spacer(Modifier.weight(1f))
@@ -208,26 +211,27 @@ fun SubsScreen(app: AppState) {
 private val SUB_KINDS = listOf("All", "Today", "Unwatched", "Continue watching", "Videos", "Shorts", "Live")
 
 /** whether [v] belongs under the chip [kind]: uploaded [today], not watched, half watched, or of a kind */
-private fun subKind(v: Video, kind: String, today: String, watched: Set<String>, pos: Map<String, List<Long>>): Boolean = when (kind) {
+private fun subKind(v: Video, kind: String, today: String, watched: Set<String>,
+                    pos: Map<String, List<Long>>, noResume: Set<String>): Boolean = when (kind) {
     "Today" -> v.publishedAt > 0 && dayOf(v.publishedAt) == today
     "Unwatched" -> v.id !in watched
-    "Continue watching" -> pos[v.id]?.let { p -> val t = p.getOrNull(0) ?: 0L; val len = p.getOrNull(1) ?: 0L; t > 10 && (len == 0L || t < len - 15) } ?: false
+    "Continue watching" -> !v.short && !v.music && v.id !in noResume && pos[v.id]?.let { p ->
+        val t = p.getOrNull(0) ?: 0L
+        val len = p.getOrNull(1) ?: 0L
+        t > 10 && (len == 0L || t < len - 15)
+    } == true
     "Videos" -> !v.short && !v.live
     "Shorts" -> v.short
     "Live" -> v.live
     else -> true
 }
 
-/**
- * A group's feed (asked for by PocketTube users): one video per channel, its newest, when it came
- * out in the last 7 days and you haven't watched it yet; members-only videos left out. So it ends
- * after a screen or so instead of scrolling on, and a busy channel can't fill it.
- */
-private fun groupFeed(items: List<Video>, watched: Set<String>, days: Int): List<Video> {
+/** The most recent upload in the selected time window for each channel. */
+private fun groupFeed(items: List<Video>, days: Int): List<Video> {
     val since = Sys.nowMs() / 1000 - days.coerceAtLeast(1) * 86400L
     return items.filter { !it.members }.distinctBy { it.id }.groupBy { it.channelId }.values
         .map { l -> l.maxBy { it.publishedAt } }
-        .filter { it.id !in watched && (it.publishedAt == 0L || it.publishedAt >= since) }
+        .filter { it.publishedAt == 0L || it.publishedAt >= since }
         .sortedByDescending { it.publishedAt }
 }
 
@@ -386,7 +390,7 @@ fun LibraryScreen(app: AppState) {
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
                     Column(Modifier.width(196.dp).tvClickable { app.watch(v) }) {
-                        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
+                        Thumb(v, app, Modifier.fillMaxWidth(), rounded = 16)
                         Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -416,7 +420,7 @@ fun LibraryScreen(app: AppState) {
         item {
             RowGroup {
                 GroupRow(Sym.Psychology.outline, tr("What TubeHaus learned about you")) { app.go(Screen.Learned) }
-                GroupRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("data")) }
+                GroupRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("transfer")) }
             }
         }
     }
@@ -428,7 +432,6 @@ fun LibraryScreen(app: AppState) {
 private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: String, newPlaylist: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val profile = app.store.settings.value.profile
-    val hide = app.store.settings.value.hideThumbs
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         // who: the profile in use (Settings > Profiles), as YouTube shows the account
         item {
@@ -453,7 +456,7 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
                 items(lib.hist.take(20), key = { it.id }) { m ->
                     val v = m.video()
                     Column(Modifier.width(if (app.desk) 250.dp else 160.dp).clip(Round(8.dp)).clickable { app.watch(v) }) {
-                        if (!hide) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 8)
+                        Thumb(v, app, Modifier.fillMaxWidth(), rounded = 8)
                         Text(v.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -487,10 +490,10 @@ private fun YouPage(app: AppState, lib: app.tubehaus.data.Library, downloads: St
         // the rest as a plain list, as YouTube's
         item {
             if (app.platform.canDownload) YouRow(Sym.DownloadForOffline.outline, tr("Downloads"), downloads) { app.go(Screen.Downloads) }
-            YouRow(Sym.BarChart.outline, tr("Recap"), monthName(Sys.today().take(7))) { app.go(Screen.Stats) }
+            YouRow(Sym.BarChart.outline, daText("Statistiche", "Statistics"), "") { app.go(Screen.Stats) }
             YouRow(Sym.Psychology.outline, tr("What TubeHaus learned about you")) { app.go(Screen.Learned) }
             YouRow(Sym.Bolt.outline, tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
-            YouRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("data")) }
+            YouRow(Sym.SwapVert.outline, tr("Import and export")) { app.go(Screen.SettingsPage("transfer")) }
         }
     }
 }
@@ -582,11 +585,9 @@ private fun YouRow(icon: ImageVector, label: String, sub: String = "", onClick: 
     }
 }
 
-/** this month's watch time and who it went to; opens the whole recap */
+/** Open the account report without loading it in the background. */
 @Composable
 private fun RecapCard(app: AppState) {
-    val st by app.store.stats.state.collectAsState()
-    val m = monthSums(st).firstOrNull { it.month == Sys.today().take(7) }
     val c = MaterialTheme.colorScheme
     val shape = Round(24.dp)
     Row(
@@ -601,11 +602,9 @@ private fun RecapCard(app: AppState) {
             Icon(Sym.Insights.outline, null, Modifier.size(28.dp), tint = androidx.compose.ui.graphics.Color.White)
         }
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
-            Text(tr("Recap") + " · " + monthName(Sys.today().take(7)), style = MaterialTheme.typography.titleMedium)
+            Text(daText("Statistiche", "Statistics"), style = MaterialTheme.typography.titleMedium)
             Text(
-                if (m == null || m.video + m.music < 60) tr("What you watched and listened to, month by month")
-                else tr("{t} in all · {v} videos, {m} music").replace("{t}", minutesText((m.video + m.music) / 60))
-                    .replace("{v}", minutesText(m.video / 60)).replace("{m}", minutesText(m.music / 60)),
+                daText("Attività e abitudini di visione dell’account", "Account activity and viewing habits"),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp),
             )
         }

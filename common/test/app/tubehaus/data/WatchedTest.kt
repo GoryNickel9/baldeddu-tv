@@ -2,7 +2,6 @@ package app.tubehaus.data
 
 import app.tubehaus.engine.Video
 import app.tubehaus.ui.L
-import app.tubehaus.ui.seenToEnd
 import app.tubehaus.ui.shouldSavePlaybackPosition
 import app.tubehaus.ui.tr
 import app.tubehaus.ui.watchedMenuLabel
@@ -15,6 +14,24 @@ import org.junit.Test
 import java.nio.file.Files
 
 class WatchedTest {
+    @Test
+    fun relatedSkipsHistoryAndCompletedButKeepsPartialAndLive() {
+        val done = Video("aaaaaaaaaaa", "Done")
+        val past = Video("bbbbbbbbbbb", "Imported")
+        val partial = Video("ccccccccccc", "Partial")
+        val current = Video("ddddddddddd", "Current")
+        val lib = Library(hist = listOf(past.meta(), partial.meta()),
+            pos = mapOf(done.id to listOf(100L, 100L), partial.id to listOf(50L, 100L)))
+        val live = done.copy(id = "eeeeeeeeeee", live = true)
+        assertFalse(Watched.showRelated(lib, done.copy(live = true), current.id))
+        val items = listOf(current, done, past, live, partial)
+        assertEquals(listOf(live, partial), items.filter { Watched.showRelated(lib, it, current.id) })
+        assertEquals(partial, Watched.nextRelated(lib, items, current.id))
+        val marked = Watched.applyWatched(lib, partial, true, 10L)
+        assertNull(Watched.nextRelated(marked, items, current.id))
+        assertEquals(partial, Watched.nextRelated(Watched.applyWatched(marked, partial, false, 11L), items, current.id))
+    }
+
     private fun withTempStore(block: (Store, okio.Path) -> Unit) {
         val dir = Files.createTempDirectory("tubehaus-watched-test").toFile()
         val okioDir = dir.toOkioPath()
@@ -147,37 +164,32 @@ class WatchedTest {
 
     @Test
     fun existingWatchedPoliciesAndThresholdsUnchanged() = withTempStore { store, _ ->
-        // Upstream thresholds: seenToEnd is t >= len - 30 (hideWatched), list removal/downloads is t > len - 15,
-        // and subs dimming/groups inspect lib.hist directly. A 1h video at 94% (216s left) must NOT satisfy seenToEnd
-        // or the 15s threshold even though explicit Watched.isWatched is true.
+        // A 94% view counts as watched while more than 15s remain for downloads.
         val longVid = Video("longvid0001", "Long Talk", lengthSec = 3600)
         store.savePosition(longVid, 3384, 3600)
         val longPos = store.lib.value.pos[longVid.id]!!
         assertTrue(Watched.isWatched(store.lib.value, longVid.id))
-        assertFalse(seenToEnd(longPos))
         assertFalse(longPos[1] > 0 && longPos[0] > longPos[1] - 15)
 
-        // History-only video (no pos) keeps seenToEnd == false and null progressFraction, while staying in lib.hist
+        // Imported history is watched without inventing playback progress.
         store.lib.update { it.copy(hist = listOf(Meta("histonly001", "Imported", len = 0, at = 100L)) + it.hist) }
         assertNull(store.lib.value.pos["histonly001"])
-        assertFalse(seenToEnd(store.lib.value.pos["histonly001"]))
+        assertTrue(Watched.isWatched(store.lib.value, "histonly001"))
         assertNull(Watched.progressFraction(store.lib.value.pos["histonly001"]))
         assertTrue(store.lib.value.hist.any { it.id == "histonly001" })
 
-        // Partially watched video stays in lib.hist (dimWatched) and offers "Mark as watched"
+        // A partial view stays in history and offers Mark as watched.
         val partial = Video("partvid0001", "Partial", lengthSec = 600)
         store.savePosition(partial, 120, 600)
         assertFalse(Watched.isWatched(store.lib.value, partial.id))
         assertTrue(store.lib.value.hist.any { it.id == partial.id })
-        assertFalse(seenToEnd(store.lib.value.pos[partial.id]))
         assertEquals(0.2f, Watched.progressFraction(store.lib.value.pos[partial.id])!!, 0.001f)
 
-        // Explicit mark watched sets [len, len] so both upstream end checks and progress bar become true/1f
+        // Explicit marking sets both the stored position and the progress bar.
         store.applyWatchedLocal(partial, true)
         val markedPos = store.lib.value.pos[partial.id]!!
         assertTrue(Watched.isWatched(store.lib.value, partial.id))
         assertTrue(store.lib.value.hist.any { it.id == partial.id })
-        assertTrue(seenToEnd(markedPos))
         assertTrue(markedPos[1] > 0 && markedPos[0] > markedPos[1] - 15)
         assertEquals(1f, Watched.progressFraction(markedPos)!!, 0.001f)
 
@@ -185,7 +197,6 @@ class WatchedTest {
         store.applyWatchedLocal(partial, false)
         assertFalse(Watched.isWatched(store.lib.value, partial.id))
         assertTrue(store.lib.value.hist.none { it.id == partial.id })
-        assertFalse(seenToEnd(store.lib.value.pos[partial.id]))
         assertNull(Watched.progressFraction(store.lib.value.pos[partial.id]))
     }
 

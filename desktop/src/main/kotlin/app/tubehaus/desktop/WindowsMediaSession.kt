@@ -132,7 +132,7 @@ class WindowsMediaSession(private val app: AppState, private val frame: () -> Fr
         if (status == STATUS_CLOSED) { if (told != null) { call(u, 16); call(u, 17); told = null }; return }   // ClearAll, Update
         val title = song?.title ?: pb.details?.title?.ifEmpty { null } ?: v?.title.orEmpty()
         val by = song?.artist ?: pb.details?.author?.ifEmpty { null } ?: v?.author.orEmpty()
-        val art = song?.art?.ifEmpty { null } ?: v?.thumbHigh.orEmpty()
+        val art = song?.art?.ifEmpty { null } ?: if (app.store.settings.value.hideThumbs) "" else v?.thumbHigh.orEmpty()
         val key = listOf(title, by, art, song != null)
         if (key == told) return
         told = key

@@ -19,6 +19,7 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // -PsabrOnly=true: a test build that plays every video the SABR way
         val sabrOnly = (findProperty("sabrOnly") ?: "false").toString()
         manifestPlaceholders["sabrOnly"] = sabrOnly
@@ -108,6 +109,10 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     val composeBom = platform("androidx.compose:compose-bom:2025.06.01")
     implementation(composeBom)
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     implementation(platform("org.jetbrains.kotlin:kotlin-bom:2.2.0"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

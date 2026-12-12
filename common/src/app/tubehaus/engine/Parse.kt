@@ -110,6 +110,19 @@ fun bestImage(e: JsonElement?): String {
 private fun variant(image: JsonElement?, id: String): String =
     Regex("""/vi(?:_webp)?/$id/((?:hq|mq|sd|maxres)(?:default|\d+)_custom_\d+)\.""").find(bestImage(image))?.groupValues?.get(1).orEmpty()
 
+private val SHORT_TAG = Regex("""(?:^|\s)#(?:youtube)?shorts\b""", RegexOption.IGNORE_CASE)
+
+// A short running time alone tells us nothing. Only use title tags when the source has no format flag.
+internal fun shortTag(title: String, seconds: Int = 0) = seconds <= 180 && SHORT_TAG.containsMatchIn(title)
+
+private fun shortItem(v: JsonElement, endpoint: JsonElement?, badge: Boolean, title: String, seconds: Int): Boolean {
+    val explicit = v.at("short") ?: v.at("isShort") ?: v.at("isShorts")
+    if (explicit != null) return explicit.bool
+    if (badge || endpoint.at("reelWatchEndpoint") != null) return true
+    val url = endpoint.at("commandMetadata.webCommandMetadata.url").str.orEmpty()
+    return url.startsWith("/shorts/") || shortTag(title, seconds)
+}
+
 private fun videoRenderer(v: JsonElement): Video? {
     val id = v.at("videoId").str?.takeIf { ID.matches(it) } ?: return null
     val byline = v.at("longBylineText") ?: v.at("ownerText") ?: v.at("shortBylineText")
@@ -119,9 +132,10 @@ private fun videoRenderer(v: JsonElement): Video? {
     val views = v.at("viewCountText").text ?: v.at("videoInfo").text ?: ""
     val live = "BADGE_STYLE_TYPE_LIVE_NOW" in badges || "LIVE" in overlays
     val length = v.at("lengthText").text?.let(::secondsOf) ?: v.at("lengthSeconds").int ?: 0
+    val title = v.at("title").text ?: v.at("headline").text ?: ""
     return Video(
         id = id,
-        title = v.at("title").text ?: v.at("headline").text ?: "",
+        title = title,
         author = byline.text ?: "",
         channelId = channelId,
         lengthSec = length,
@@ -131,7 +145,7 @@ private fun videoRenderer(v: JsonElement): Video? {
         live = live,
         upcoming = "UPCOMING" in overlays || v.at("upcomingEventData") != null,
         experimentThumb = variant(v.at("thumbnail"), id),
-        short = v.at("navigationEndpoint.reelWatchEndpoint") != null || "SHORTS" in overlays,
+        short = !live && shortItem(v, v.at("navigationEndpoint"), "SHORTS" in overlays, title, length),
         members = badges.any { "MEMBERS" in it },
         avatar = bestImage(v.at("channelThumbnailSupportedRenderers") ?: v.at("channelThumbnail")),
     )
@@ -153,7 +167,8 @@ private fun lockup(v: JsonElement): Item? {
     val live = badges.any { (it.at("badgeStyle").str ?: "").contains("LIVE") }
     val channelId = (meta?.findAll("browseId", skip = setOf("menuButton"))?.mapNotNull { it.str } ?: emptyList())
         .firstOrNull { UC.matches(it) } ?: ""
-    if (type == "LOCKUP_CONTENT_TYPE_VIDEO" || (type.isEmpty() && ID.matches(id))) {
+    val reel = type == "LOCKUP_CONTENT_TYPE_SHORTS" || type == "LOCKUP_CONTENT_TYPE_SHORT"
+    if (type == "LOCKUP_CONTENT_TYPE_VIDEO" || reel || (type.isEmpty() && ID.matches(id))) {
         // channel pages show [views, date]; everywhere else [channel] then [views, date]
         val (author, stats) = when {
             rows.isEmpty() -> "" to emptyList()
@@ -165,10 +180,13 @@ private fun lockup(v: JsonElement): Item? {
         val parts = rows?.flatten().orEmpty()
         val viewsText = parts.firstOrNull { VIEWS.containsMatchIn(it) } ?: stats.getOrNull(0) ?: ""
         val dateText = parts.firstOrNull { it != viewsText && AGO.containsMatchIn(it) } ?: stats.getOrNull(1)?.takeIf { it != viewsText } ?: ""
+        // the duration isn't always the first badge (a "New" or "4K" one can come first) (#452)
+        val length = secondsOf(badges.mapNotNull { it.at("text").str }.firstOrNull { DURATION.matches(it.trim()) })
+        val tap = v.at("rendererContext.commandContext.onTap.innertubeCommand") ?: v.at("onTap.innertubeCommand")
         return Video(
             id = id, title = title, author = author, channelId = channelId,
-            // the duration isn't always the first badge (a "New" or "4K" one can come first) (#452)
-            lengthSec = secondsOf(badges.mapNotNull { it.at("text").str }.firstOrNull { DURATION.matches(it.trim()) }),
+            lengthSec = length,
+            short = !live && shortItem(v, tap, reel || badges.any { it.at("badgeStyle").str?.contains("SHORTS") == true }, title, length),
             viewsText = viewsText, views = countOf(viewsText),
             publishedText = dateText,
             live = live,

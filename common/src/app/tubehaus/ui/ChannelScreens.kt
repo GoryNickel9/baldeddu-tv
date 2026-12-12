@@ -265,7 +265,6 @@ private fun ChannelHome(app: AppState, id: String, tab: String?, load: suspend (
 @Composable
 private fun FeaturedVideo(app: AppState, v: Video, text: String) {
     val calm = app.store.settings.value.calm
-    val thumbs = !app.store.settings.value.hideThumbs
     val info: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
             Text(v.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -276,10 +275,10 @@ private fun FeaturedVideo(app: AppState, v: Video, text: String) {
         }
     }
     if (LocalCompact.current) Column(Modifier.fillMaxWidth().tvClickable { app.watch(v) }.padding(bottom = 8.dp)) {
-        if (thumbs) Thumb(v, app, Modifier.fillMaxWidth().padding(horizontal = 12.dp), rounded = 16)
+        Thumb(v, app, Modifier.fillMaxWidth().padding(horizontal = 12.dp), rounded = 16)
         info(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     } else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).tvClickable { app.watch(v) }) {
-        if (thumbs) Thumb(v, app, Modifier.width(420.dp), rounded = 16)
+        Thumb(v, app, Modifier.width(420.dp), rounded = 16)
         info(Modifier.weight(1f).padding(horizontal = 16.dp))
     }
 }
@@ -315,14 +314,11 @@ private fun Tile(app: AppState, item: Item, queue: List<Video>) {
     val thumbs = !app.store.settings.value.hideThumbs
     when (item) {
         is Video -> if (item.short) Column(Modifier.width(150.dp).tvClickable(Round(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), before = queue.takeWhile { it.id != item.id }) }) {
-            Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(Round(12.dp))) {
-                if (thumbs) Img(item.thumb, Modifier.fillMaxSize())
-                else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
-            }
+            if (thumbs) Img(item.thumb, Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(Round(12.dp)))
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             if (!calm && item.viewsText.isNotEmpty()) Text(item.viewsText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else Column(Modifier.width(220.dp).tvClickable(Round(12.dp)) { app.watch(item, queue.dropWhile { it.id != item.id }.drop(1), before = queue.takeWhile { it.id != item.id }) }) {
-            if (thumbs) Thumb(item, app, Modifier.fillMaxWidth(), rounded = 12)
+            Thumb(item, app, Modifier.fillMaxWidth(), rounded = 12)
             Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             Text(item.subline(calm, withAuthor = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }

@@ -3,6 +3,8 @@ package app.tubehaus.data
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
 import app.tubehaus.rec.Learn
+import app.tubehaus.rec.forRanking
+import app.tubehaus.rec.forShorts
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -18,6 +20,7 @@ import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,10 +75,15 @@ class RecSyncTest {
     }
 
     @Test
-    fun noEventForBadIdOrShortAsVideo() {
+    fun eventUsesSourceAndFormatInsteadOfDuration() {
         assertNull(RecSync.event(video.copy(id = "bad"), emptyList(), 10.0, 600.0, false, false, false))
-        assertNull(RecSync.event(video, emptyList(), 10.0, 50.0, false, false, false))
-        assertNull(RecSync.event(video, emptyList(), 10.0, 180.0, false, false, false))
+        assertNull(RecSync.event(video.copy(music = true), emptyList(), 10.0, 400.0, false, false, false))
+        for (seconds in listOf(50.0, 180.0)) {
+            val ordinary = RecSync.event(video, emptyList(), 10.0, seconds, false, false, false)
+            assertEquals(JsonPrimitive("long"), ordinary?.get("kind"))
+        }
+        val reel = RecSync.event(clip.copy(short = true), emptyList(), 10.0, 0.0, false, false, false)
+        assertEquals(JsonPrimitive("short"), reel?.get("kind"))
         assertNotNull(RecSync.event(video, emptyList(), 30.0, 0.0, false, false, false))
         assertNotNull(RecSync.event(video, emptyList(), 30.0, 181.0, false, false, false))
         assertNotNull(RecSync.event(clip, emptyList(), 30.0, 30.0, false, false, true))
@@ -294,6 +302,78 @@ class RecSyncTest {
         // nothing the server could learn: nothing sent
         assertNull(RecSync.mergeBody(Taste()))
         assertNull(RecSync.mergeBody(Taste(ch = mapOf("nope" to 1.0), kw = mapOf("genre:x" to 2.0, "youtube" to 2.0))))
+    }
+
+    @Test
+    fun splitProfilesKeepLiveScoresAndImportedHistorySeparate() = withStore { store ->
+        val now = Sys.nowMs() / 1000
+        val export = obj("""{
+            "kw":{"aggregate":9}, "format_profiles_v1":{
+                "at":$now,
+                "long":{"kw":{"cooking":2,"blocked":-1}},
+                "short":{"kw":{"dogs":3}},
+                "history":{"long":{"kw":{"pasta":4,"blocked":6}}, "short":{"kw":{"animals":4}}}
+            }
+        }""")
+        val owner = RecSync.takeOver(Taste(), export, now)
+        assertEquals(mapOf("cooking" to 2.0, "blocked" to -1.0), owner.kw)
+        assertEquals(mapOf("dogs" to 3.0), owner.forShorts().kw)
+        val later = now + 60L * 86400
+        val ranked = owner.forRanking(false, later)
+        assertEquals(2.0, ranked.kw["pasta"]!!, 0.0001)
+        assertEquals(-1.0, ranked.kw["blocked"]!!, 0.0001)
+        assertFalse("animals" in ranked.kw)
+        assertEquals(2.0, owner.forShorts().forRanking(true, later).kw["animals"]!!, 0.0001)
+        assertFalse("pasta" in owner.kw)
+        store.taste.update { owner }
+        Learn.learn(store, clip.copy(short = true), listOf("cats"), 29.0, 30.0)
+        val next = store.taste.value
+        assertEquals(owner.kw, next.kw)
+        assertTrue("cats" in next.forShorts().kw)
+        assertTrue(clip.id in next.seen)
+        val old = RecSync.takeOver(next, obj("""{"kw":{"shared":1}}"""), now)
+        assertNull(old.formats)
+        assertEquals(old.kw, old.forShorts().kw)
+        assertEquals(mapOf("shared" to 1.0), old.kw)
+    }
+
+    @Test
+    fun excludedInterestsSurviveSyncSearchAndPlaybackBeyondTheFirst335() = withStore { store ->
+        val removed = (1..400).joinToString(",") { "\"removed$it\"" }
+        val export = obj("""{
+            "personal_v4":{"removed_long":[$removed,"pasta"],"long":{"cooking":null},"removed_short":["dogs"]},
+            "format_profiles_v1":{
+                "long":{"kw":{"removed400":7,"pasta":2,"cooking":6,"dogs":3}},
+                "short":{"kw":{"pasta":2,"dogs":4}},
+                "history":{"long":{"kw":{"pasta":7}}, "short":{"kw":{"dogs":4}}}
+            }
+        }""")
+        val initial = Taste(searched = mapOf("pasta" to 4.0), kw = mapOf("pasta" to 5.0), manualTopics = setOf("pasta"))
+        val now = Sys.nowMs() / 1000
+        store.taste.update { RecSync.takeOver(initial, export, now) }
+        val t = store.taste.value
+        assertEquals(402, t.formats?.excludedLong?.size)
+        assertEquals(mapOf("dogs" to 3.0), t.forRanking(false, now).kw)
+        assertEquals(mapOf("pasta" to 2.0), t.forShorts().forRanking(true, now).kw)
+        Learn.searched(store, "pasta cooking")
+        Learn.learn(store, video, listOf("pasta", "cooking"), 590.0, 600.0)
+        Learn.learn(store, clip, listOf("dogs"), 30.0, 30.0, short = true)
+        val next = store.taste.value
+        assertFalse("pasta" in next.kw || "cooking" in next.kw)
+        assertFalse(next.kwTime.values.any { "pasta" in it || "cooking" in it })
+        assertFalse("dogs" in next.forShorts().kw)
+    }
+
+    @Test
+    fun playingMusicDoesNotTrainHomeOrSendSignals() = withStore { store ->
+        store.settings.update { it.copy(server = "https://example.invalid", recHome = true, recMerged = true) }
+        val before = store.taste.value
+        Learn.learn(store, video.copy(music = true), listOf("pasta"), 590.0, 600.0)
+        assertEquals(before, store.taste.value)
+        assertTrue(store.queue.value.isEmpty())
+        Learn.learn(store, video.copy(title = "Official music video"), listOf("pasta"), 590.0, 600.0)
+        assertNotEquals(before, store.taste.value)
+        assertEquals(listOf(1), sigEvents(store.queue.value))
     }
 
     @Test

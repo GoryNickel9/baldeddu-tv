@@ -184,7 +184,7 @@ fun WatchSheet(app: AppState, expanded: Boolean, barPx: Int) {
             Modifier.fillMaxSize().graphicsLayer { alpha = (1f - f.value * 1.15f).coerceIn(0f, 1f) }.background(c.background)
                 .pointerInput(Unit) { detectTapGestures { } },
         ) {
-            if (LocalLook.current == 3) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
+            if (LocalLook.current == 3 && !app.store.settings.state.collectAsState().value.hideThumbs) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
         }
         // what is under the video: comes along down and fades out early
         if (!mini) Box(
@@ -265,6 +265,7 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
     LaunchedEffect(front) { if (!front) { commentsOpen = false; transcriptOpen = false; descOpen = false } }
     BackHook(app, front && (commentsOpen || transcriptOpen || descOpen)) { commentsOpen = false; transcriptOpen = false; descOpen = false }
     // rows with a small picture fit three or four videos on a screen; big cards with the YouTube look or when asked
+    val relatedLibrary by app.store.lib.state.collectAsState()
     val cards = set.relatedCards || LocalLook.current == 4
     Box(Modifier.fillMaxSize().riseIn(v.id)) {
         // the last rows clear of the navigation bar, which the page runs under
@@ -272,7 +273,7 @@ private fun PhoneBody(app: AppState, v: Video, list: androidx.compose.foundation
             item { PlayerNotes(app) }
             under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
             if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
-            related(app, big = cards, thumb = 160.dp, heading = !cards)
+            related(app, relatedLibrary, big = cards, thumb = 160.dp, heading = !cards)
         }
         androidx.compose.animation.AnimatedVisibility(
             commentsOpen && token != null,

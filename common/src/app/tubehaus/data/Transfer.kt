@@ -24,7 +24,15 @@ import kotlin.random.Random
 
 private val UCID = Regex("UC[\\w-]{22}")
 private val VID = Regex("[\\w-]{11}")
-private val WATCH_URL = Regex("""^https?://(?:(?:www|music|m)\.)?youtube\.com/watch\?(?:[^&\s]*&)*v=([\w-]{11})(?:[&#].*)?$""")
+private val WATCH_URL = Regex("""^https?://(?:(?:www|music|m)\.)?youtube\.com/(?:watch\?(?:[^&\s]*&)*v=|shorts/)([\w-]{11})(?:[?&#].*)?$""")
+private fun watchLinks(text: String) = "youtube.com/watch?" in text || "youtube.com/shorts/" in text
+
+private fun importedVideo(id: String, title: String, url: String, author: String, channelId: String,
+                          at: Long = 0, music: Boolean = false): Meta {
+    val song = music || url.substringAfter("://").startsWith("music.youtube.com/")
+    val short = !song && (url.contains("/shorts/$id") || app.tubehaus.engine.shortTag(title))
+    return Meta(id, title, author, channelId, at = at, short = short, music = song)
+}
 
 data class Imported(
     val format: String?,
@@ -104,7 +112,8 @@ object Transfer {
         return Meta(
             id, e.at("title").str ?: "", e.at("author").str ?: "", e.at("authorId").str ?: "",
             e.at("len").long?.toInt() ?: 0, e.at("published").long ?: 0, e.at("views").long ?: 0,
-            at = e.at("at").long ?: 0,
+            at = e.at("at").long ?: 0, live = e.at("live").bool,
+            short = e.at("short").bool || e.at("isShort").bool, music = e.at("music").bool,
         )
     }
 
@@ -119,7 +128,7 @@ object Transfer {
             id, (e.at("title").str ?: "").take(300), (e.at("author").str ?: "").take(300),
             e.at("authorId").str?.takeIf { UCID.matches(it) } ?: "",
             e.at("lengthSeconds").long?.toInt() ?: 0, sec(e.at("published").long), e.at("viewCount").long ?: 0,
-            at = sec(atMs),
+            at = sec(atMs), short = e.at("isShort").bool || e.at("short").bool, music = e.at("music").bool,
         )
     }
 
@@ -132,14 +141,15 @@ object Transfer {
      */
     private fun takeoutHtml(text: String): List<Meta> {
         val t = Sys.nowMs() / 1000
-        val video = Regex("""href="https://(?:www|music)\.youtube\.com/watch\?v=([\w-]{11})[^"]*">([\s\S]*?)</a>""")
+        val video = Regex("""href="(https?://(?:www|music|m)\.youtube\.com/(?:watch\?v=|shorts/)([\w-]{11})[^"]*)">([\s\S]*?)</a>""")
         val channel = Regex("""href="https://www\.youtube\.com/channel/(UC[\w-]{22})">([\s\S]*?)</a>""")
         return Regex("""<div class="content-cell[^"]*body-1">([\s\S]*?)</div>""").findAll(text).mapNotNull { m ->
             if (isAd(text, m.range.last + 1)) return@mapNotNull null
             val c = m.groupValues[1]
             val v = video.find(c) ?: return@mapNotNull null
             val ch = channel.find(c)
-            Meta(v.groupValues[1], unhtml(v.groupValues[2]).take(300), ch?.let { unhtml(it.groupValues[2]).take(300) } ?: "", ch?.groupValues?.get(1) ?: "")
+            importedVideo(v.groupValues[2], unhtml(v.groupValues[3]).take(300), v.groupValues[1],
+                ch?.let { unhtml(it.groupValues[2]).take(300) } ?: "", ch?.groupValues?.get(1) ?: "")
         }.take(20000).toList().mapIndexed { i, m -> m.copy(at = t - i) }
     }
 
@@ -163,7 +173,7 @@ object Transfer {
     fun takeoutHtmlCells(next: () -> String?): String {
         val cell = Regex("""<div class="content-cell[^"]*body-1">([\s\S]*?)</div>""")
         val start = "<div class=\"content-cell"
-        val video = Regex("""<a href="https://(?:www|music)\.youtube\.com/watch\?v=[\w-]{11}[^"]*">[\s\S]*?</a>""")
+        val video = Regex("""<a href="https?://(?:www|music|m)\.youtube\.com/(?:watch\?v=|shorts/)[\w-]{11}[^"]*">[\s\S]*?</a>""")
         val channel = Regex("""<a href="https://www\.youtube\.com/channel/UC[\w-]{22}">[\s\S]*?</a>""")
         val out = StringBuilder("<html><body>\n")
         var n = 0
@@ -200,7 +210,7 @@ object Transfer {
     fun looksLikeHistoryCsv(first: String): Boolean {
         val s = first.trimStart('\uFEFF').trimStart()
         if (s.isEmpty() || s[0] == '{' || s[0] == '[' || s[0] == '<') return false
-        return "youtube.com/watch?" in s && hasDates(s)
+        return watchLinks(s) && hasDates(s)
     }
 
     /** the header of the compact copy [takeoutHistoryCsvCells] makes of a watch history CSV */
@@ -221,7 +231,7 @@ object Transfer {
 
     /** a list of videos (watch links, or a column of video IDs): never a list of subscriptions, whatever channels are in it */
     private fun videoList(text: String): Boolean {
-        if ("youtube.com/watch?" in text || "youtu.be/" in text) return true
+        if (watchLinks(text) || "youtu.be/" in text) return true
         val rows = text.lineSequence().drop(1).take(50).map(::csvCells).filter { r -> r.any { it.isNotEmpty() } }.toList()
         if (rows.isEmpty()) return false
         return (0 until rows.maxOf { it.size }).any { col -> rows.count { r -> r.getOrNull(col)?.let { VID.matches(it) } == true } * 2 > rows.size }
@@ -344,7 +354,13 @@ object Transfer {
             fun clean(col: Int?) = col?.let { row.getOrNull(it) }.orEmpty().replace('\r', ' ').replace('\n', ' ').trim().take(300)
             val cid = chUrlCol?.let { row.getOrNull(it) }?.let { UCID.find(it)?.value } ?: ""
             val chUrl = if (cid.isNotEmpty()) "https://www.youtube.com/channel/$cid" else ""
-            onEntry(id, clean(titleCol), "https://www.youtube.com/watch?v=$id", clean(chCol), chUrl)
+            val canonical = when {
+                rawUrl.substringAfter("://").startsWith("music.youtube.com/") ||
+                    row.any { it.equals("YouTube Music", ignoreCase = true) } -> "https://music.youtube.com/watch?v=$id"
+                "/shorts/$id" in rawUrl -> "https://www.youtube.com/shorts/$id"
+                else -> "https://www.youtube.com/watch?v=$id"
+            }
+            onEntry(id, clean(titleCol), canonical, clean(chCol), chUrl)
             n++
             return n < 20000
         }
@@ -388,8 +404,8 @@ object Transfer {
         var i = 0
         var pending: String? = text
         val out = ArrayList<Meta>()
-        scanHistoryCsv({ pending?.also { pending = null } }) { id, title, _, channel, channelUrl ->
-            out += Meta(id, title, channel, UCID.find(channelUrl)?.value ?: "", at = t - i++)
+        scanHistoryCsv({ pending?.also { pending = null } }) { id, title, url, channel, channelUrl ->
+            out += importedVideo(id, title, url, channel, UCID.find(channelUrl)?.value ?: "", at = t - i++)
         }
         return out
     }
@@ -495,7 +511,7 @@ object Transfer {
             else -> {
                 // a list with watch links (titles and channels beside them, as other tools write it): the videos from the
                 // links; read as Takeout's columns, a title or channel name of 11 letters passed for a video's ID
-                val links = "youtube.com/watch?" in text
+                val links = watchLinks(text)
                 val items = if (links) takeoutHistoryCsv(text) else takeoutVideos(text)
                 if (items.isEmpty()) none else when (kind) {
                     "liked" -> Imported("takeout-liked", likes = items)
@@ -693,18 +709,21 @@ object Transfer {
                 // Google Takeout watch-history.json
                 // entries with details are ads YouTube showed ("From Google Ads"), not videos watched
                 val hist = data.filter { it.at("details").arr.isEmpty() }.take(20000).mapNotNull { x ->
-                    val id =Regex("[?&]v=([\\w-]{11})").find(x.at("titleUrl").str ?: "")?.groupValues?.get(1) ?: return@mapNotNull null
+                    val url = x.at("titleUrl").str ?: return@mapNotNull null
+                    val id = WATCH_URL.matchEntire(url)?.groupValues?.get(1) ?: return@mapNotNull null
                     val ch = x.at("subtitles.0")
                     val at = (Sys.isoSeconds(x.at("time").str ?: "") ?: 0)
-                    Meta(id, (x.at("title").str ?: "").removePrefix("Watched "), ch.at("name").str ?: "",
-                        UCID.find(ch.at("url").str ?: "")?.value ?: "", at = at)
+                    val music = x.at("header").str.equals("YouTube Music", ignoreCase = true) ||
+                        x.at("products").arr.any { it.str.equals("YouTube Music", ignoreCase = true) }
+                    importedVideo(id, (x.at("title").str ?: "").removePrefix("Watched "), url,
+                        ch.at("name").str ?: "", UCID.find(ch.at("url").str ?: "")?.value ?: "", at, music)
                 }
                 return Imported("takeout-history", hist = hist)
             }
             data.forEach { s -> sub(s.at("authorId").str ?: s.at("id").str, s.at("author").str ?: s.at("name").str) }
             return Imported("invidious-subscriptions", subs)
         }
-        if (data == null && "content-cell" in text && "youtube.com/watch?v=" in text) {
+        if (data == null && "content-cell" in text && watchLinks(text)) {
             val hist = takeoutHtml(text)
             if (hist.isNotEmpty()) return Imported("takeout-history", hist = hist)
         }
@@ -717,7 +736,7 @@ object Transfer {
             }
             return Imported(if (subs.isEmpty()) null else "opml", subs)
         }
-        if (data == null && "youtube.com/watch?" in text) {
+        if (data == null && watchLinks(text)) {
             val list = takeoutHistoryCsv(text)
             if (list.isNotEmpty()) {
                 // a watch history has the date each was watched (Takeout's CSV; the phone's compact copy of it, made

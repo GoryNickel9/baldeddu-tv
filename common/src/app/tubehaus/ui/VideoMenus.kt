@@ -47,11 +47,11 @@ import app.tubehaus.rec.Learn
 @Composable
 fun AppState.dismissed(v: Video): Boolean {
     val hidden = store.taste.state.collectAsState().value.hiddenVideos
-    val hideWatched = store.settings.state.collectAsState().value.hideWatched
-    val pos = if (hideWatched) store.lib.state.collectAsState().value.pos else emptyMap()
+    val always = current == Screen.Home || current == Screen.Recommended || current is Screen.Topic || v.section.isNotEmpty() && current is Screen.Search
+    val watched = always && Watched.isWatched(store.lib.state.collectAsState().value, v.id)
     val words = store.settings.state.collectAsState().value.blockWords
     val slop = aiSlopSet(this)
-    return !ownList() && (v.id in hidden || hideWatched && seenToEnd(pos[v.id]) || blockedBy(words, v) || v.channelId in slop)
+    return !ownList() && (v.id in hidden || watched || blockedBy(words, v) || v.channelId in slop)
 }
 
 /**
@@ -80,13 +80,6 @@ fun aiMarked(app: AppState, channelId: String): Boolean {
 /** the video's title or channel has one of [words] (Hide videos with these words), case left aside */
 fun blockedBy(words: List<String>, v: Video): Boolean =
     words.isNotEmpty() && words.any { w -> w.isNotBlank() && (v.title.contains(w, true) || v.author.contains(w, true)) }
-
-/** a resume point [t, length] (seconds) at the end, or within its last 30 s: the video was watched (Hide watched videos) */
-fun seenToEnd(p: List<Long>?): Boolean {
-    val t = p?.getOrNull(0) ?: return false
-    val len = p.getOrNull(1) ?: 0L
-    return len > 0 && t >= len - 30
-}
 
 /** a list you made yourself (Watch later, a playlist, history, downloads), not one suggested to you */
 fun AppState.ownList(): Boolean = current.let { it is Screen.Local || it is Screen.Playlist || it == Screen.History || it == Screen.Downloads }
@@ -155,7 +148,7 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
             if (open) {
                 val lib by app.store.lib.state.collectAsState()
                 val inWl = lib.wl.any { it.id == v.id }
-                val watched = Watched.isWatched(lib, v.id)
+                val watched = Watched.isWatched(lib, v.id) || v.id in LocalWatchedIds.current
                 // a TV remote's OK held to open it: the same press must not pick the first entry (Mark as watched, #321)
                 val openedAt = remember { Sys.nowMs() }
                 for (e in videoMenuEntries(v, app, extra, inWl, watched, app.ownList()) { pick = true }) {
@@ -169,7 +162,7 @@ fun VideoMenu(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>> = e
     if (sheet && open) {
         val lib by app.store.lib.state.collectAsState()
         val inWl = lib.wl.any { it.id == v.id }
-        val watched = Watched.isWatched(lib, v.id)
+        val watched = Watched.isWatched(lib, v.id) || v.id in LocalWatchedIds.current
         VideoSheet(v, app, videoMenuEntries(v, app, extra, inWl, watched, app.ownList()) { pick = true }) { open = false }
     }
     if (pick) PlaylistPicker(v, app) { pick = false }
@@ -187,7 +180,7 @@ private fun VideoSheet(v: Video, app: AppState, entries: List<MenuEntry>, close:
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             // which video this is about
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.width(96.dp).aspectRatio(16f / 9f).clip(Round(6.dp)))
+                VideoCover(v, app, Modifier.width(96.dp).aspectRatio(16f / 9f).clip(Round(6.dp)))
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(titleOf(v, app), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (v.author.isNotEmpty()) Text(v.author, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

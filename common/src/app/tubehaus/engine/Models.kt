@@ -26,10 +26,16 @@ data class Video(
     val section: String = "",
     val upcoming: Boolean = false,
     val experimentThumb: String = "",
+    /** Opened from Music, independent of title, channel or genre. */
+    val music: Boolean = false,
 ) : Item {
     val thumb: String get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
     val thumbHigh: String get() = "https://i.ytimg.com/vi/$id/maxresdefault.jpg"
 }
+
+/** Links resolved to an ID still retain their original YouTube surface. */
+internal fun linkedVideo(id: String, url: String) = Video(id, "",
+    short = url.contains("/shorts/$id"), music = url.substringAfter("://").startsWith("music.youtube.com/"))
 
 data class Channel(
     override val id: String,

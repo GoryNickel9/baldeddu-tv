@@ -105,7 +105,7 @@ internal fun FloatingPlayer(
                     SongCover(song, Modifier.fillMaxHeight(), round = 0)
                 }
                 else if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
-                else if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
+                else VideoCover(v, app, Modifier.fillMaxSize())
                 // a clear layer over the picture: the phone's video view took the touches itself, so the small
                 // window couldn't be dragged by it; here a drag moves it and a tap opens or shows its buttons
                 Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { if (docked) undock(size) else if (bare && !shown) shown = true else open() })
@@ -213,7 +213,7 @@ internal fun MiniPlayer(app: AppState) {
             if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(Round(8.dp)))
             // the video itself keeps playing in the bar, as YouTube's (the thumbnail under it until the picture comes)
             else Box(Modifier.width(100.dp).aspectRatio(16f / 9f).background(Color.Black)) {
-                if (!app.store.settings.value.hideThumbs) Img(v.thumb, Modifier.fillMaxSize())
+                VideoCover(v, app, Modifier.fillMaxSize())
                 if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
             }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {

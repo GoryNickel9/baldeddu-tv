@@ -25,6 +25,23 @@ object Watched {
         return lib.hist.any { it.id == id }
     }
 
+    /** Include imports without a position. A real, partial resume point takes precedence. */
+    fun completed(lib: Library): Set<String> = buildSet {
+        for (m in lib.hist) {
+            val p = lib.pos[m.id]
+            if ((p?.getOrNull(1) ?: 0L) <= 0L) add(m.id)
+        }
+        for ((id, p) in lib.pos) if (isWatchedPos(p)) add(id)
+    }
+
+    fun showRelated(lib: Library, video: Video, currentId: String?): Boolean =
+        video.id != currentId && !isWatched(lib, video.id)
+
+    fun nextRelated(lib: Library, items: List<app.tubehaus.engine.Item>, currentId: String?): Video? =
+        items.asSequence().filterIsInstance<Video>().firstOrNull {
+            !it.live && !it.upcoming && !it.short && showRelated(lib, it, currentId)
+        }
+
     fun progressFraction(pos: List<Long>?): Float? {
         val t = pos?.getOrNull(0) ?: return null
         val len = pos.getOrNull(1) ?: return null
@@ -54,6 +71,8 @@ object Watched {
         published = meta?.published?.takeIf { it > 0L } ?: old?.published ?: 0L,
         views = meta?.views?.takeIf { it > 0L } ?: old?.views ?: 0L,
         live = (meta?.live == true) || (old?.live == true),
+        short = meta?.short == true || old?.short == true,
+        music = meta?.music == true || old?.music == true,
         at = nowSec,
     )
 

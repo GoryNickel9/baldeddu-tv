@@ -63,7 +63,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.delay
@@ -93,6 +92,7 @@ fun WatchScreen(app: AppState) {
     }
     val set = app.store.settings.value
     val token = pb.details?.commentsToken?.takeIf { !set.hideComments }
+    val relatedLibrary by app.store.lib.state.collectAsState()
     val hasRelated = !set.hideRelated || pb.queue.isNotEmpty()
     // the comments open beside (wide) or under (phone) the video, which keeps playing
     var side by remember(v.id) { mutableStateOf(if (hasRelated && set.sideTab != "comments") "next" else "comments") }
@@ -108,7 +108,7 @@ fun WatchScreen(app: AppState) {
     androidx.compose.runtime.CompositionLocalProvider(LocalWheelLatch provides latch) {
     BoxWithConstraints(Modifier.fillMaxSize().wheelLatch(latch)) {
         // the 2.0 design: the video's colours, soft, behind the top of the page
-        if (LocalLook.current == 3 && !app.platform.tv) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
+        if (LocalLook.current == 3 && !app.platform.tv && !app.store.settings.state.collectAsState().value.hideThumbs) Backdrop(v.thumb, Modifier.fillMaxWidth().height(560.dp))
         val tablet = app.platform.touch
         // a tablet held upright stacks like a phone (the video across the top, everything under it);
         // side by side would leave the video small in the middle of a tall screen
@@ -222,7 +222,7 @@ fun WatchScreen(app: AppState) {
                                 val sideList = androidx.compose.foundation.lazy.rememberLazyListState()
                                 val bar = !app.platform.touch
                                 LazyColumn(Modifier.fillMaxSize().let { if (bar) it.scrollBar(sideList) else it }, state = sideList,
-                                    contentPadding = PaddingValues(end = if (bar) BAR_ROOM else 0.dp)) { related(app, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
+                                    contentPadding = PaddingValues(end = if (bar) BAR_ROOM else 0.dp)) { related(app, relatedLibrary, big = false, thumb = if (sideWidth < 340.dp) 128.dp else 200.dp) }
                             }
                         }
                     }
@@ -259,7 +259,7 @@ fun WatchScreen(app: AppState) {
                         under(app, v, openDescription = { commentsOpen = false; transcriptOpen = false; descOpen = true })
                         if (token != null) item { CommentsTeaser(token, app.playback.details?.commentsCount.orEmpty().takeIf { !app.store.settings.value.calm }.orEmpty()) { commentsOpen = true } }
                         // phones: full-width cards; an upright tablet: rows with a larger picture
-                        if (narrow) related(app, big = true) else related(app, big = false, thumb = 240.dp)
+                        if (narrow) related(app, relatedLibrary, big = true) else related(app, relatedLibrary, big = false, thumb = 240.dp)
                     }
                     // the comments slide up over the space under the video, as on YouTube, and back
                     // down when closed; the video keeps playing above
@@ -323,13 +323,12 @@ internal fun PlayerBox(
     val pb = app.playback
     val st by app.player.state.collectAsState()
     val touch = app.platform.touch
-    // Ambient mode: in the dark theme the video's colours glow around it, a fresh frame each second
+    // Blend the current frame around the player in every theme when the device supplies one.
     val showing = pb.error == null && !pb.loading && st.videoId == pb.video?.id
-    val ambient = app.store.settings.state.collectAsState().value.ambient && MaterialTheme.colorScheme.background.luminance() < 0.3f
     var glow by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(ambient && showing, st.videoId) {
+    LaunchedEffect(showing, st.videoId) {
         glow = null
-        if (!ambient || !showing) return@LaunchedEffect
+        if (!showing) return@LaunchedEffect
         while (true) {
             app.player.frame()?.let { glow = it }
             // paused: the picture only changes when you seek
@@ -384,7 +383,7 @@ internal fun PlayerBox(
                 }
             }
             pb.loading || st.videoId != v?.id -> {
-                if (v != null && !app.store.settings.value.hideThumbs) Img(v.thumbHigh, Modifier.fillMaxSize())
+                if (v != null) VideoCover(v, app, Modifier.fillMaxSize(), high = true)
                 CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
             }
             else -> VideoArea(app, Modifier.fillMaxSize(), sideGestures = sideGestures, controls = controls)
@@ -633,7 +632,7 @@ private fun ChapterCards(app: AppState, modifier: Modifier, after: () -> Unit) {
         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(chapters) { c ->
                 Column(Modifier.width(160.dp).clip(Round(8.dp)).clickable { app.player.seekTo(c.startMs); after() }) {
-                    if (c.thumb.isNotEmpty()) Img(c.thumb, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Round(8.dp)))
+                    if (!app.store.settings.value.hideThumbs && c.thumb.isNotEmpty()) Img(c.thumb, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Round(8.dp)))
                     Text(c.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                     Text(durationMs(c.startMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
@@ -651,7 +650,7 @@ fun vote(store: Store, v: Video, like: Boolean): Boolean {
     val list = if (like) "likes" else "dislikes"
     val on = !store.inList(list, v.id)
     store.setInList(list, v, on)
-    if (on) Learn.nudgeChannel(store, v.channelId, v.author, if (like) 1.0 else -1.5)
+    if (on && !v.music) Learn.nudgeChannel(store, v.channelId, v.author, if (like) 1.0 else -1.5, v.short)
     return on
 }
 
@@ -752,7 +751,7 @@ private fun ActionChip(icon: ImageVector, label: String, onClick: () -> Unit) {
 /** What sits under the video, by Settings → Under the video: everything, only the title, or nothing. */
 internal fun LazyListScope.under(app: AppState, v: Video, flush: Boolean = false, openDescription: (() -> Unit)? = null) {
     when (app.store.settings.value.underVideo) {
-        0 -> { item { Info(app, v, flush, openDescription) }; item { SmartCard(app, v) } }
+        0 -> { item { Info(app, v, flush, openDescription) } }
         1 -> item {
             Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))

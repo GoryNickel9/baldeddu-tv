@@ -111,7 +111,7 @@ fun ShortsScreen(app: AppState) {
         if (loading || only) return
         loading = true
         try {
-            val got = app.rec.shorts(10, list.map { it.id }.toSet(), seeds.toList())
+            val got = app.unseenShorts(app.rec.shorts(10, list.map { it.id }.toSet(), seeds.toList()))
             // each Short once: the list keys its pages by id, and the same key twice ends the app
             val have = list.mapTo(HashSet()) { it.id }
             list.addAll(got.filter { it.id.isNotEmpty() && have.add(it.id) })
@@ -125,7 +125,9 @@ fun ShortsScreen(app: AppState) {
             if (!app.store.settings.value.autoplay) { only = true; app.shortsNext = emptyList() } }
         // opened on a channel: its next Shorts, then the usual mix
         val have = list.mapTo(HashSet()) { it.id }
-        list.addAll(app.shortsNext.filter { it.id.isNotEmpty() && have.add(it.id) }); app.shortsNext = emptyList()
+        val following = app.shortsNext
+        app.shortsNext = emptyList()
+        list.addAll(app.unseenShorts(following).filter { have.add(it.id) })
         if (list.size < 5) more()
     }
     // a list that stops at each Short, not Compose's VerticalPager: its pages added while it scrolls ended the app
@@ -172,12 +174,18 @@ fun ShortsScreen(app: AppState) {
         if (to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
     }
 
+    LaunchedEffect(player) {
+        player.state.collect { st ->
+            if (current?.id == st.videoId) app.accountActivity.tick(st, Sys.nowMs())
+        }
+    }
     LaunchedEffect(pager) {
         // the page and the Short on it: the first Short arrives after the pager exists
         snapshotFlow { pager.currentPage to list.getOrNull(pager.currentPage) }.collect { (page, got) ->
             val v = got ?: return@collect
             if (current?.id == v.id) return@collect
             current?.let { runCatching { learnFrom(it) } }
+            app.accountActivity.stop()
             current = v
             if (page >= list.size - 4) scope.launch { more() }
             ahead(page)
@@ -185,8 +193,10 @@ fun ShortsScreen(app: AppState) {
                 val s = streamOf(v.id)
                 if (current?.id != v.id) return@collect
                 watchStart = Sys.nowMs()
+                app.accountActivity.start(v.copy(channelId = s.channelId.ifBlank { v.channelId }, author = s.author.ifBlank { v.author },
+                    lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec), "shorts")
                 val set = app.store.settings.value
-                player.load(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = v.thumb))
+                player.load(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = if (set.hideThumbs) "" else v.thumb))
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) { if (current?.id == v.id) current = null; throw e }
                 app.toast(if ((e as? YtError)?.kind == YtError.Kind.LOGIN) tr(BOT_CHECK) else e.message ?: tr("This video can't be played"))
@@ -208,6 +218,7 @@ fun ShortsScreen(app: AppState) {
         }
         onDispose {
             app.shortsKeys = null
+            app.accountActivity.stop()
             current?.let { runCatching { learnFrom(it) } }
             player.stop()
         }
@@ -291,7 +302,7 @@ private fun ShortPage(app: AppState, v: Video, s: Stream?, active: Boolean) {
     val player = app.player
     val st by player.state.collectAsState()
     val lib by app.store.lib.state.collectAsState()
-    val full = s?.asVideo() ?: v
+    val full = s?.asVideo()?.copy(short = true) ?: v
     val liked = lib.likes.any { it.id == v.id }
     val disliked = v.id in lib.dislikes
     // a double tap's hearts, each where the finger was (a quick run of taps sends one each)

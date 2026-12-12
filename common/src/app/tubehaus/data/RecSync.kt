@@ -5,6 +5,9 @@ import app.tubehaus.engine.Net
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
 import app.tubehaus.rec.Learn
+import app.tubehaus.rec.filterItalianWords
+import app.tubehaus.rec.italianStopWord
+import app.tubehaus.rec.withoutItalianStops
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
@@ -70,18 +73,18 @@ object RecSync {
     /** one viewing as the server's /yt/rec/sig takes it; null when it can't count */
     fun event(v: Video, keywords: List<String>, watched: Double, length: Double, liked: Boolean, disliked: Boolean,
               short: Boolean, nowMs: Long = Sys.nowMs()): JsonObject? {
-        if (!Watched.isValidVideoId(v.id)) return null
+        if (v.music || !Watched.isValidVideoId(v.id)) return null
         val len = length.toLong().coerceIn(0, 86400)
-        if (!short && len in 1..180) return null      // a Short opened as a video: the server leaves it out too
         return buildJsonObject {
-            put("kind", if (short) "short" else "long")
+            put("kind", if (short || v.short) "short" else "long")
             put("id", v.id)
             put("ev", "a:${v.id}:$nowMs")
             put("at", nowMs / 1000)
             if (v.channelId.startsWith("UC")) put("authorId", v.channelId)
             put("author", v.author.take(100))
             put("title", v.title.take(300))
-            if (keywords.isNotEmpty()) put("keywords", JsonArray(keywords.take(15).map(::JsonPrimitive)))
+            val tags = keywords.take(15).filterNot { italianStopWord(it.trim().removePrefix("#")) }
+            if (tags.isNotEmpty()) put("keywords", JsonArray(tags.map(::JsonPrimitive)))
             put("watched", round(watched.coerceIn(0.0, 86400.0) * 10) / 10)
             put("len", len)
             if (liked) put("liked", true)
@@ -165,7 +168,8 @@ object RecSync {
         // what was seen stays joined, and what is only kept here (related videos, hidden ones, times of day) as it is;
         // it fades from now on: put away, it didn't age, and the times of day already did against the account's;
         // the searches made meanwhile went with the account's words, so they go with them
-        fun back(t: Taste) = t.copy(ch = own.ch, kw = own.kw, names = own.names, searched = emptyMap(), decayed = now, resetAt = -1)
+        fun back(t: Taste) = t.copy(ch = own.ch, kw = own.kw, names = own.names, searched = emptyMap(),
+            manualTopics = own.manualTopics, archivedTerms = own.archivedTerms, decayed = now, resetAt = -1, formats = null).filterItalianWords()
         // the main profile is in use, or waits while another one is
         if (store.settings.value.profile.isEmpty()) store.taste.update(::back)
         else store.profiles.update { m -> m[""]?.let { m + ("" to back(it)) } ?: m }
@@ -248,14 +252,15 @@ object RecSync {
     }
 
     /** what of a taste is the account's while synced */
-    private fun own(t: Taste) = Taste(ch = t.ch, kw = t.kw, names = t.names, decayed = t.decayed)
+    private fun own(t: Taste) = Taste(ch = t.ch, kw = t.kw, names = t.names, decayed = t.decayed,
+        manualTopics = t.manualTopics, archivedTerms = t.archivedTerms)
 
     private fun scores(e: JsonElement?, ok: (String) -> Boolean): Map<String, Double> =
         (e as? JsonObject).orEmpty().mapNotNull { (k, v) -> num(v)?.takeIf { ok(k) }?.let { k to it.coerceIn(-CAP, CAP) } }.toMap()
 
     private fun channel(k: String) = UC.matches(k)
     // (the server's genre: words are for the web's Shorts; its tags keep a few that say nothing about a video)
-    private fun word(k: String) = k.length in 1..60 && !k.startsWith("genre:") && k !in Learn.STOP
+    private fun word(k: String) = k.length in 1..60 && !k.startsWith("genre:") && k !in Learn.STOP && !italianStopWord(k, stored = true)
 
     /** what was seen here and there, the newest 3000 */
     private fun seen(mine: Map<String, Long>, e: JsonElement?): Map<String, Long> {
@@ -279,18 +284,56 @@ object RecSync {
      * sync, and goes when the account started over since the last sync (from another device or the web).
      */
     fun takeOver(t: Taste, sh: JsonObject, now: Long): Taste {
-        val ch = scores(sh["ch"], ::channel)
+        // Old servers publish only a combined profile. With separation enabled, never fall back
+        // to those combined scores or let them overwrite the dedicated video and Shorts tables.
+        val split = sh["format_profiles_v1"] as? JsonObject
+        val main = if (split == null) sh else split["long"] as? JsonObject ?: JsonObject(emptyMap())
+        val personal = sh["personal_v4"] as? JsonObject
+        fun exclusions(kind: String): Set<String> {
+            if (split == null || personal == null) return emptySet()
+            // Read the whole exclusion list, not the top scoring or currently visible interests.
+            val removed = (personal["removed_$kind"] as? JsonArray).orEmpty().mapNotNull { item ->
+                (item as? JsonPrimitive)?.takeIf { it.isString }?.content
+            }
+            val paused = (personal[kind] as? JsonObject).orEmpty().filterValues { it == kotlinx.serialization.json.JsonNull }.keys
+            return (removed + paused).asSequence().map { it.trim().lowercase() }.filter { it.length in 1..60 }.toSet()
+        }
+        val excludedLong = exclusions("long")
+        val excludedShort = exclusions("short")
+        val ch = scores(main["ch"], ::channel)
         val at = maxOf(num(sh["decayed"])?.toLong() ?: now, t.decayed)
         val f = if (t.decayed == 0L) 1.0 else Learn.fade((at - t.decayed) / 86400.0)
         fun aged(m: Map<String, Double>) = if (f == 1.0) m else m.mapValues { it.value * f }.filterValues { abs(it) >= 0.05 }
         // (-1: the first sync, which only notes when the account last started over)
         val resetAt = num(sh["resetAt"])?.toLong() ?: 0L
         val over = t.resetAt in 0 until resetAt
-        val searched = if (over) emptyMap() else aged(t.searched)
-        val kw = scores(sh["kw"], ::word).toMutableMap()
+        val searched = if (over) emptyMap() else aged(t.searched.withoutItalianStops()) - excludedLong
+        val kw = scores(main["kw"]) { word(it) && it !in excludedLong }.toMutableMap()
+        // A locally chosen topic may be absent from the account's automatically learned scores.
+        val manual = if (over) emptySet() else t.manualTopics.intersect(t.kw.keys) - excludedLong
+        for (w in manual) if (w !in kw) kw[w] = t.kw.getValue(w)
         for ((w, b) in searched) if (word(w)) kw[w] = (kw[w] ?: 0.0).let { s -> minOf(s + b, maxOf(s, 4.0)) }
-        return t.copy(ch = ch, kw = kw, names = names(sh["names"], ch.keys), seen = seen(t.seen, sh["seen"]),
-            kwTime = if (over) emptyMap() else t.kwTime.mapValues { aged(it.value) }, searched = searched, decayed = at,
+        val formats = split?.let {
+            fun read(value: JsonElement?, excluded: Set<String>): FormatScores {
+                val lane = value as? JsonObject ?: return FormatScores()
+                val channels = scores(lane["ch"], ::channel)
+                return FormatScores(channels, scores(lane["kw"]) { word(it) && it !in excluded }, names(lane["names"], channels.keys))
+            }
+            val history = split["history"] as? JsonObject
+            val times = if (over) emptyMap() else t.formats?.shorts?.kwTime.orEmpty()
+                .mapValues { aged(it.value.withoutItalianStops()) - excludedShort }
+            FormatProfiles(
+                shorts = read(split["short"], excludedShort).copy(kwTime = times, decayed = at),
+                videoHistory = read(history?.get("long"), excludedLong),
+                shortsHistory = read(history?.get("short"), excludedShort),
+                excludedLong = excludedLong, excludedShort = excludedShort,
+                importedAt = num(split["at"])?.toLong() ?: now,
+            )
+        }
+        val changedFormat = (formats == null) != (t.formats == null)
+        return t.copy(ch = ch, kw = kw, names = names(main["names"], ch.keys), seen = seen(t.seen, sh["seen"]),
+            formats = formats, kwTime = if (over || changedFormat) emptyMap() else t.kwTime.mapValues { aged(it.value.withoutItalianStops()) - excludedLong },
+            searched = searched, decayed = at, manualTopics = manual,
             resetAt = maxOf(resetAt, t.resetAt))
     }
 

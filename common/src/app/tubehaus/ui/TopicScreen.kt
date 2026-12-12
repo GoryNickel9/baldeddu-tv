@@ -1,8 +1,15 @@
 package app.tubehaus.ui
 
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
@@ -78,29 +85,80 @@ fun TopicScreen(app: AppState, key: String) {
     }
 }
 
-/**
- * The phone's tabs under the top bar, as in YouTube's app: Home, Subscriptions, Music, Live and
- * More (the other topics). With the home feed turned off (focus) only Home and Subscriptions stay.
- */
+@Composable
+private fun HomeFilters(app: AppState) {
+    val lib by app.store.lib.state.collectAsState()
+    val choices = remember(lib.groups) { homeChoices(lib.groups) }
+    val state = rememberLazyListState()
+    val selected = app.homeChoice
+    LaunchedEffect(choices, selected) {
+        val index = choices.indexOf(selected)
+        if (index >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == index }) state.scrollToItem(index)
+    }
+    LazyRow(Modifier.fillMaxWidth(), state = state, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = if (LocalCompact.current) 12.dp else 16.dp, vertical = 6.dp)) {
+        items(choices, key = { if (it.group == null) "mode:${it.mode}" else "group:${it.group}" }) { choice ->
+            Chip(selected == choice, onClick = { HomeCtl.show(app, choice) }, label = choice.label())
+        }
+    }
+}
+
+@Composable
+private fun TopicMenu(app: AppState, includeTop: Boolean, close: () -> Unit, create: () -> Unit) {
+    for (topic in TOPICS.keys) if (includeTop || topic !in TOP_TOPICS) DropdownMenuItem(
+        text = { Text(tr(topic)) }, onClick = { close(); app.go(Screen.Topic(topic)) },
+        modifier = Modifier.padding(end = 24.dp),
+    )
+    for (feed in app.store.settings.value.feeds) DropdownMenuItem(
+        text = { Text(feed.name) }, leadingIcon = { Icon(Sym.Feed.outline, null) },
+        onClick = { close(); app.go(Screen.Feed(feed.name)) },
+    )
+    DropdownMenuItem(text = { Text(tr("New custom feed")) }, leadingIcon = { Icon(Sym.Add.outline, null) },
+        onClick = { close(); create() })
+}
+
+/** Keep topics, feeds, region and profile reachable without mixing them into Home filters. */
+@Composable
+internal fun HomeActions(app: AppState) {
+    var open by remember { mutableStateOf(false) }
+    var create by remember { mutableStateOf(false) }
+    if (create) FeedDialog(app, null) { create = false }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Sym.Tune.outline, daText("Azioni Home", "Home actions")) }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text(tr("Refresh")) }, leadingIcon = { Icon(Sym.Replay.outline, null) },
+                onClick = { open = false; HomeCtl.fresh() })
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RegionPicker(app) { open = false; HomeCtl.changed() }
+                ProfilePicker(app) { open = false; HomeCtl.changed() }
+            }
+            HorizontalDivider()
+            TopicMenu(app, includeTop = true, close = { open = false }, create = { create = true })
+        }
+    }
+}
+
+/** Home has subscription filters. Other topic pages keep their navigation tabs. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TopTabs(app: AppState, rail: Boolean = false) {
     val root = app.stack.firstOrNull() ?: Screen.Home
     val discover = !app.store.settings.value.homeOff
-    // on Home itself one row for everything, as YouTube's: All and Discover (the feed),
-    // then the other pages, then where the feed comes from (region, taste profile)
-    val onHome = root == Screen.Home && discover && !app.store.settings.value.kids
+    if (root == Screen.Home && discover && !app.store.settings.value.kids) {
+        HomeFilters(app)
+        return
+    }
     val screens = buildList<Pair<Screen, String>> {
         // beside the side menu, Home and Subscriptions are in the menu already: not twice (#225)
-        if (!onHome && !rail) add(Screen.Home to tr("Home"))
+        if (!rail) add(Screen.Home to tr("Home"))
         if (!LocalCompact.current && !rail) add(Screen.Subs to tr("Subscriptions"))
         if (discover) for (k in TOP_TOPICS) add(Screen.Topic(k) to tr(k))
     }
     var more by remember { mutableStateOf(false) }
     var newFeed by remember { mutableStateOf(false) }
     if (newFeed) FeedDialog(app, null) { newFeed = false }
-    val open = screens.indexOfFirst { it.first == root }.let { if (onHome || (rail && it < 0)) -1 else it.coerceAtLeast(0) }
-    if (screens.isEmpty() && !onHome && !discover) return
+    val open = screens.indexOfFirst { it.first == root }.let { if (rail && it < 0) -1 else it.coerceAtLeast(0) }
+    if (screens.isEmpty() && !discover) return
     // pills in a row that scrolls sideways, the open one filled (the web 1.0's tabs)
     androidx.compose.foundation.layout.Row(
         Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState())
@@ -108,40 +166,12 @@ fun TopTabs(app: AppState, rail: Boolean = false) {
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
-        if (onHome) {
-            val mode = homeMode(app)
-            Chip(mode == 0, onClick = { HomeCtl.show(0) }, label = tr("All"))
-            Chip(mode == 2, onClick = { HomeCtl.show(2) }, label = tr("New to you"), icon = Sym.Bolt.outline)
-            Chip(mode == 1, onClick = { HomeCtl.show(1) }, label = tr("Discover"), icon = Sym.Explore.outline)
-        }
         screens.forEachIndexed { i, (s, label) -> TopTab(i == open, label) { app.go(s) } }
         if (discover) Box {
             TopTab(false, tr("More")) { more = true }
             DropdownMenu(more, onDismissRequest = { more = false }) {
-                for (k in TOPICS.keys) if (k !in TOP_TOPICS) DropdownMenuItem(
-                    text = { Text(tr(k)) },
-                    onClick = { more = false; app.go(Screen.Topic(k)) },
-                    modifier = Modifier.padding(end = 24.dp),
-                )
-                // your own feeds (YouTube's "custom feed"), and making one
-                for (f in app.store.settings.value.feeds) DropdownMenuItem(
-                    text = { Text(f.name) }, leadingIcon = { androidx.compose.material3.Icon(Sym.Feed.outline, null) },
-                    onClick = { more = false; app.go(Screen.Feed(f.name)) },
-                )
-                DropdownMenuItem(
-                    text = { Text(tr("New custom feed")) }, leadingIcon = { androidx.compose.material3.Icon(Sym.Add.outline, null) },
-                    onClick = { more = false; newFeed = true },
-                )
+                TopicMenu(app, includeTop = false, close = { more = false }, create = { newFeed = true })
             }
-        }
-        // the desktop keeps the row to the pages, as YouTube's site: region and profiles are in Settings, and All again is a fresh feed
-        if (onHome && (app.platform.touch || app.platform.tv)) {
-            // a thin line between the pages and the feed's own settings
-            Box(Modifier.width(1.dp).height(22.dp).background(MaterialTheme.colorScheme.outline))
-            RegionPicker(app) { HomeCtl.changed() }
-            ProfilePicker(app) { HomeCtl.changed() }
-            // a touch screen pulls the list down (or taps Home again) for a fresh one
-            if (!app.platform.touch || app.platform.tv) Chip(false, onClick = { HomeCtl.fresh() }, label = tr("Refresh"), icon = Sym.Replay.outline)
         }
     }
 }

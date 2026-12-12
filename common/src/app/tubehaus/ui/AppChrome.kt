@@ -175,17 +175,21 @@ internal fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = 
             if (depth > 1 && (!app.desk || page is Screen.Watch && app.stack.getOrNull(app.stack.size - 2) is Screen.Search)) {
                 IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
             }
-            if (!set.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
+            val homeActions = page == Screen.Home && depth == 1 && !set.homeOff && !set.kids
+            val tightHome = LocalCompact.current && homeActions
+            val logo = if (tightHome) Modifier.weight(1f) else Modifier
+            Logo(logo.clickable { app.go(Screen.Home) })
             // a computer: a search box in the middle of the bar, as on YouTube's website (a click opens search)
             if (!LocalCompact.current && !app.platform.touch && !app.platform.tv) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     DeskSearchBox(app, Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 24.dp))
                 }
             } else {
-                Spacer(Modifier.weight(1f))
+                if (!tightHome) Spacer(Modifier.weight(1f))
                 if (app.bellShown()) NotifBell(app)
                 IconButton(onClick = { app.go(Screen.Search()) }) { Icon(Sym.Search.outline, tr("Search")) }
             }
+            if (homeActions) HomeActions(app)
             // incognito on (#416): said in the bar on every page, a tap switches it off
             if (incognito) IconButton(onClick = { app.store.incognito.value = false; app.toast(tr("Incognito off")) }) {
                 Icon(Sym.Incognito.fill, tr("Turn off incognito"), tint = MaterialTheme.colorScheme.primary)

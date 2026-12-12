@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Sys
+import app.tubehaus.data.Watched
 import app.tubehaus.engine.Video
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -207,8 +208,10 @@ fun TvWatch(app: AppState) {
     }
     fun commitScrub() { scrub?.let { player.seekTo(it) }; scrub = null }
 
-    val upNext = remember(pb.queue, pb.details, v?.id) {
-        (pb.queue + (pb.details?.related?.filterIsInstance<Video>() ?: emptyList()))
+    val hideRelated = app.store.settings.state.collectAsState().value.hideRelated
+    val suggestions = if (hideRelated) emptyList() else pb.related?.items?.toList().orEmpty()
+    val upNext = remember(pb.queue, suggestions, v?.id, lib) {
+        (pb.queue + suggestions.filterIsInstance<Video>().filter { Watched.showRelated(lib, it, v?.id) })
             .distinctBy { it.id }.filter { it.id != v?.id && !it.short && !it.members }.take(30)
     }
     fun play(n: Video) {

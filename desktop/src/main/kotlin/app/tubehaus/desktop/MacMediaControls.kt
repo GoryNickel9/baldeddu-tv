@@ -91,7 +91,7 @@ class MacMediaControls(private val app: AppState, private val dir: File) {
         val song = pb.song
         val title = song?.title ?: pb.details?.title?.ifEmpty { null } ?: v.title
         val artist = song?.artist ?: pb.details?.author?.ifEmpty { null } ?: v.author
-        val art = song?.art?.ifEmpty { null } ?: v.thumbHigh
+        val art = song?.art?.ifEmpty { null } ?: if (app.store.settings.value.hideThumbs) "" else v.thumbHigh
         val rate = if (s.playing) s.speed.toDouble() else 0.0
         val key = listOf(v.id, title, artist, art, rate, s.durationMs)
         val now = System.currentTimeMillis()

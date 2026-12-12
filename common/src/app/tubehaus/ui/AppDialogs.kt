@@ -41,7 +41,7 @@ internal fun UpdateDialog(app: AppState, r: app.tubehaus.engine.Remote.Release) 
         text = {
             Column {
                 Text(tr("You have {v}.").replace("{v}", VERSION) + " " + tr(r.download?.let { "Download it and install it over this one; your library stays." } ?: "Pick the file for your system on the release page."))
-                if (r.notes.isNotEmpty()) {
+                if (app.platform.name != "android" && r.notes.isNotEmpty()) {
                     Text(tr("What's new"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
                     // focusable: a TV remote can reach the notes and scroll them
                     Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).focusable()) { NoteLines(r.notes) }
@@ -95,7 +95,9 @@ internal fun CrashDialog(app: AppState, report: String) {
         onDismissRequest = { app.crash = null },
         icon = { Icon(Sym.Comment.outline, null) },
         title = { Text(tr("TubeHaus closed unexpectedly")) },
-        text = { Text(tr("Last time TubeHaus closed on an error. Copy the report and paste it into a bug report on GitHub or Discord, so it can be fixed.")) },
+        text = if (app.platform.name == "android") null else ({
+            Text(tr("Last time TubeHaus closed on an error. Copy the report and paste it into a bug report on GitHub or Discord, so it can be fixed."))
+        }),
         confirmButton = { TextButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(report)); app.crash = null; app.toast(tr("Copied")) }) { Text(tr("Copy report")) } },
         dismissButton = { TextButton(onClick = { app.crash = null }) { Text(tr("No thanks")) } },
     )
@@ -128,6 +130,6 @@ internal fun ReminderDialog(app: AppState, msg: String) {
         title = { Text(tr("Wellbeing")) },
         text = { Text(msg) },
         confirmButton = { TextButton(onClick = { app.reminder = null }) { Text(tr("OK")) } },
-        dismissButton = { TextButton(onClick = { app.reminder = null; app.go(Screen.Stats) }) { Text(tr("Watch time")) } },
+        dismissButton = { TextButton(onClick = { app.reminder = null; app.go(Screen.Stats) }) { Text(daText("Statistiche", "Statistics")) } },
     )
 }

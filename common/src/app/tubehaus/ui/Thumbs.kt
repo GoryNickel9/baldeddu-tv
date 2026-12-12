@@ -82,7 +82,12 @@ fun Video.badge(): String {
 /** The line under a title; with thumbnails switched off it starts with the length they would show. */
 @Composable
 fun Video.details(app: AppState, calm: Boolean): String =
-    listOf(if (aiMarked(app, channelId)) tr("AI-made") else "", badge().takeIf { app.store.settings.value.hideThumbs } ?: "", subline(calm)).filter { it.isNotEmpty() }.joinToString(" · ")
+    listOf(
+        if (aiMarked(app, channelId)) tr("AI-made") else "",
+        if (app.store.settings.value.hideThumbs && rememberWatchUi(app, id).second) tr("Watched") else "",
+        badge().takeIf { app.store.settings.value.hideThumbs }.orEmpty(),
+        subline(calm),
+    ).filter { it.isNotEmpty() }.joinToString(" · ")
 
 /**
  * A channel's picture for a card whose list came without one (YouTube leaves it out of many lists):
@@ -120,9 +125,11 @@ private object ChannelAvatars {
 
 internal fun watchedMenuLabel(watched: Boolean): String = tr(if (watched) "Mark as not watched" else "Mark as watched")
 
+internal val LocalWatchedIds = androidx.compose.runtime.compositionLocalOf<Set<String>> { emptySet() }
+
 @Composable
-internal fun rememberWatchUi(app: AppState, videoId: String): Pair<Float?, Boolean> =
-    remember(videoId, app.store) {
+internal fun rememberWatchUi(app: AppState, videoId: String): Pair<Float?, Boolean> {
+    val state = remember(videoId, app.store) {
         app.store.lib.state.map { lib ->
             Watched.progressFraction(lib.pos[videoId]) to Watched.isWatched(lib, videoId)
         }.distinctUntilChanged()
@@ -131,6 +138,8 @@ internal fun rememberWatchUi(app: AppState, videoId: String): Pair<Float?, Boole
             Watched.progressFraction(lib.pos[videoId]) to Watched.isWatched(lib, videoId)
         },
     ).value
+    return state.first to (state.second || videoId in LocalWatchedIds.current)
+}
 
 @Composable
 internal fun BoxScope.WatchedBadge(tv: Boolean, compact: Boolean = false) {
@@ -147,9 +156,23 @@ internal fun BoxScope.WatchedBadge(tv: Boolean, compact: Boolean = false) {
     }
 }
 
+/** Posters outside the full card layout follow the same no-original rule, even while buffering. */
+@Composable
+internal fun VideoCover(v: Video, app: AppState, modifier: Modifier, high: Boolean = false) {
+    val prefs by app.store.settings.state.collectAsState()
+    if (prefs.hideThumbs) ArrowOnlyThumb(v, app, modifier)
+    else Img(if (high) v.thumbHigh else v.thumb, modifier)
+}
+
 /** Thumbnail with the length badge and a red bar for how much you've watched. */
 @Composable
 fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int = 16) {
+    val prefs by app.store.settings.state.collectAsState()
+    if (prefs.hideThumbs) {
+        // Keep duration and watched state next to the title. No image space is reserved on failure.
+        ArrowOnlyThumb(v, app, modifier.aspectRatio(16f / 9f).clip(Round(rounded.dp)))
+        return
+    }
     val (progress, watched) = rememberWatchUi(app, v.id)
     val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
@@ -164,7 +187,6 @@ fun Thumb(v: Video, app: AppState, modifier: Modifier = Modifier, rounded: Int =
             Img(art, Modifier.fillMaxHeight().aspectRatio(1f).align(Alignment.Center))
         } else Img(v.thumb, Modifier.fillMaxSize())
         // DeArrow's frame laid over YouTube's picture: it shows once it has loaded, and not at all if it can't
-        val prefs by app.store.settings.state.collectAsState()
         DeArrowFrame(v, app, hovered)
         HoverPreview(v, app, hovered && !(prefs.dearrow && prefs.arrow.hover))
         if (watched) WatchedBadge(tv = LocalPlatform.current.tv, compact = rounded < 12)

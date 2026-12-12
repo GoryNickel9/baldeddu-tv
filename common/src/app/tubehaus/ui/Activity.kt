@@ -92,7 +92,7 @@ private val HISTORY_KINDS = listOf("All", "Videos", "Shorts", "Live")
 
 private fun Meta.kind(): String = when {
     live -> "Live"
-    len in 1..60 -> "Shorts"
+    short -> "Shorts"
     else -> "Videos"
 }
 
@@ -331,7 +331,6 @@ private fun NotifHeading(text: String) {
 @Composable
 private fun NotifRow(v: Video, app: AppState, unread: Boolean) {
     val c = MaterialTheme.colorScheme
-    val hide = app.store.settings.value.hideThumbs
     Row(
         Modifier.fillMaxWidth().clickable { app.watch(v) }.padding(start = 4.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.Top,
@@ -357,7 +356,7 @@ private fun NotifRow(v: Video, app: AppState, unread: Boolean) {
             )
             Text(ago(v.publishedAt), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         }
-        if (!hide) Thumb(v, app, Modifier.width(120.dp), rounded = 8)
+        Thumb(v, app, Modifier.width(120.dp), rounded = 8)
         VideoMenu(v, app)
     }
 }

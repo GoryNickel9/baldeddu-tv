@@ -132,12 +132,7 @@ fun LearnedScreen(app: AppState) {
             if (t.hiddenChannels.isNotEmpty()) {
                 item { SectionTitle(tr("Channels you hid")) }
                 items(t.hiddenChannels, key = { "h$it" }) { cid ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t.names[cid] ?: cid, Modifier.weight(1f))
-                        TextButton(onClick = {
-                            app.store.taste.update { x -> x.copy(hiddenChannels = x.hiddenChannels - cid, ch = x.ch - cid) }
-                        }) { Text(tr("Show again")) }
-                    }
+                    HiddenChannel(app, cid, t.names[cid] ?: cid)
                 }
             }
         }
@@ -171,6 +166,18 @@ fun LearnedScreen(app: AppState) {
         confirmButton = { TextButton(onClick = { Learn.reset(app.store); RecSync.reset(app.store); app.rec.clearCache(); confirm = false }) { Text(tr("Start over")) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel")) } },
     )
+}
+
+@Composable
+internal fun HiddenChannel(app: AppState, id: String, name: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, Modifier.weight(1f))
+        TextButton(onClick = {
+            app.store.taste.update { it.copy(hiddenChannels = it.hiddenChannels - id, ch = it.ch - id) }
+            app.rec.clearCache()
+            clearHome()
+        }) { Text(tr("Show again")) }
+    }
 }
 
 @Composable

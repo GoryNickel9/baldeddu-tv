@@ -15,6 +15,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Canvas as ImageCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
@@ -713,6 +717,25 @@ class MpvPlayer : VideoPlayer {
         if (vf == vfNow) return
         vfNow = vf
         set("vf", vf)
+    }
+
+    /** Sample the display image on the UI thread, where replaced mpv images are released.
+     * Only the small colour wash survives the draw. No full-size copy or screenshot file. */
+    override suspend fun frame(): ImageBitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+        if (closing || holdFrames) return@withContext null
+        val image = front ?: return@withContext null
+        val sample = ImageBitmap(96, 54)
+        ImageCanvas(sample).nativeCanvas.drawImageRect(
+            image, Rect.makeWH(image.width.toFloat(), image.height.toFloat()),
+            Rect.makeWH(sample.width.toFloat(), sample.height.toFloat()), sampling, null, true,
+        )
+        // Average a small grid rather than producing mipmaps of the entire video.
+        val wash = ImageBitmap(8, 5)
+        ImageCanvas(wash).drawImageRect(
+            sample, dstSize = IntSize(wash.width, wash.height),
+            paint = Paint().apply { filterQuality = FilterQuality.Medium },
+        )
+        wash
     }
 
     /** mpv's screenshot of the video alone (no captions), at its own size */

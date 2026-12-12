@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import app.tubehaus.engine.linkedVideo
+
 import kotlin.concurrent.Volatile
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.readTextOrNull
@@ -124,13 +126,20 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
 
     /** full screen on a wide screen: the comments beside the video */
     var fsComments by mutableStateOf(false)
-    /** Home shows things outside what you usually watch */
-    var discover by mutableStateOf(store.settings.value.homeStart == 1)
-    /** Home leaves out subscribed channels and what was watched ("New to you", as YouTube's chip) */
-    var newToYou by mutableStateOf(store.settings.value.homeStart == 2)
+    /** Home's current filter survives a trip to a video without changing the saved start page. */
+    internal var homeDefault = store.settings.value.homeStart
+    internal var homeChoice by mutableStateOf(HomeChoice(homeDefault))
+    val discover get() = homeChoice.mode == 1
+    val newToYou get() = homeChoice.mode == 2
+    val subscriptionsOnly get() = homeChoice.mode == 3
 
     /** the library shared with a TubeHaus server, when one is connected in Settings */
-    val sync: app.tubehaus.data.ServerSync by lazy { parent?.sync ?: app.tubehaus.data.ServerSync(store, scope) }
+    val sync: app.tubehaus.data.ServerSync by lazy {
+        parent?.sync ?: app.tubehaus.data.ServerSync(store, scope).also {
+            if (platform.name == "android") it.startPreferenceSync()
+        }
+    }
+    internal val accountActivity by lazy { AccountActivity(this) }
     private val watchedBusy = HashSet<String>()
 
     fun setWatched(v: Video, watched: Boolean) {
@@ -408,6 +417,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** [title]: the name of the list [queue] comes from, shown above it on the watch page; [before]: the videos ahead of
      *  [v] in that list (one picked from the middle of it), there in the list's box too */
     fun watch(v: Video, queue: List<Video> = emptyList(), title: String? = null, before: List<Video> = emptyList()) {
+        if (current == Screen.Home) accountActivity.home(v, opened = true)
         // a middle click: in a window of its own
         if (NewWindow.next && !v.short) { NewWindow.next = false; if (platform.newWindow(v, queue)) return }
         // a Short plays upright in the Shorts player, as on YouTube, not in the wide video page
@@ -445,7 +455,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         scope.launch {
             val r = runCatching { YouTube.resolve(u) }.getOrNull()
             when (r?.first) {
-                "video" -> watch(Video(r.second, ""))
+                "video" -> watch(linkedVideo(r.second, u))
                 "playlist" -> go(Screen.Playlist(r.second))
                 "channel" -> go(Screen.Channel(r.second))
                 else -> platform.openExternal(u)

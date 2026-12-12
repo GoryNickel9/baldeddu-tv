@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import app.tubehaus.engine.Channel
 import app.tubehaus.engine.Comment
 import app.tubehaus.engine.Playlist
+import app.tubehaus.data.Watched
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import kotlinx.coroutines.launch
@@ -154,7 +155,7 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
 }
 
 /** big: phones show related videos as full-width cards, wide screens as rows with larger pictures */
-internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.dp, heading: Boolean = false) {
+internal fun LazyListScope.related(app: AppState, library: app.tubehaus.data.Library, big: Boolean, thumb: Dp = 200.dp, heading: Boolean = false) {
     val pb = app.playback
     val queue = pb.queue
     // the list that is playing (a playlist, a Mix, your queue) gets a box of its own above the related videos
@@ -166,7 +167,10 @@ internal fun LazyListScope.related(app: AppState, big: Boolean, thumb: Dp = 200.
     val d = pb.details ?: run { items(4) { BoneVideo(big, thumb) }; return }
     val pages = pb.related
     val hidden = app.store.taste.value.hiddenChannels.toSet()
-    items((pages?.items ?: d.related).filter { !(app.noShorts && it is Video && it.short) && !(it is Video && it.channelId in hidden) }, key = { "r" + it.id }, contentType = { kindOf(it) }) {
+    val visible = (pages?.items ?: d.related).filter {
+        it !is Video || (!(app.noShorts && it.short) && it.channelId !in hidden && Watched.showRelated(library, it, pb.video?.id))
+    }
+    items(visible, key = { "r" + it.id }, contentType = { kindOf(it) }) {
         when (it) {
             is Video -> if (big) VideoCard(it, app) else VideoRow(it, app, thumbWidth = thumb)
             is Playlist -> PlaylistRow(it, app)

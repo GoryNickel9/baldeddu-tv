@@ -64,10 +64,9 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
         val r = runCatching { Vtt.lines(Net.get(url)) }.getOrNull()
         if (r == null) failed = true else { transcripts[url] = r; lines = r }
     }
-    // a word tapped in "at a glance" arrives already searched for
-    var q by remember { mutableStateOf(pb.transcriptSearch.also { pb.transcriptSearch = "" }) }
+    var q by remember { mutableStateOf("") }
     // Ask AI (#314): with an AI set up, the panel can turn into a conversation about the video
-    val aiOn = app.store.settings.state.collectAsState().value.aiUrl.isNotBlank()
+    val aiOn = app.platform.name != "android" && app.store.settings.state.collectAsState().value.aiUrl.isNotBlank()
     var ai by remember(s?.id) { mutableStateOf(false) }
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {

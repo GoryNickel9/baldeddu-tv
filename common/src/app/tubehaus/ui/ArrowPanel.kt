@@ -151,7 +151,7 @@ internal fun ArrowPanel(app: AppState, v: Video) {
                 for (t in frames) {
                     val orig = t.at("original").bool
                     val sec = if (orig) null else t.at("timestamp").str?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: continue
-                    val url = if (sec != null && a.remote(app.current is Screen.Watch || app.playback.video?.id == v.id) && !settings.hideThumbs)
+                    val url = if (sec != null && a.remote(app.current is Screen.Watch || app.playback.video?.id == v.id) && (!settings.hideThumbs || settings.dearrowThumbs))
                         DeArrow.thumbUrl(v.id, sec, ArrowPolicy.server(a.thumbServer) ?: ArrowOptions().thumbServer) else null
                     Candidate(ArrowVote("${t.at("votes").int} · " + (if (orig) original else "$sec s"), seconds = sec, original = orig), true, url) { vote = it }
                 }

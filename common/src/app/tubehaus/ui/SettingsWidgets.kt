@@ -63,8 +63,9 @@ private fun Words(title: String, sub: String, modifier: Modifier) {
 }
 
 @Composable
-internal fun SItem(title: String, sub: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+internal fun SItem(title: String, sub: String, onClick: (() -> Unit)? = null) {
+    val action = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).then(action).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
         Words(title, sub, Modifier.fillMaxWidth())
     }
 }

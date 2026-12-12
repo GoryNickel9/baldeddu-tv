@@ -113,6 +113,41 @@ class ServerSyncRecTest {
     }
 
     private fun obj(text: String) = storeJson.parseToJsonElement(text) as JsonObject
+
+    @Test fun preferenceExchangeSendsOnlyCommonOptionsAndMergesIndividualChanges() = env { srv, store, sync ->
+        val route = "POST /api/p/yt/preferences"
+        store.settings.update { it.copy(lang = "it", homeHidden = listOf("greeting"), serverPass = "private") }
+        srv.routes[route] = 200 to """{"account":"alice","values":{"dearrowThumbs":false,"daLines":5,"quality":"720","homeShorts":false,"serverPass":"other"}}"""
+        sync.exchangePreferences()
+        val sent = obj(srv.sent(route).single().second)["seed"] as JsonObject
+        assertTrue("daFallback" in sent)
+        assertFalse(sent.keys.any { it in setOf("serverToken", "serverPass", "daDataServer", "daPrivateVotes", "kidsPin") })
+        val s = store.settings.value
+        assertFalse(s.dearrowThumbs)
+        assertEquals(5, s.arrow.lines)
+        assertEquals(720, s.maxHeight)
+        assertEquals("private", s.serverPass)
+        assertEquals(listOf("greeting", "shorts"), s.homeHidden)
+        store.settings.update { it.copy(autoplay = false) }
+        sync.exchangePreferences()
+        assertEquals(obj("""{"autoplay":false}"""), obj(srv.sent(route).last().second)["changes"])
+        store.settings.update { it.copy(syncPreferences = false) }
+        sync.exchangePreferences()
+        assertEquals(2, srv.sent(route).size)
+    }
+
+    @Test fun switchedAccountOrNewLocalEditWinsOverLatePreferences() = env { srv, store, sync ->
+        val route = "POST /api/p/yt/preferences"
+        srv.routes[route] = 200 to """{"account":"alice","values":{"quality":"480","autoplay":false}}"""
+        srv.seen = { store.settings.update { it.copy(maxHeight = 720) } }
+        sync.exchangePreferences()
+        assertEquals(720, store.settings.value.maxHeight)
+        assertFalse(store.settings.value.autoplay)
+        srv.seen = { store.settings.update { it.copy(recAccount = "bob", autoplay = true) } }
+        sync.exchangePreferences()
+        assertTrue(store.settings.value.autoplay)
+        assertEquals(720, store.settings.value.maxHeight)
+    }
     private fun shorts(text: String) = obj(text)["shorts"] as JsonObject
     private fun scores(o: JsonObject, key: String) = (o[key] as JsonObject).mapValues { it.value.jsonPrimitive.double }
     /** [text] with some of its "shorts" (and of the rest) replaced */

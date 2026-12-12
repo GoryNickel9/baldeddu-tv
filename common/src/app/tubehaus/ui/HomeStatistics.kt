@@ -1,0 +1,283 @@
+package app.tubehaus.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.tubehaus.data.Settings
+import app.tubehaus.engine.Sys
+import app.tubehaus.engine.Net
+import app.tubehaus.engine.obj
+import app.tubehaus.engine.parse
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.*
+import kotlin.math.roundToInt
+
+/** Account totals come from devices reporting events. No viewing events are sent by this screen. */
+internal fun homeMetricRows(stats: JsonObject): List<Pair<String, String>> {
+    fun count(key: String) = (stats[key] as? JsonPrimitive)?.longOrNull?.coerceAtLeast(0) ?: 0L
+    fun ratio(key: String, total: String, factor: Int = 100): String {
+        val n = count(total)
+        if (n == 0L) return "—"
+        return "${(count(key).toDouble() * factor / n).roundToInt()}%"
+    }
+    return listOf(
+        daText("Video mostrati in Home", "Home impressions") to count("shown").toString(),
+        daText("Aperti dalla Home", "Opened from Home") to ratio("opened", "shown"),
+        daText("Già proposti", "Repeated suggestions") to ratio("repeat", "shown"),
+        daText("Probabile italiano in Home", "Likely Italian on Home") to ratio("italian", "shown"),
+        daText("Canali distinti in Home", "Distinct Home channels") to count("channels").toString(),
+        daText("Video lunghi · quota media vista", "Long videos · mean watched") to ratio("longPercent", "longViews", 1),
+        daText("Video lunghi visti almeno all’80%", "Long videos watched at least 80%") to ratio("longComplete", "longViews"),
+        daText("Shorts visti almeno all’80%", "Shorts watched at least 80%") to ratio("shortComplete", "shortViews"),
+        daText("Shorts saltati", "Shorts skipped") to ratio("swipes", "shortViews"),
+        daText("Shorts ripetuti almeno due volte", "Shorts looped at least twice") to count("loops").toString(),
+    )
+}
+
+internal object StatsConsent {
+    private val cache = Sys.concurrentMap<Triple<String, String, String>, Boolean>()
+    fun account(s: Settings) = s.recAccount?.takeIf {
+        it.isNotBlank() && s.server.isNotBlank() && !s.kids && s.profile.isEmpty() &&
+            (s.serverToken.isNotBlank() || s.serverUser.isNotBlank())
+    }?.let { Triple(s.server, s.serverUser, it) }
+
+    fun allowed(s: Settings): Boolean = account(s)?.let { cache[it] != false } ?: false
+    fun update(s: Settings, enabled: Boolean) {
+        account(s)?.let { cache[it] = enabled }
+    }
+}
+
+private fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.booleanOrNull
+private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+private fun JsonObject.count(key: String) = (get(key) as? JsonPrimitive)?.longOrNull?.coerceAtLeast(0) ?: 0L
+private fun duration(seconds: Long): String = when {
+    seconds < 60 -> "${seconds}s"
+    else -> minutesText(seconds / 60)
+}
+internal fun statPercentage(amount: Long, denominator: Long) =
+    if (denominator <= 0) "—" else "${(amount * 100.0 / denominator).roundToInt()}%"
+
+private fun periods() = listOf(
+    "today" to tr("Today"), "7d" to daText("7 giorni", "7 days"),
+    "30d" to daText("30 giorni", "30 days"), "12m" to daText("12 mesi", "12 months"),
+    "all" to daText("Tutto", "All time"),
+)
+
+internal fun statsDevices(data: JsonObject?, local: String): List<Pair<String, String>> {
+    val devices = linkedMapOf("" to daText("Tutti i dispositivi", "All devices"),
+        local to daText("Questo dispositivo", "This device"))
+    for (entry in data?.get("devices") as? JsonArray ?: emptyList()) {
+        val row = entry.obj ?: continue
+        val id = row.string("id")?.takeIf(statsDevicePattern::matches) ?: continue
+        if (id in devices) continue
+        val name = row.string("name")?.trim()?.takeIf { it.isNotBlank() }?.take(48) ?: daText("Dispositivo", "Device")
+        devices[id] = "$name · ${id.take(4)}"
+    }
+    return devices.toList()
+}
+
+internal fun statsQuery(period: String, device: String): String {
+    require(periods().any { it.first == period })
+    require(device.isEmpty() || statsDevicePattern.matches(device))
+    return "?period=$period" + if (device.isEmpty()) "" else "&device=$device"
+}
+
+/** Check the account before the request and again before publishing any returned data. */
+private suspend fun requestStats(app: AppState, s: Settings, period: String?, enabled: Boolean? = null, device: String = ""): JsonObject {
+    val owner = checkNotNull(StatsConsent.account(s))
+    val endpoint = checkNotNull(app.sync.endpoint())
+    fun sameAccount() = !app.store.incognito.value && StatsConsent.account(app.store.settings.value) == owner &&
+        app.sync.endpoint() == endpoint
+    require(sameAccount())
+    val (base, headers) = endpoint
+    val url = "$base/api/p/yt/stats"
+    val result = if (enabled == null) Net.get(if (period == null) "$url?control=1" else url + statsQuery(period, device), headers)
+    else Net.post(url, buildJsonObject { put("account", owner.third); put("enabled", enabled) }.toString(), headers)
+    val data = checkNotNull(parse(result).obj)
+    check(sameAccount() && data.string("account") == owner.third)
+    val active = checkNotNull(data.flag("enabled"))
+    if (enabled != null) check(active == enabled)
+    else if (period != null) check(data.string("period") == period && data.string("device").orEmpty() == device && data["totals"].obj != null)
+    StatsConsent.update(s, active)
+    return data
+}
+
+@Composable
+private fun StatsSession(app: AppState, s: Settings, content: @Composable () -> Unit) {
+    val owner = StatsConsent.account(s)
+    val privateTab by app.store.incognito.collectAsState()
+    when {
+        privateTab -> Note(daText("Statistiche non disponibili in incognito.", "Statistics are unavailable in incognito."))
+        owner == null || !app.sync.connected -> Note(daText("Accedi con il profilo principale per vedere le statistiche dell’account.",
+            "Sign in with the main profile to view account statistics."))
+        else -> key(owner) { content() }
+    }
+}
+
+@Composable
+internal fun StatsPrivacy(app: AppState, s: Settings) = StatsSession(app, s) {
+    var enabled by remember { mutableStateOf<Boolean?>(null) }
+    var requested by remember { mutableStateOf<Boolean?>(null) }
+    var pending by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(pending) {
+        if (!pending) return@LaunchedEffect
+        failed = false
+        try {
+            enabled = requestStats(app, s, null, requested).flag("enabled")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        } finally {
+            requested = null
+            pending = false
+        }
+    }
+    Column {
+        Toggle(daText("Raccogli statistiche dell’account", "Collect account statistics"),
+            daText("Vale su tutti i dispositivi. Le sessioni in incognito sono escluse.",
+                "Applies across devices. Incognito sessions are excluded."),
+            enabled ?: false, enabled = !pending && enabled != null) { requested = it; pending = true }
+        if (failed) SItem(daText("Impossibile verificare la preferenza", "Could not verify preference"), tr("Retry")) {
+            pending = true
+        }
+    }
+}
+
+@Composable
+internal fun HomeStatistics(app: AppState, s: Settings) = StatsSession(app, s) {
+    var tab by rememberSaveable { mutableStateOf("overview") }
+    var period by rememberSaveable { mutableStateOf("7d") }
+    var retry by remember { mutableIntStateOf(0) }
+    val local = remember { app.store.statsDevice(s.server, checkNotNull(s.recAccount)) }
+    var device by remember { mutableStateOf("") }
+    var devices by remember { mutableStateOf(statsDevices(null, local)) }
+    var result by remember(period, device, retry) { mutableStateOf<JsonObject?>(null) }
+    var failed by remember(period, device, retry) { mutableStateOf(false) }
+    LaunchedEffect(period, device, retry) {
+        try {
+            val report = requestStats(app, s, period, device = device)
+            devices = statsDevices(report, local)
+            result = report
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        SettingsTabs(tab, listOf("overview" to daText("Panoramica", "Overview"), "habits" to daText("Abitudini", "Habits"),
+            "channels" to tr("Channels"), "algorithm" to daText("Algoritmo", "Algorithm"),
+            "features" to daText("Funzionalità", "Features"))) { tab = it }
+        Choice(daText("Periodo", "Period"), periods().first { it.first == period }.second, periods()) { period = it }
+        Choice(daText("Dispositivo", "Device"), devices.firstOrNull { it.first == device }?.second
+            ?: daText("Dispositivo", "Device") + " · " + device.take(4), devices) { device = it }
+        val model = result
+        when {
+            failed -> SItem(daText("Statistiche non disponibili", "Statistics unavailable"), tr("Retry")) { retry++ }
+            model == null -> Note(daText("Caricamento…", "Loading…"))
+            else -> {
+                if (model.flag("enabled") != true) Note(daText(
+                    "Raccolta disattivata. Restano visibili i dati precedenti. Per riattivarla, vai in I tuoi dati → Privacy.",
+                    "Collection is off. Previous activity remains visible. To resume, go to Your data → Privacy.",
+                ))
+                StatsReport(model, tab)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Metric(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
+        Text(value, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+private fun TimeBars(label: String, labels: List<String>, data: JsonArray?) {
+    val values = labels.indices.map { ((data?.getOrNull(it) as? JsonPrimitive)?.longOrNull ?: 0L).coerceAtLeast(0L) }
+    Group(label)
+    val max = values.maxOrNull() ?: 0
+    if (max == 0L) { Note(daText("Nessuna visione nel periodo.", "No viewing activity in this period.")); return }
+    values.forEachIndexed { i, seconds ->
+        if (seconds > 0) {
+            Metric(labels[i], duration(seconds))
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(5.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                Box(Modifier.fillMaxWidth(seconds.toFloat() / max).fillMaxHeight().background(accent))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsReport(data: JsonObject, tab: String) {
+    val t = data["totals"].obj ?: return
+    fun pct(part: String, total: String) = statPercentage(t.count(part), t.count(total))
+    val seconds = t.count("seconds")
+    when (tab) {
+        "overview" -> {
+            Metric(tr("Watch time"), duration(seconds))
+            val days = data.count("days")
+            if (days > 0) Metric(tr("A day on average"), duration(seconds / days))
+            Metric(daText("Riproduzioni avviate", "Playback starts"), t.count("views").toString())
+            Metric(daText("Visti almeno all’80%", "Watched at least 80%"), pct("finished", "views"))
+            Metric(daText("Sessioni", "Sessions"), t.count("sessions").toString())
+            Metric(tr("Videos"), duration(t.count("video")))
+            Metric(tr("Music"), duration(t.count("music")))
+            Metric("Shorts", duration(t.count("shorts")))
+            data["previous"].obj?.let { Metric(daText("Tempo nel periodo precedente", "Previous period watch time"), duration(it.count("seconds"))) }
+            data.string("since")?.let { Metric(daText("Dati dal", "Data since"), it) }
+        }
+        "habits" -> {
+            Note(daText("Fuso orario di Roma. Dopo 30 minuti di pausa inizia una nuova sessione.",
+                "Rome time. A 30-minute break starts a new session."))
+            TimeBars(daText("Giorni della settimana", "Weekdays"), listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").map { tr(it) },
+                data["weekdays"] as? JsonArray)
+            TimeBars(daText("Ore del giorno", "Hours of the day"), List(24) { it.toString().padStart(2, '0') + ":00" },
+                data["hours"] as? JsonArray)
+        }
+        "channels" -> {
+            Metric(daText("Canali distinti", "Distinct channels"), t.count("channels").toString())
+            Metric(daText("Nuovi canali", "New channels"), t.count("newChannels").toString())
+            Metric(tr("Subscriptions"), duration(t.count("subscribedSeconds")))
+            Metric(daText("Altri canali", "Other channels"), duration(t.count("otherSeconds")))
+            for (record in (data["channels"] as? JsonArray).orEmpty().take(30)) {
+                val channel = record.obj ?: continue
+                val name = channel.string("name")?.takeIf { it.isNotBlank() } ?: channel.string("id") ?: continue
+                Metric(name.take(120), duration(channel.count("seconds")))
+            }
+        }
+        "algorithm" -> {
+            Metric(daText("Video mostrati", "Impressions"), t.count("shown").toString())
+            Metric(daText("Aperti", "Opened"), pct("opened", "shown"))
+            Metric(daText("Riproposti", "Repeated"), pct("repeat", "shown"))
+            Metric(daText("Ignorati", "Ignored"), pct("ignored", "shown"))
+            Metric(daText("Shorts saltati prima del 20%", "Shorts skipped before 20%"), pct("skipped", "shortViews"))
+            Group(daText("Origine dei suggerimenti", "Suggestion sources"))
+            Metric(tr("Subscriptions"), t.count("subscriptions").toString())
+            Metric(daText("Correlati", "Related"), t.count("related").toString())
+            Metric(daText("Interessi", "Interests"), t.count("interests").toString())
+            Metric(daText("Scoperta", "Discovery"), t.count("discovery").toString())
+            Metric(daText("Esplora", "Explore"), t.count("explore").toString())
+            if (data.string("device").isNullOrEmpty()) data["recent"].obj?.let { recent ->
+                Group(daText("Home · ultime 48 ore", "Home · last 48 hours"))
+                for ((label, value) in homeMetricRows(recent)) Metric(label, value)
+            }
+        }
+        "features" -> {
+            Metric(daText("Tempo risparmiato con SponsorBlock", "Time saved with SponsorBlock"), duration(t.count("sponsor")))
+            Metric(daText("Titoli DeArrow", "DeArrow titles"), t.count("titles").toString())
+            Metric(daText("Miniature richieste", "Thumbnail requests"), t.count("attempts").toString())
+            Metric(daText("Miniature DeArrow mostrate", "DeArrow thumbnails shown"), t.count("images").toString())
+            Metric(daText("Miniature riuscite", "Successful thumbnails"), pct("images", "attempts"))
+        }
+    }
+}

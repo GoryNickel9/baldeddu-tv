@@ -19,11 +19,14 @@ data class Meta(
     val live: Boolean = false,
     /** when it was watched (history only), epoch seconds */
     val at: Long = 0,
+    val short: Boolean = false,
+    val music: Boolean = false,
 ) {
-    fun video() = Video(id, title, author, authorId, len, views = views, publishedAt = published, live = live)
+    fun video() = Video(id, title, author, authorId, len, views = views, publishedAt = published,
+        live = live, short = short, music = music)
 }
 
-fun Video.meta(at: Long = 0) = Meta(id, title, author, channelId, lengthSec, publishedAt, views, live, at)
+fun Video.meta(at: Long = 0) = Meta(id, title, author, channelId, lengthSec, publishedAt, views, live, at, short, music)
 
 @Serializable
 data class Sub(val name: String = "", val thumb: String = "", val at: Long = 0)
@@ -48,6 +51,26 @@ data class Library(
     val playlists: Map<String, PlaylistData> = emptyMap(),
     /** subscription groups, in the order of their tabs (kept on this device; a server doesn't have them) */
     val groups: List<SubGroup> = emptyList(),
+)
+
+@Serializable
+data class FormatScores(
+    val ch: Map<String, Double> = emptyMap(),
+    val kw: Map<String, Double> = emptyMap(),
+    val names: Map<String, String> = emptyMap(),
+    val kwTime: Map<String, Map<String, Double>> = emptyMap(),
+    val decayed: Long = 0,
+)
+
+@Serializable
+data class FormatProfiles(
+    val shorts: FormatScores = FormatScores(),
+    val videoHistory: FormatScores = FormatScores(),
+    val shortsHistory: FormatScores = FormatScores(),
+    val importedAt: Long = 0,
+    /** Explicit removals and pauses apply only to their own format, including new local signals. */
+    val excludedLong: Set<String> = emptySet(),
+    val excludedShort: Set<String> = emptySet(),
 )
 
 /** What the recommenders learned. Everything here can be seen and wiped in Settings. */
@@ -79,6 +102,12 @@ data class Taste(
     val hist: List<Meta> = emptyList(),
     val pos: Map<String, List<Long>> = emptyMap(),
     val ownHist: Boolean = false,
+    /** Explicit choices are allowed even when automatic extraction ignores the word. */
+    val manualTopics: Set<String> = emptySet(),
+    /** Unattributed legacy scores. Never ranked, exported or sent to the server. */
+    val archivedTerms: Map<String, Double> = emptyMap(),
+    /** Only when this account opted in. The main scores above then belong to ordinary videos. */
+    val formats: FormatProfiles? = null,
 )
 
 /** the picture's look: each -100..100, 0 as the video is; sharpness 0..100 */
@@ -103,6 +132,11 @@ data class Settings(
     val fpsPref: String = "",
     /** Home → Focused (#410): no starter topics, no exploration slots or limit per topic; Discover is one tap away */
     val homeFocused: Boolean = false,
+    val homeMusic: Boolean = true,
+    val homeTrending: Boolean = true,
+    val resumePlayback: Boolean = true,
+    val autoTranslate: Boolean = true,
+    val translateTitles: Boolean = false,
     /** full screen's picture when it starts: "fit", "zoom", "stretch", "16:9", "4:3" (Discord: a default, not the menu each time) */
     val fitDefault: String = "fit",
     val autoplay: Boolean = true,
@@ -132,7 +166,6 @@ data class Settings(
     /** hidden by choice (#57): the Music tab, the AirPlay/cast button on the player, the logo in the top bar */
     val hideMusicTab: Boolean = false,
     val hideCastButton: Boolean = false,
-    val hideLogo: Boolean = false,
     /** the opening animation (the house and the name, about two seconds over the page) is left out: the app opens
      *  straight on its page */
     val noIntro: Boolean = false,
@@ -146,9 +179,8 @@ data class Settings(
     val playAfterSwipe: Boolean = false,
     /** calm mode: no view counts, no Shorts tab, no autoplay of the next video */
     val calm: Boolean = false,
-    val dark: Int = 0,            // 0 follow system, 1 light, 2 dark
-    /** following the system: the dark theme it switches to, 2 dark or 3 black (#78) */
-    val nightTheme: Int = 2,
+    /** Theme IDs are stable across backups. Old system and wallpaper modes resolve on first launch. */
+    val dark: Int = 0,
     val historyOff: Boolean = false,
     /** the taste profile in use (rec/Profiles): "" = the main one */
     val profile: String = "",
@@ -159,13 +191,11 @@ data class Settings(
     /** the invitation to the Discord server was shown (once) */
     val discordAsked: Boolean = false,
     // focus: take away the parts of YouTube that pull you in, one switch each
-    val hideThumbs: Boolean = false,
+    @kotlinx.serialization.SerialName("hideThumbs") val hideOriginals: Boolean = false,
     /** a Short opened on a channel goes on with that channel's Shorts (off: the usual mix) */
     val shortsSameChannel: Boolean = true,
     val hideComments: Boolean = false,
     val homeOff: Boolean = false,
-    /** watched videos drawn faded in Subscriptions */
-    val dimWatched: Boolean = false,
     /** how far back a subscription group's feed goes, in days */
     val groupDays: Int = 7,
     /** nothing is learned from what you watch (no taste profile) */
@@ -185,8 +215,6 @@ data class Settings(
     val kofiNever: Boolean = false,
     /** the computer: a system notification when a subscription uploads, while the window is hidden or in the background */
     val uploadAlerts: Boolean = true,
-    /** videos watched to the end are left out of Home, Subscriptions, search and related videos */
-    val hideWatched: Boolean = false,
     /** words (or channel names) whose videos are left out of Home, Subscriptions, search and related videos */
     val blockWords: List<String> = emptyList(),
     /** AiSList's AI-made channels left out of Home, search and related videos (engine/AiSlop.kt) */
@@ -238,7 +266,7 @@ data class Settings(
     val relatedCards: Boolean = false,
     /** how round the corners are, in percent of the usual: 0 square ... 200 twice as round (Theme.Corners) */
     val corners: Int = 100,
-    /** the chip Home opens on: 0 All, 1 Discover, 2 New to you */
+    /** the chip Home opens on: 0 All, 1 Discover, 2 New to you, 3 Subscriptions */
     val homeStart: Int = 0,
     /** a TubeHaus server the library syncs with ("" = none, see ServerSync), and its login if it has one */
     val server: String = "",
@@ -257,6 +285,9 @@ data class Settings(
     val recMerged: Boolean = false,
     /** whose these are: the account as the server names it ("" on one without accounts); null while not known */
     val recAccount: String? = null,
+    /** Device switch and last acknowledged account values. Neither belongs in a library export. */
+    val syncPreferences: Boolean = true,
+    val preferenceBaseline: kotlinx.serialization.json.JsonObject? = null,
     /** once a day: a newer app version, and the stream client list (engine/Remote.kt) */
     val checkUpdates: Boolean = true,
     /** text size: 1 normal, up to 1.5 */
@@ -311,8 +342,6 @@ data class Settings(
     val audioDevice: String = "",
     /** the TV layout and remote keys: Android 0 when the device is a TV, 1 always, 2 never; a computer only with 1 (#422) */
     val tvMode: Int = 0,
-    /** dark theme: the video's colours glow softly around it, as on YouTube */
-    val ambient: Boolean = true,
     /** the video playing, in the list box beside the video: a plain highlight instead of the neon frame */
     val noNeon: Boolean = false,
     /** the "Most replayed" wave over the seek bar */
@@ -341,10 +370,6 @@ data class Settings(
     val skipVersion: String = "",
     /** the version last opened: when the app opens on a newer one, it shows what's new */
     val seenVersion: String = "",
-    /** the speed you chose for a channel (id -> speed): its videos start at it while [speedPerChannel] is on */
-    val channelSpeed: Map<String, Float> = emptyMap(),
-    /** a speed changed while watching is kept for that channel (else it's for that video only; [speed] changes only in Settings) */
-    val speedPerChannel: Boolean = true,
     /** the video codec the player prefers: "" automatic, "h264", "vp9" or "av1" */
     val codec: String = "",
     /** sound (#175): "" the best there is, "opus" or "m4a" the best of that kind, "low" the smallest */
@@ -364,8 +389,6 @@ data class Settings(
     /** the bedtime reminder: from this hour (-1 off) to [bedEnd], local time */
     val bedStart: Int = -1,
     val bedEnd: Int = 6,
-    /** Settings → Display → Design: 0 classic, 3 TubeHaus 1.5, 4 YouTube (Classic's layout, YouTube's red); 1 and 2 were the big cards and glass looks, shown as 3 (ui/Theme.kt, Components.kt) */
-    val look: Int = 3,
     /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;
      *  [kidsSaved] the Music tab, Shorts and comments switches as they were before it */
     val kids: Boolean = false,
@@ -373,8 +396,6 @@ data class Settings(
     val kidsChannels: List<String> = emptyList(),
     val kidsMinutes: Int = 0,
     val kidsSaved: List<Boolean> = emptyList(),
-    /** "This video at a glance" under the video (ui/Smart.kt) */
-    val smart: Boolean = true,
     /** nearby devices (ui/Nearby.kt): on, this device's id and name, the devices allowed to steer it */
     val nearby: Boolean = false,
     val nearId: String = "",
@@ -398,7 +419,14 @@ data class Settings(
     val soundWidth: Int = 100,
     val soundBalance: Int = 0,
     val nightSound: Boolean = false,
-)
+) {
+    // Includes old backups and partial sync responses that predate the DeArrow constraint.
+    val hideThumbs: Boolean get() = dearrow || hideOriginals
+
+    fun withDeArrow(on: Boolean) = copy(dearrow = on, hideOriginals = on || hideThumbs)
+
+    fun withHiddenThumbnails(hidden: Boolean) = copy(dearrow = hidden && dearrow, hideOriginals = hidden)
+}
 
 /** One day of watching, kept on this device only: seconds of video and music, per channel and artist. */
 @Serializable

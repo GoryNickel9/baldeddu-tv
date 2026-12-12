@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import app.tubehaus.data.AppTheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.detectTapGestures
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.Sys
@@ -129,6 +131,7 @@ fun App(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
     val lang = settings.lang.ifEmpty { "en" }
     L.lang = lang
+    val android = app.platform.name == "android"
     Sym.apple = app.platform.name == "ios"
     InnerTube.hl = if (lang == "zh") "zh-CN" else lang
     InnerTube.gl = InnerTube.region(settings.region.ifEmpty { app.platform.deviceRegion() })
@@ -147,8 +150,16 @@ fun App(app: AppState) {
             .crossfade(!app.platform.weak)
             .build()
     }
+    val storedTheme = settings.dark
+    val theme = AppTheme.resolve(storedTheme, isSystemInDarkTheme())
+    // Resolve legacy themes only once. Never overwrite a simultaneous account update.
+    LaunchedEffect(storedTheme) {
+        if (storedTheme != theme.id) app.store.settings.update {
+            if (it.dark == storedTheme) it.copy(dark = theme.id) else it
+        }
+    }
     key(lang, settings.tvMode) {
-        TubeTheme(settings.dark, app.platform::wallpaperColors, app.platform.font, look = if (app.platform.tv) 0 else when (settings.look) { 0 -> 0; 4 -> 4; else -> 3 }, night = settings.nightTheme, corners = settings.corners) {
+        TubeTheme(theme, app.platform.font, corners = settings.corners) {
             val bg = MaterialTheme.colorScheme.background
             LaunchedEffect(bg) { app.platform.titleBar(bg) }
             val tv = app.platform.tv
@@ -178,7 +189,7 @@ fun App(app: AppState) {
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     // phones get the phone layout; tablets and the desktop the wide one
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                    BoxWithConstraints(Modifier.fillMaxSize().themeBackdrop(theme)) {
                         val d = LocalDensity.current
                         // iPhone: full screen when turned sideways while a video plays, out of it upright (#58);
                         // Android phones do the same in MainActivity
@@ -216,8 +227,10 @@ fun App(app: AppState) {
                     if (!app.extra) LaunchedEffect(Unit) {
                         app.fillSubInfo()
                         app.sync.refreshSoon()
-                        app.whatsNewAfterUpdate()
-                        app.inviteToDiscordSoon()
+                        if (!android) {
+                            app.whatsNewAfterUpdate()
+                            app.inviteToDiscordSoon()
+                        }
                         // at start, and every hour for a window left open (Android also asks each time
                         // the app comes back to the front: MainActivity.onStart)
                         while (true) { app.checkForUpdates(); kotlinx.coroutines.delay(3_600_000) }
@@ -232,13 +245,15 @@ fun App(app: AppState) {
                     if (app.chaptersOpen) ChaptersSheet(app) { app.chaptersOpen = false }
                     if (app.casting.picking) CastDialog(app)
                     app.arrowVideo?.let { ArrowPanel(app, it) }
-                    app.whatsNew?.let { WhatsNewDialog(app, it) }
-                    // first thing on opening (after the first-run pages), then once a month
-                    var kofi by remember { mutableStateOf(kofiDue(settings)) }
-                    if (kofi && app.whatsNew == null && app.update == null) KofiDialog(app) { kofi = false }
+                    if (!android) {
+                        app.whatsNew?.let { WhatsNewDialog(app, it) }
+                        // first thing on opening (after the first-run pages), then once a month
+                        var kofi by remember { mutableStateOf(kofiDue(settings)) }
+                        if (kofi && app.whatsNew == null && app.update == null) KofiDialog(app) { kofi = false }
+                        if (app.discord) DiscordDialog(app)
+                    }
                     app.reminder?.let { ReminderDialog(app, it) }
                     app.importAsk?.let { ImportAskDialog(it) }
-                    if (app.discord) DiscordDialog(app)
                     app.crash?.let { CrashDialog(app, it) }
                     if (!app.extra) SmartDownloads(app)
                     if (!app.extra) SleepWatch(app)
@@ -276,7 +291,7 @@ internal fun railExtra(key: String): Tab? = when (key) {
     "likes" -> Tab(Screen.Local("likes"), tr("Liked videos"), Sym.ThumbUp.fill, Sym.ThumbUp.outline, short = tr("Likes"))
     "downloads" -> Tab(Screen.Downloads, tr("Downloads"), Sym.DownloadDone.fill, Sym.DownloadDone.outline)
     "channels" -> Tab(Screen.ManageSubs, tr("Channels"), Sym.Person.fill, Sym.Person.outline)
-    "stats" -> Tab(Screen.Stats, tr("Watch time"), Sym.BarChart.fill, Sym.BarChart.outline)
+    "stats" -> Tab(Screen.Stats, daText("Statistiche", "Statistics"), Sym.BarChart.fill, Sym.BarChart.outline)
     else -> null
 }
 

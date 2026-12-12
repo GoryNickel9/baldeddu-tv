@@ -1,9 +1,11 @@
 package app.tubehaus.ui
 
+import app.tubehaus.data.Library
+import app.tubehaus.data.Settings
+import app.tubehaus.data.Watched
+
 import app.tubehaus.engine.YouTube
 import androidx.compose.runtime.collectAsState
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
@@ -56,19 +58,6 @@ import app.tubehaus.engine.song
 import kotlinx.coroutines.launch
 
 /** Big card: thumbnail on top, avatar + title + details below (home, subscriptions, search). */
-/**
- * Settings → Fade watched videos: in Subscriptions, a video you've opened is drawn faded. Taken here, around
- * the card, so it holds for every look of the list (rows, the computer's cards, big cards), not one card only
- */
-@Composable
-fun watchedDim(app: AppState, v: Video): Boolean {
-    val on = app.store.settings.state.collectAsState().value.dimWatched
-    if (!on || app.current != Screen.Subs) return false
-    return remember(v.id, app.store) {
-        app.store.lib.state.map { l -> l.hist.any { it.id == v.id } }.distinctUntilChanged()
-    }.collectAsState(initial = app.store.lib.value.hist.any { it.id == v.id }).value
-}
-
 @Composable
 fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier: List<Video> = emptyList()) {
     if (app.dismissed(v)) return
@@ -79,9 +68,9 @@ fun VideoCard(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier
     // one video per row), the avatar lined up with its edge, a bold title, the rows well apart
     val phone = LocalCompact.current
     val bleed = phone && LocalPlatform.current.touch
-    Column(Modifier.fillMaxWidth().padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
+    Column(Modifier.fillMaxWidth().homeImpression(app, v).padding(horizontal = if (phone && !bleed) 12.dp else 0.dp)
         .warmOnPress(app, v).tvClickable(Round(if (bleed) 0.dp else 18.dp), onLongClick = { menu.value = true }) { app.watch(v, queue, before = earlier) }.padding(bottom = if (bleed) 20.dp else if (phone) 22.dp else 32.dp)) {
-        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
+        Thumb(v, app, Modifier.fillMaxWidth(), rounded = if (bleed) 0 else 16)
         Row(Modifier.padding(top = if (phone) 10.dp else 12.dp, start = if (bleed) 12.dp else 0.dp, end = if (bleed) 4.dp else 0.dp)) {
             if (v.channelId.isNotEmpty()) {
                 Avatar(channelAvatar(app, v.channelId, v.avatar), 36,
@@ -109,10 +98,10 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier:
     // a narrow column (a small window, a split screen): the picture gives way so the title stays readable
     androidx.compose.foundation.layout.BoxWithConstraints { val tw = minOf(thumbWidth, maxWidth * 0.42f)
     Row(
-        Modifier.fillMaxWidth().let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(Round(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue, before = earlier) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().homeImpression(app, v).let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(Round(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue, before = earlier) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
-        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
+        Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)
         Column(Modifier.weight(1f).padding(start = if (big) 16.dp else 10.dp)) {
             val title = titleOf(v, app)
             if (big) Text(title, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = arrowLines(app), overflow = TextOverflow.Ellipsis)
@@ -244,11 +233,11 @@ fun BigCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     val c = MaterialTheme.colorScheme
     val calm = app.store.settings.value.calm
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 7.dp)
+        Modifier.fillMaxWidth().homeImpression(app, v).padding(horizontal = 5.dp, vertical = 7.dp)
             .clip(shape).background(c.surfaceContainer)
             .tvClickable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) }.padding(8.dp),
     ) {
-        if (!app.store.settings.value.hideThumbs) Thumb(v, app, Modifier.fillMaxWidth(), rounded = 18)
+        Thumb(v, app, Modifier.fillMaxWidth(), rounded = 18)
         Row(Modifier.padding(top = 10.dp, start = 2.dp, bottom = 4.dp)) {
             if (v.channelId.isNotEmpty()) {
                 Avatar(channelAvatar(app, v.channelId, v.avatar), 34,
@@ -279,11 +268,11 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
     val shape = Round(26.dp)
     Box(
         // a phone: the picture as it is; a computer: a wide banner cut from it, so it doesn't fill the window
-        Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 5.dp).padding(bottom = 18.dp, top = 4.dp)
+        Modifier.fillMaxWidth().homeImpression(app, v).padding(horizontal = if (phone) 12.dp else 5.dp).padding(bottom = 18.dp, top = 4.dp)
             .aspectRatio(if (phone) 16f / 9f else 2.6f)
             .clip(shape).tvClickable(shape, onLongClick = { menu.value = true }) { app.watch(v, queue) },
     ) {
-        Img(if (phone || app.platform.weak) v.thumb else v.thumbHigh, Modifier.fillMaxSize())
+        VideoCover(v, app, Modifier.fillMaxSize(), high = !phone && !app.platform.weak)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xD9000000))))
         if (watched) WatchedBadge(tv = LocalPlatform.current.tv)
         val label = v.badge()
@@ -310,12 +299,19 @@ fun HeroCard(v: Video, app: AppState, queue: List<Video> = emptyList()) {
 fun resumeVideo(app: AppState): Video? {
     val lib by app.store.lib.state.collectAsState()
     val set by app.store.settings.state.collectAsState()
+    val video = resumeCandidate(lib, set) ?: return null
+    val allow = homeVisibility(app)
+    return video.takeIf { allow(it) && app.kidsAllow(it.channelId) }
+}
+
+/** Ignore Shorts and Music before selecting the most recent ordinary video. */
+internal fun resumeCandidate(lib: Library, set: Settings): Video? {
     if (!set.continueHome) return null
-    val m = lib.hist.firstOrNull() ?: return null
+    val m = lib.hist.firstOrNull { !it.short && !it.music } ?: return null
     val p = lib.pos[m.id] ?: return null
     val t = p.getOrNull(0) ?: 0L; val len = p.getOrNull(1) ?: 0L
-    if (m.live || len <= 0 || t <= 20 || t >= len - 30 || m.id == set.resumeHidden) return null
-    return m.video().takeIf { app.kidsAllow(it.channelId) }
+    if (Watched.isWatchedPos(p) || m.live || len <= 0 || t <= 20 || t >= len - 30 || m.id == set.resumeHidden) return null
+    return m.video()
 }
 
 /**

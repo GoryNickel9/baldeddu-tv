@@ -103,7 +103,7 @@ internal fun TvCard(
     val calm = app.store.settings.value.calm
     LaunchedEffect(focused) { if (focused) onFocus() }
     Column(
-        modifier.zIndex(if (focused) 1f else 0f)
+        modifier.homeImpression(app, v).zIndex(if (focused) 1f else 0f)
             .graphicsLayer { scaleX = grow; scaleY = grow; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.3f) }
             .onKeyEvent { e ->
                 if (e.type == KeyEventType.KeyDown && e.key == Key.Menu) { menu.value = true; true } else false
@@ -114,10 +114,12 @@ internal fun TvCard(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .let { if (focused) it.border(3.dp, Color.White, Round(12.dp)) else it },
         ) {
-            if (app.store.settings.value.hideThumbs) {
+            if (app.store.settings.state.collectAsState().value.hideThumbs) {
                 val (_, watched) = rememberWatchUi(app, v.id)
                 Box(Modifier.fillMaxSize().clip(Round(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                    Text(v.badge(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ArrowOnlyThumb(v, app, Modifier.fillMaxSize())
+                    Text(v.badge(), color = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                        .background(Color(0xB3000000), Round(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
                     if (watched) WatchedBadge(tv = true)
                 }
             } else Thumb(v, app, Modifier.fillMaxSize(), rounded = 12)
@@ -198,7 +200,7 @@ fun TvRecommended(app: AppState) {
         loading = true; error = null
         try {
             val skip = items.map { it.id }.toSet()
-            val got = if (app.discover) app.rec.discover(48, skip) else app.rec.home(48, skip)
+            val got = if (app.discover) app.rec.discover(48, skip) else app.homeRecommendations(48, skip)
             items.addAll(got.filter { g -> !(noShorts && g.short) && g.id !in skip })
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
@@ -208,7 +210,7 @@ fun TvRecommended(app: AppState) {
     when {
         items.isEmpty() && error != null -> Problem(error!!) { scope.launch { more() } }
         items.isEmpty() -> Busy(Modifier.fillMaxSize())
-        else -> ItemGrid(items.toList(), app, loading = loading, onEnd = { more() })
+        else -> ItemGrid(items.filter(homeVisibility(app, items)), app, loading = loading, onEnd = { more() })
     }
 }
 
@@ -243,7 +245,7 @@ fun TvHome(app: AppState) {
                 val topics = listOf("Music", "Live", "Gaming").map { k ->
                     async { k to runCatching { YouTube.channel(TOPICS[k]!!, null as String?).items.items.filterIsInstance<Video>() }.getOrDefault(emptyList()) }
                 }
-                val got = if (app.discover) app.rec.discover(48) else app.rec.home(48)
+                val got = if (app.discover) app.rec.discover(48) else app.homeRecommendations(48)
                 TvHomeCache.rec.clear(); TvHomeCache.rec.addAll(got.filter { !(noShorts && it.short) })
                 if (!app.discover) app.saveHomeSnap(got)
                 TvHomeCache.topics.clear()
@@ -272,9 +274,15 @@ fun TvHome(app: AppState) {
     val cont = listOfNotNull(resumeVideo(app))
     // the parts of Home switched off in Settings → Home page: the TV has the subscriptions' row and the topics'
     val off = settings.homeHidden.toSet()
-    val rec = TvHomeCache.rec
-    val subs = if ("subs" in off) emptyList() else subsFeed.filter { (!it.short || !noShorts) && it.channelId in lib.subs }.take(24)
-    val topics = if ("picked" in off) emptyList() else TvHomeCache.topics.toList()
+    val local = homeVisibility(app)
+    val latest = if ("subs" in off) emptyList() else subsFeed.asSequence()
+        .filter { local(it) && (!it.short || !noShorts) && it.channelId in lib.subs }.take(24).toList()
+    val candidates = TvHomeCache.rec + latest + TvHomeCache.topics.flatMap { it.second }
+    val excluded = accountExclusions(app, candidates)
+    val allow = { video: Video -> video.id !in excluded && local(video) }
+    val rec = TvHomeCache.rec.filter(allow)
+    val subs = latest.filter(allow)
+    val topics = if ("picked" in off) emptyList() else TvHomeCache.topics.map { (k, vs) -> k to vs.filter(allow) }.filter { it.second.isNotEmpty() }
 
     val shelves = buildList<Triple<String, List<Video>, (() -> Unit)?>> {
         if (cont.isNotEmpty()) add(Triple(tr("Continue watching"), cont, { app.go(Screen.History) }))
@@ -293,7 +301,7 @@ fun TvHome(app: AppState) {
         more = true
         try {
             val have = TvHomeCache.rec.map { it.id }.toHashSet()
-            val got = if (app.discover) app.rec.discover(24, have) else app.rec.home(24, have)
+            val got = if (app.discover) app.rec.discover(24, have) else app.homeRecommendations(24, have)
             TvHomeCache.rec.addAll(got.filter { it.id !in have && !(noShorts && it.short) })
         } catch (_: Exception) {
         } finally { more = false }
@@ -308,7 +316,7 @@ fun TvHome(app: AppState) {
     // the picture behind follows the focus once it rests (a quick run along a row doesn't load each one)
     var rested by remember { mutableStateOf<Video?>(null) }
     LaunchedEffect(hero) { kotlinx.coroutines.delay(if (app.platform.weak) 450 else 200); rested = hero }
-    val shown = rested ?: shelves.firstOrNull()?.second?.firstOrNull()
+    val shown = rested?.takeIf(allow) ?: shelves.firstOrNull()?.second?.firstOrNull()
     val weak = app.platform.weak
 
     if (shelves.isEmpty()) {
@@ -323,7 +331,9 @@ fun TvHome(app: AppState) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroH = maxHeight * 0.48f
         // the chosen video's picture, large behind the top of the page
-        if (shown != null) Crossfade(shown.id, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.72f).height(maxHeight * 0.66f), animationSpec = tween(if (weak) 0 else Motion.LONG)) { id ->
+        val artwork = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.72f).height(maxHeight * 0.66f)
+        if (shown != null && settings.hideThumbs) ArrowOnlyThumb(shown, app, artwork)
+        else if (shown != null) Crossfade(shown.id, artwork, animationSpec = tween(if (weak) 0 else Motion.LONG)) { id ->
             Box(Modifier.fillMaxSize()) {
                 AsyncImage("https://i.ytimg.com/vi/$id/hqdefault.jpg", null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 // the 1280x720 one only where memory allows: on a small stick each is 3.7 MB decoded

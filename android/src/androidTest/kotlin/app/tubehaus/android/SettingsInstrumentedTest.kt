@@ -1,0 +1,144 @@
+package app.tubehaus.android
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasImeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.input.ImeAction
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import app.tubehaus.ui.Screen
+import org.junit.Rule
+import org.junit.Test
+
+class SettingsInstrumentedTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun categoriesAndSearch() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.tube
+        instrumentation.runOnMainSync {
+            val state = app.state
+            state.store.settings.update {
+                it.copy(lang = "en", server = "", dearrow = true, welcomed = true, checkUpdates = false, noIntro = true,
+                    aiUrl = "https://example.invalid", kofiShown = 0L, kofiNever = false)
+            }
+            state.go(Screen.SettingsPage("quality"))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            fun category(name: String) = compose.onNode(hasText(name) and isSelectable())
+            // DeArrow also has editable server addresses in the search results.
+            fun search(query: String) = compose.onNode(hasImeAction(ImeAction.Done)).performTextReplacement(query)
+
+            compose.onNodeWithText("Quality on mobile data").assertIsDisplayed()
+            // First run with no previous dismissal. Neither phone nor TV should prompt for donations.
+            compose.onNodeWithText("Support TubeHaus").assertDoesNotExist()
+            compose.onNodeWithText("Support on Ko-fi").assertDoesNotExist()
+            compose.onNodeWithText("Theme").assertDoesNotExist()
+            category("About").performScrollTo().performClick()
+            category("About").assertIsSelected()
+            compose.onNodeWithText("Check for updates").assertIsDisplayed()
+            compose.onNodeWithText("Quality on mobile data").assertDoesNotExist()
+
+            val removed = listOf(
+                "AI assistant", "supporters", "Discord", "Ko-fi",
+                "Source code and updates", "GPL-3.0", "What's new", "Disclaimer",
+                "Ambient mode", "Design", "When it's dark", "Black (AMOLED)", "Wallpaper colours",
+                "Video at a glance", "Remember the speed for each channel", "Hide watched videos", "Logo in the top bar",
+            )
+            for (term in removed) {
+                search(term)
+                compose.onNodeWithText("No setting matches \"$term\"").assertExists()
+            }
+            search("DeArrow")
+            compose.onNode(hasText("DeArrow") and isToggleable()).assertIsDisplayed()
+            search("")
+            category("About").assertIsSelected()
+            compose.onNodeWithText("Check for updates").assertExists()
+            category("Display & theme").performScrollTo().performClick()
+            compose.onNodeWithText("Theme").assertExists()
+            compose.onNodeWithText("Light").assertExists()
+            compose.onNodeWithText("Dark").assertExists()
+            compose.onNodeWithText("Glass").performClick()
+            compose.runOnIdle { check(app.state.store.settings.value.dark == 5) }
+            compose.onNodeWithText("Dark").performClick()
+            compose.runOnIdle { check(app.state.store.settings.value.dark == 2) }
+            compose.onNodeWithText("Check for updates").assertDoesNotExist()
+            search("DeArrow")
+            category("Playback").performScrollTo().performClick()
+            category("Quality").performScrollTo().performClick()
+            category("Quality").assertIsSelected()
+            compose.onNodeWithText("Quality on mobile data").assertExists()
+            compose.onNode(hasText("DeArrow") and isToggleable()).assertDoesNotExist()
+            compose.onNode(hasText("Home") and isSelectable() and hasAnyAncestor(hasScrollAction())).performScrollTo().performClick()
+            category("Home layout").assertIsSelected()
+            category("Content").performClick()
+            compose.onNodeWithText("Trending on Home").assertExists()
+            compose.onNodeWithText("Home opens on").assertDoesNotExist()
+            category("Personal recommendations").performClick()
+            compose.onNodeWithText("Your interests").assertExists()
+            compose.onNodeWithText("Trending on Home").assertDoesNotExist()
+            category("Content and breaks").performScrollTo().performClick()
+            category("Video filters").assertIsSelected()
+            compose.onNodeWithText("Translate titles").assertExists()
+            compose.onNodeWithText("Show dislikes").assertExists()
+            category("Watch time").performClick()
+            compose.onNodeWithText("Remind me to take a break").assertExists()
+            compose.onNodeWithText("Calm mode").assertDoesNotExist()
+            category("Statistics").performScrollTo().performClick()
+            compose.onNodeWithText("Sign in with the main profile to view account statistics.").assertExists()
+            compose.onNodeWithText("Local statistics").assertDoesNotExist()
+            category("Your data").performScrollTo().performClick()
+            category("Account and sync").assertIsSelected()
+            category("Personalization").performScrollTo().performClick()
+            compose.onNodeWithText("Advanced personalization").assertDoesNotExist()
+            compose.onNodeWithText("My interests").assertExists()
+            compose.onNodeWithText("Reset preferences").performClick()
+            compose.onNodeWithText("Reset “Not interested”", substring = true).assertExists()
+            compose.onNodeWithText("Restore hidden channels", substring = true).assertExists()
+            category("Privacy").performScrollTo().performClick()
+            compose.onNodeWithText("Erase everything").assertExists()
+            category("TV mode").performScrollTo().performClick()
+            compose.onNodeWithText("Automatic").assertExists()
+            category("SponsorBlock").performScrollTo().performClick()
+            compose.onNode(hasText("SponsorBlock") and isToggleable()).assertExists()
+            compose.onNodeWithText("Show dislikes").assertDoesNotExist()
+            category("DeArrow").performScrollTo().performClick()
+            compose.onNode(hasText("Hide thumbnails") and isToggleable()).assertIsEnabled()
+            category("Titles").performClick()
+            compose.onNodeWithText("Replace titles").assertExists()
+            compose.onNodeWithText("Hide thumbnails").assertDoesNotExist()
+            category("General").performClick()
+            val hide = compose.onNode(hasText("Hide thumbnails") and isToggleable())
+            val dearrow = compose.onNode(hasText("DeArrow") and isToggleable())
+            hide.performClick()
+            category("Titles").assertIsNotEnabled()
+            compose.runOnIdle { check(!app.state.store.settings.value.dearrow && !app.state.store.settings.value.hideThumbs) }
+            hide.performClick()
+            category("Titles").assertIsNotEnabled()
+            compose.runOnIdle { check(!app.state.store.settings.value.dearrow && app.state.store.settings.value.hideThumbs) }
+            hide.performClick()
+            dearrow.performClick()
+            category("Titles").assertIsEnabled()
+            compose.runOnIdle { check(app.state.store.settings.value.dearrow && app.state.store.settings.value.hideThumbs) }
+            dearrow.performClick()
+            category("Titles").assertIsNotEnabled()
+            compose.runOnIdle { check(!app.state.store.settings.value.dearrow && app.state.store.settings.value.hideThumbs) }
+            search("emoji")
+            compose.onNodeWithText("Remove emoji").assertDoesNotExist()
+            search("aislist")
+            compose.onNodeWithText("Hide AI-made channels").assertExists()
+        }
+    }
+}
