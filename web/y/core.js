@@ -8,6 +8,7 @@ import { thumbSlot } from "./dearrow.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
 import { acceptsVideo, channelLists } from "./content-options.js";
 import { isVideoWatched, progressFraction, createPosStore } from "./watched.js";
+import { canContinueOnHome } from "./home-layout.js";
 
 export const player = new Player();
 export const routes = [];        // [regex, handler]
@@ -224,7 +225,7 @@ export async function refreshRecommendations() {
   }
   for (const c of resume) {
     const id = c.dataset.id;
-    if (c.isConnected && isWatched(id, history.has(id))) removeContinueItem(id);
+    if (c.isConnected && !canContinueOnHome(getPos(id))) removeContinueItem(id);
   }
 }
 document.addEventListener("visibilitychange", () => {
@@ -250,7 +251,7 @@ export function setPosCache(id, t, len) {
   posInflight.delete(id);
   posStore.set(id, [t, len]);
   paintVideoProgress(id);
-  if (isWatched(id)) removeContinueItem(id);
+  if (!canContinueOnHome(getPos(id))) removeContinueItem(id);
 }
 // resume points were cleared (one video, or all with no id): forget them and take their bars off the cards on screen
 export function dropPos(id) {

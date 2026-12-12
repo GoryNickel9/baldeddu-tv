@@ -1,5 +1,5 @@
 import { acceptsVideo, homeSelection, subscriptionChannels, words, channelLists, loadChannelLists } from "./content-options.js";
-import { placeHomeShorts } from "./home-layout.js";
+import { placeHomeShorts, HOME_SHORTS_LIMIT, homeShortsPreview } from "./home-layout.js";
 import { daControls, setupDeArrow } from "./dearrow-settings.js";
 import { mountAccountStats } from "./account-stats.js";
 import { observeHomeStats } from "./stats-home.js";
@@ -273,26 +273,27 @@ async function homeMix() {
 
 async function shortsShelf(box, filter, alive) {
   try {
-    const f = await lib("feed", { ttl: 120000 });
     let list = [];
     let tailored = false;
     try {
+      // Fetch enough candidates to replace blocked or previously watched Shorts.
       const r=await lib(`shorts/next?n=12&region=${REGION}`, { quiet: true });
       tailored = !!r.personal;
-      list = remember(r.items.map(x=>({...normVideo(x),short:true,recReason:x.recReason,mixSource:x.mixSource})));
+      list = r.items.map(x=>({...normVideo(x),short:true,recReason:x.recReason,mixSource:x.mixSource}));
     } catch { }
-    list = await filter(list);
-    if (!tailored && list.length < 6) {
+    list = homeShortsPreview(await filter(list));
+    if (!tailored && list.length < HOME_SHORTS_LIMIT) {
+      const f = await lib("feed", { ttl: 120000 });
       const feed = await filter(feedNorm(f.items.filter(isShortVideo)));
-      list = [...new Map(list.concat(feed).map((v) => [v.id, v])).values()].slice(0, 12);
+      list = homeShortsPreview(list.concat(feed));
     }
-    if (!tailored && list.length < 6) {
+    if (!tailored && list.length < HOME_SHORTS_LIMIT) {
       const s = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 600000 }));
       const extra = await filter(s.filter(isShortVideo));
-      list = [...new Map(list.concat(extra).map((v) => [v.id, v])).values()].slice(0, 12);
-      remember(list);
+      list = homeShortsPreview(list.concat(extra));
     }
     if (!alive() || !list.length) return;
+    remember(list);
     box.dataset.homeUnseen = "";
     box.hidden = false;
     box.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${list.map((v) => card(v, "short")).join("")}</div>`;

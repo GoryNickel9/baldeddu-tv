@@ -1,5 +1,18 @@
 import assert from "node:assert/strict";
-import { placeHomeShorts } from "../web/y/home-layout.js";
+import { placeHomeShorts, canContinueOnHome, homeShortsPreview } from "../web/y/home-layout.js";
+import { isWatchedPos } from "../web/y/watched.js";
+
+for (const p of [[79,100], [80,100], [804,1005]]) assert(canContinueOnHome(p));
+for (const p of [null, [30,100], [31,0], [801,1000], [805,1005], [93,100]]) {
+  assert.equal(canContinueOnHome(p), false);
+}
+assert.equal(isWatchedPos([81,100]), false, "excluded from Continue watching without being marked watched");
+assert.equal(isWatchedPos([93,100]), true);
+const picks = Array.from({length: 12}, (_, id) => ({id: String(id), recReason: {track:true}}));
+assert.deepEqual(homeShortsPreview(picks), picks.slice(0,4));
+assert.deepEqual(homeShortsPreview([picks[0], {id:"0"}, ...picks.slice(1)]), picks.slice(0,4));
+assert.deepEqual(homeShortsPreview(picks.slice(0,2)), picks.slice(0,2));
+assert.equal(picks.length, 12, "Home's preview does not truncate the Shorts feed");
 
 // Model only the grid's direct children. Nested Short cards are not video rows.
 let cols = 4, resize, changed, disconnected = 0;

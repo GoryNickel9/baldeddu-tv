@@ -54,7 +54,7 @@ def _sh_load():
     return d
 
 
-def _sh_tokens(title="", keywords=(), genre=""):
+def _sh_tokens(title="", keywords=(), genre="", *, accept=None):
     """Words that describe a Short: its tags, the #hashtags in the title, its genre."""
     out = []
     for k in list(keywords or [])[:15] + re.findall(r"#([^\s#]{2,40})", title or ""):
@@ -63,7 +63,8 @@ def _sh_tokens(title="", keywords=(), genre=""):
             continue
         k = k.lower()
         if 2 <= len(k) <= 40 and k not in ("shorts", "short", "youtubeshorts", "viral", "fyp", "trending"):
-            out.append(k)
+            if accept is None or accept(k):
+                out.append(k)
     if genre:
         out.append("genre:" + str(genre).lower())
     return list(dict.fromkeys(out))[:20]
@@ -152,7 +153,8 @@ def _rec_event(b, now):
 
 def _rec_apply(d, x, now):
     e = _rec_engagement(x["kind"], x["watched"], x["len"], x["liked"], x["disliked"])
-    toks = _sh_tokens(x["title"], x["keywords"], x["genre"])
+    accept = _rec_video_filter(d) if x["kind"] == "long" else None
+    toks = _sh_tokens(x["title"], x["keywords"], x["genre"], accept=accept)
     if re.fullmatch(r"UC[\w-]{22}", x["cid"]):
         d["ch"][x["cid"]] = max(-SH_CAP, min(SH_CAP, d["ch"].get(x["cid"], 0) + e))
         d["names"][x["cid"]] = x["author"]
@@ -163,7 +165,7 @@ def _rec_apply(d, x, now):
             if w not in toks:
                 d["kw"][w] = max(-SH_CAP, min(SH_CAP, d["kw"].get(w, 0) + e * 0.15))
     if x["kind"] == "long":                           # a regular video: its title says more than its tags
-        for w in _rec_words(x["title"]):
+        for w in _rec_words(x["title"], accept=accept):
             if w not in toks:
                 d["kw"][w] = max(-SH_CAP, min(SH_CAP, d["kw"].get(w, 0) + e * 0.2))
         return e
@@ -259,6 +261,8 @@ def _rec_state(d):
         info = {"separateProfiles": True, "homeMix": _mix_read(d), "mixEnabled": d.get("mixEnabled") is not False,
                 "mixDefaults": dict(HOME_MIX_DEFAULT)}
         d = _format_for(d, "long" if d["home"] else "short")
+    elif d["home"] and "_personal" not in d:
+        d = _format_for(d, "long")
     return {**info, "learn": bool(d["learn"]), "home": bool(d["home"]),
             "learned": {"channels": len([1 for s in d["ch"].values() if s > 0]),
                         "keywords": len([1 for s in d["kw"].values() if s > 0])}}

@@ -114,7 +114,7 @@ def home_candidates(d, libv, feed, region, hl, rel=True, trend=True, rnd=None):
         for vid in [v for v in libv["recent"] if isinstance(v, str) and VID_RE.fullmatch(v)][:2]:
             jobs.append(("hrel:" + vid, 1800, "rel", None, lambda vid=vid: _home_rel(vid, hl, region)))
     words = [(k, s) for k, s in sorted(d.get("query_kw", d["kw"]).items(), key=lambda kv: -kv[1])
-             if s > 0.5 and not k.startswith("genre:") and len(k) >= 3][:15]
+             if s > 0.5 and not k.startswith("genre:") and len(k) >= 3 and not _rec_generic_interest(k)][:15]
     for _ in range(min(3, len(words))):              # three of them, the stronger ones more often
         r = rnd.random() * sum(s for _, s in words)
         i = 0
@@ -170,6 +170,7 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
     now = now or time.time()
     subs, skip, started = libv["subs"], libv["skip"], libv["started"]
     tired = libv.get("tired") or {"ch": {}, "kw": {}}
+    accept = _rec_video_filter(d)
 
     def liked(table, k):                              # only what you like tires; the profile itself stays
         s = d[table].get(k, 0)
@@ -184,8 +185,8 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
         c = d["ch"].get(v.get("authorId"), 0)
         if v.get("authorId") not in subs and c <= -3:      # channels you keep clicking away (tired or not)
             continue
-        toks = _sh_tokens(v.get("title", ""), v.get("tags") or ())
-        words = [w for w in _rec_words(v.get("title", "")) if w not in toks]
+        toks = _sh_tokens(v.get("title", ""), v.get("tags") or (), accept=accept)
+        words = [w for w in _rec_words(v.get("title", ""), accept=accept) if w not in toks]
         k = len(toks) + len(words)
         kw = (sum(liked("kw", t) for t in toks) + 0.5 * sum(liked("kw", w) for w in words)) / math.sqrt(k) if k else 0
         src = "old" if v.get("src") == "sub" and not fresh(v) else v.get("src")
@@ -194,7 +195,7 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
              + (0.25 if v.get("published") and now - v["published"] < 3 * 86400 else 0)
              - (0.2 if v["id"] in started else 0) + rnd.gauss(0, 0.15))
         if "_personal" in d:
-            s, v = _personal_score(d, v, s, now)
+            s, v = _personal_score(d, v, s, now, terms=toks + words)
             if s is None:
                 continue
         if v["id"] in best:                               # in two pools: a bit more likely
@@ -306,8 +307,10 @@ def _home_tire(m, d, items, now):
     if m["day"] == day:
         return
     m["day"] = day
+    accept = _rec_video_filter(d)
     for v in items[:24]:
-        words = set(_sh_tokens(v.get("title", ""), v.get("tags") or ())) | set(_rec_words(v.get("title", "")))
+        title = v.get("title", "")
+        words = set(_sh_tokens(title, v.get("tags") or (), accept=accept)) | set(_rec_words(title, accept=accept))
         for table, keys in (("ch", (v.get("authorId"),)), ("kw", words)):
             for k in keys:
                 if d[table].get(k, 0) > 0:

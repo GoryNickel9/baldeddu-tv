@@ -333,7 +333,7 @@ def _personal_lost(p, vid, now):
     return count
 
 
-def _personal_score(d, v, score, now):
+def _personal_score(d, v, score, now, *, terms=None):
     p = d.get("_personal")
     if not p:
         return score, v
@@ -346,7 +346,10 @@ def _personal_score(d, v, score, now):
     if target and _personal_italian(lang):
         score += 0.7 * target / 100
     title = str(v.get("title") or "")
-    terms = list(dict.fromkeys(_sh_tokens(title, v.get("tags", ())) + _rec_words(title)))
+    if terms is None:
+        accept = _rec_video_filter(d) if kind == "long" else None
+        terms = list(dict.fromkeys(_sh_tokens(title, v.get("tags", ()), accept=accept)
+                                  + _rec_words(title, accept=accept)))
     important = sorted((w for w in terms if d["kw"].get(w, 0) > 0), key=lambda w: -d["kw"][w])
     flat = " " + " ".join(re.findall(r"[\w+#]+", title.casefold())) + " "
     for term, value in p["topics"].items():

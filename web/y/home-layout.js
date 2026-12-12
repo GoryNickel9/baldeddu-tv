@@ -1,3 +1,22 @@
+// Home presentation only. The watched badge and player resume policy are separate.
+export function canContinueOnHome(position) {
+  if (!Array.isArray(position)) return false;
+  const [elapsed, duration] = position;
+  return elapsed > 30 && duration > 0 && elapsed / duration <= 0.8;
+}
+
+export const HOME_SHORTS_LIMIT = 4;
+
+// Keep the first occurrence and its recommendation metadata across sources.
+export function homeShortsPreview(items) {
+  const preview = new Map();
+  for (const item of items) {
+    if (item?.id && !preview.has(item.id)) preview.set(item.id, item);
+    if (preview.size === HOME_SHORTS_LIMIT) break;
+  }
+  return [...preview.values()];
+}
+
 // Keep keyboard and screen-reader order in step with the visible grid. Filtering
 // a watched card or changing the sidebar width can move the second row's end.
 export function placeHomeShorts(grid, shelf, cleanup) {

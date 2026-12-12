@@ -4,6 +4,7 @@ import { $t } from "./i18n.js";
 import { dropPos, confirmDialog } from "./core.js";
 import { thumbSlot } from "./dearrow.js";
 import { isRegularVideo } from "./media-kind.js";
+import { canContinueOnHome } from "./home-layout.js";
 
 function greeting() {
   const h = new Date().getHours();
@@ -27,7 +28,7 @@ export async function continueRow(before) {
   if (!items.length) return;
   let pos = {};
   try { pos = await lib("pos?ids=" + items.map((h) => h.id).join(","), { quiet: true }); } catch { return; }
-  const left = items.map((h) => ({ h, p: pos[h.id] })).filter(({ p }) => p && p[1] && p[0] > 30 && p[0] / p[1] < 0.93).slice(0, 10);
+  const left = items.map(h => ({ h, p: pos[h.id] })).filter(({ p }) => canContinueOnHome(p)).slice(0, 10);
   if (left.length < 1 || !before.isConnected) return;
   const row = el(`<section class="h2-cont"><div class="shelf-h"><b>${$t("이어서 보기")}</b>
       <button class="h2-cont-clear">${icon("trash")}<span>${$t("지우기")}</span></button></div><div class="h2-cont-row">${left.map(({ h, p }) => `

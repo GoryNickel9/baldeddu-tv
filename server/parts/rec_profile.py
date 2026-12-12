@@ -21,6 +21,7 @@ def _format_record(d, x, now):
     # The legacy profile keeps the seen list, seeds, deduplication and switches.
     # This scratch view mirrors only the channel and term tables for one format.
     target = dict(lane, seen={}, seeds=[], learn_titles=True)
+    target[PERSONAL_SCOPE] = d.get(PERSONAL_SCOPE, {})
     _rec_apply(target, x, now)
     _rec_trim(target)
     for k in ("ch", "kw", "names"):
@@ -31,6 +32,11 @@ def _format_for(d, kind, now=None):
     """Project one lane for ranking. Never feed projected scores back into learning."""
     split = d.get(FORMAT_KEY)
     if not isinstance(split, dict):
+        # Older devices and backups have a shared table. Only filter its Home
+        # view, since the same raw scores are still needed by Shorts.
+        if kind == "long" and d.get("kw"):
+            accept = _rec_video_filter(d)
+            return dict(d, kw={k: v for k, v in d["kw"].items() if accept(k)})
         return d
     if not d.get("learn"):
         return dict(d, ch={}, kw={}, seeds=[])
@@ -99,9 +105,10 @@ REC_HISTORY_CHANNEL_MAX = 3.2
 REC_HISTORY_WORD_MAX = 0.9
 
 
-def _rec_prior(rows, lib, known_shorts=(), mix=None):
+def _rec_prior(rows, lib, known_shorts=(), mix=None, *, state=None):
     """Only repeat interests receive a boost. Cap both head channels and generic title terms."""
     mix = mix or {}
+    video_filter = _rec_video_filter(state or {})
     blocked = set(lib["blocked"])
     disliked = set(lib["dislikes"])
     positions = lib.get("pos", {})
@@ -133,8 +140,9 @@ def _rec_prior(rows, lib, known_shorts=(), mix=None):
         ch[cid] += weight
         n[cid] += 1
         counts[kind] += 1
-        tags = _sh_tokens(title)
-        words = set(tags + _rec_words(title))
+        accept = video_filter if kind == "long" else None
+        tags = _sh_tokens(title, accept=accept)
+        words = set(tags + _rec_words(title, accept=accept))
         for word in words:
             if word in REC_HISTORY_STOP or not 4 <= len(word) <= 35 or not word.isalpha():
                 continue
@@ -172,7 +180,7 @@ def _rec_initial(current, history, now=None):
     return out
 
 
-def _rec_history_from_items(items, lib, seen):
+def _rec_history_from_items(items, lib, seen, *, state=None):
     """Keep distinct video and Short views in their original order. Never train on YouTube Music."""
     known = _yt_known_shorts(seen)
     rows = []
@@ -197,7 +205,7 @@ def _rec_history_from_items(items, lib, seen):
         for cid, vs in list(yt_feed["items"].items())
         if cid in lib["subs"] and len(vs) >= 8
     }
-    return _rec_prior(rows, lib, known, mix)
+    return _rec_prior(rows, lib, known, mix, state=state)
 
 
 def _rec_rebuild_history(rows, *, dry_run=True, expected=None):
@@ -244,7 +252,7 @@ def _rec_rebuild_history(rows, *, dry_run=True, expected=None):
             continue
         matched.append(dict(row, short=row.get("short") is True or _yt_kind(old) == "short",
                             authorId=row["authorId"] or old.get("authorId"), title=row["title"] or old.get("title")))
-    prior, counts = _rec_history_from_items(matched, lib, state.get("seen") or ())
+    prior, counts = _rec_history_from_items(matched, lib, state.get("seen") or (), state=state)
     if not counts:
         raise ValueError("No eligible prior evidence matched this account")
     before = split["history"]

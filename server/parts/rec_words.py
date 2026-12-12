@@ -38,6 +38,35 @@ dovessi dovesse dovessimo doveste dovessero dovuto dovuta dovuti dovute dovendo
 non ma ed oppure anche come dove quando perché perchè cosa più già sempre ancora solo allora quindi però qui qua così""".split())
 
 
+def _video_word_tables():
+    # One packaged lexicon across the server, Android and desktop. No runtime network access.
+    path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "lexicon", "video-topics.txt")
+    with open(path, encoding="utf-8") as f:
+        sections = {key: frozenset(words) for key, *words in
+                    (line.split() for line in f if not line.startswith("#"))}
+    endings = sections["endings"]
+    return (sections["words"], sections["bases"],
+            {n: {s for s in endings if len(s) == n} for n in sorted(set(map(len, endings)))})
+
+
+_VIDEO_WORDS, _VIDEO_BASES, _VIDEO_ENDINGS = _video_word_tables()
+_VIDEO_DETERMINERS = frozenset("a an the my our your their his her to not".split())
+
+
+def _rec_generic_interest(word):
+    """Match complete words, including an inflected verb with an attached pronoun."""
+    term = unicodedata.normalize("NFC", word.strip(" #.,:;!?…‘’'\"()[]").lower())
+    if " " in term:
+        # Compound tenses and generic phrases should not evade the single-word
+        # filter. One specific word is enough to preserve a complete topic.
+        return all(t in REC_IT_STOP or t in _VIDEO_DETERMINERS or _rec_generic_interest(t)
+                   for t in term.split())
+    if term in _VIDEO_WORDS:
+        return True
+    return any(term[-n:] in endings and term[:-n] in _VIDEO_BASES
+               for n, endings in _VIDEO_ENDINGS.items())
+
+
 def _rec_it_stop(word, *, stored=False):
     # Older profiles lowercased the acronym AI and the preposition ai alike.
     if word == "AI" or (stored and word == "ai"):
@@ -45,22 +74,39 @@ def _rec_it_stop(word, *, stored=False):
     return word.strip(" #.,:;!?…‘’'\"()[]").lower() in REC_IT_STOP
 
 
+def _rec_video_filter(state):
+    """Video topics only. A manual adjustment (even zero or paused) keeps its
+    learned base score. Explicitly removed topics cannot accumulate new scores.
+    """
+    personal = state.get(PERSONAL_SCOPE) or {}
+    manual = personal.get("long", {})
+    removed = set(personal.get("removed_long", ()))
+
+    def accept(word):
+        key = word.lower()
+        return key not in removed and (key in manual or not _rec_generic_interest(word))
+
+    return accept
+
+
 def _rec_filter_automatic(state):
     """Filter previous learned scores on read. Normal saves retire them from disk.
     Do not touch the user's manual choices, hidden items, history or channel scores.
     """
-    def clean(bucket):
+    def clean(bucket, accept=None):
         if isinstance(bucket, dict) and isinstance(bucket.get("kw"), dict):
-            bucket["kw"] = {k: v for k, v in bucket["kw"].items() if not _rec_it_stop(k, stored=True)}
+            bucket["kw"] = {k: v for k, v in bucket["kw"].items()
+                            if not _rec_it_stop(k, stored=True) and (accept is None or accept(k))}
 
     clean(state)
     profiles = state.get(FORMAT_KEY)
     if isinstance(profiles, dict):
         history = profiles.get("history")
         for kind in ("long", "short"):
-            clean(profiles.get(kind))
+            accept = _rec_video_filter(state) if kind == "long" else None
+            clean(profiles.get(kind), accept)
             if isinstance(history, dict):
-                clean(history.get(kind))
+                clean(history.get(kind), accept)
 
 
 REC_PARTICLES = ("에서", "으로", "까지", "부터", "에게", "한테", "의", "를", "을", "이", "가", "은", "는", "에", "와", "과", "도", "로")
@@ -89,10 +135,11 @@ def _rec_word(w):
     return w[:-len(p)] if p else w
 
 
-def _rec_words(title):
+def _rec_words(title, *, accept=None):
     """A title's own words (its #hashtags are tokens already): lower case, particles and everyday words left out.
     As Learn.words in rec/Recommend.kt on the android-app branch."""
     t = re.sub(r"#[^ \t\n\x0b\f\r#]+", " ", str(title or ""))     # (\s in Kotlin is ASCII only)
     ws = (_rec_word(w.lower()) for w in _rec_runs(t) if not _rec_it_stop(w))
     return list(dict.fromkeys(w for w in ws if len(w) >= 2 and w not in REC_GENERIC and w not in REC_STOP
-                              and not all(unicodedata.category(c) == "Nd" for c in w)))[:12]
+                              and not all(unicodedata.category(c) == "Nd" for c in w)
+                              and (accept is None or accept(w))))[:12]
