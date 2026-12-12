@@ -61,7 +61,7 @@ private inline fun Taste.updateFormat(short: Boolean, change: (Taste) -> Taste):
     if (!short || split == null) return change(this)
     val next = change(forShorts())
     val lane = FormatScores(next.ch, next.kw, next.names, next.kwTime, next.decayed)
-    return copy(formats = split.copy(shorts = lane), seen = next.seen,
+    return copy(formats = split.copy(shorts = lane), seen = next.seen, shortSkips = next.shortSkips,
         hiddenChannels = next.hiddenChannels, hiddenVideos = next.hiddenVideos)
 }
 
@@ -200,6 +200,17 @@ object Learn {
         return e
     }
 
+    // Mirror server/parts/shorts_rec.py. A tag gets half of the channel score.
+    internal fun shortEngagement(watched: Double, length: Double, liked: Boolean, disliked: Boolean): Double {
+        val ratio = watched.coerceAtLeast(0.0) / length.coerceAtLeast(1.0)
+        val base = when {
+            ratio < 0.2 -> -1.0
+            ratio < 0.8 -> (ratio - 0.2) / 0.6
+            else -> 1.0 + 0.5 * (ratio.toInt() - 1).coerceIn(0, 3)
+        }
+        return base + (if (liked) 2.0 else 0.0) - (if (disliked) 4.0 else 0.0)
+    }
+
     private fun decayed(t: Taste): Taste {
         val days = (now() - (if (t.decayed == 0L) now() else t.decayed)) / 86400.0
         if (days < 0.25) return if (t.decayed == 0L) t.copy(decayed = now()) else t
@@ -216,9 +227,10 @@ object Learn {
               liked: Boolean = false, disliked: Boolean = false, short: Boolean = false) {
         if (v.music || off(store)) return
         RecSync.signal(store, v, keywords, watched, length, liked, disliked, short || v.short)
-        val e = engagement(watched, length, liked, disliked)
         val split = store.taste.value.formats
         val isShort = short || v.short
+        val e = if (isShort) shortEngagement(watched, length, liked, disliked)
+            else engagement(watched, length, liked, disliked)
         val excluded = if (isShort) split?.excludedShort.orEmpty() else split?.excludedLong.orEmpty()
         fun ignore(word: String) = word in excluded || (!isShort && genericInterest(word))
         val toks = tokens(v.title, keywords).filterNot(::ignore)
@@ -238,11 +250,28 @@ object Learn {
             val keep = if (isShort) emptyMap() else
                 (t0.manualTopics + split?.videoAdjustments.orEmpty().keys).filter(::genericInterest)
                     .mapNotNull { w -> t0.kw[w]?.let { w to it } }.toMap()
-            for (k in toks) kw[k] = ((kw[k] ?: 0.0) + e * 0.5).coerceIn(-CAP, CAP)
-            for (k in ws) kw[k] = ((kw[k] ?: 0.0) + e * 0.2).coerceIn(-CAP, CAP)
-            // the same words by the time of the week: what you watch on weekday mornings, on weekend nights...
-            val bt = (t.kwTime[b] ?: emptyMap()).toMutableMap()
-            for (k in toks + ws) bt[k] = ((bt[k] ?: 0.0) + e * 0.4).coerceIn(-CAP, CAP)
+            val bt = t.kwTime[b].orEmpty().toMutableMap()
+            val skips = if (isShort) t.shortSkips.toMutableMap() else null
+            fun topic(k: String, weight: Double) {
+                val signal = if (skips != null && e < 0 && !disliked) {
+                    val previous = skips[k].orEmpty()
+                    if (v.id in previous) return
+                    val recent = (previous + v.id).takeLast(3)
+                    skips.remove(k)
+                    skips[k] = recent
+                    if (skips.size > 500) skips.remove(skips.keys.first())
+                    if (recent.size < 3) return
+                    -0.2
+                } else {
+                    skips?.remove(k)
+                    e
+                }
+                if (signal == 0.0) return
+                kw[k] = (kw.getOrElse(k) { 0.0 } + signal * weight).coerceIn(-CAP, CAP)
+                bt[k] = (bt.getOrElse(k) { 0.0 } + signal * 0.4).coerceIn(-CAP, CAP)
+            }
+            for (k in toks) topic(k, 0.5)
+            for (k in ws) topic(k, if (isShort) 0.15 else 0.2)
             val seen = if (short || v.short) (t.seen + (v.id to now())).let { s ->
                 if (s.size > 3000) s.entries.sortedByDescending { it.value }.take(3000).associate { it.key to it.value } else s
             } else t.seen
@@ -250,7 +279,7 @@ object Learn {
                 if (x.size > keep) x.entries.sortedByDescending { abs(it.value) }.take(keep).associate { it.key to it.value } else x
             val chT = trim(ch, 400)
             t.copy(ch = chT, kw = trim(kw, 900) + keep, seen = seen, names = names.filterKeys { it in chT },
-                kwTime = t.kwTime + (b to trim(bt, 150)))
+                shortSkips = skips ?: t.shortSkips, kwTime = t.kwTime + (b to trim(bt, 150)))
         } }
     }
 

@@ -76,7 +76,22 @@ val UNDER_PARTS = listOf(
     "description" to "Description",
 )
 
-const val VERSION = "1.0.10"
+const val VERSION = "1.0.11"
+
+/** Default YouTube markets for the offered UI languages. Mainland China is not a supported gl. */
+internal fun regionForLanguage(language: String): String = when (language) {
+    "en" -> "US"
+    "ko" -> "KR"
+    "ja" -> "JP"
+    "zh" -> "HK"
+    "zh-TW" -> "TW"
+    "hi" -> "IN"
+    "bn" -> "BD"
+    "uk" -> "UA"
+    "vi" -> "VN"
+    "ar" -> "SA"
+    else -> app.tubehaus.engine.InnerTube.region(language)
+}
 
 /** The same sections drive the phone pills, tablet menu, TV cards and search results. */
 private class Cat(val key: String, val sub: String) {
@@ -103,7 +118,7 @@ private fun cats(app: AppState): List<Cat> {
             "player" -> if (android) daText("Velocità, qualità e controlli", "Speed, quality and controls")
                 else "Speed, autoplay, captions, background play"
             "music" -> "Sound only, lyrics"
-            "sound" -> daText("Qualità audio, effetti e musica", "Sound quality, effects and music")
+            "sound" -> daText("Qualità audio ed effetti", "Sound quality and effects")
             "cc" -> daText("Traduzione, dimensioni e posizione", "Translation, size and position")
             "focus" -> daText("Filtri video e tempo di visione", "Video filters and watch time")
             "home" -> "Continue watching, Shorts, your interests, its rows"
@@ -415,6 +430,8 @@ private fun SettingsRows(
     val heights = listOf(0, 2160, 1440, 1080, 720, 480, 360, 240, 144)
     fun hLabel(h: Int) = if (h == 0) tr("Best available") else "${h}p"
     val android = app.platform.name == "android"
+    var lookTab by rememberSaveable { mutableStateOf("general") }
+    val activeLook = lookTab.takeIf { android && cat == "look" && q.isBlank() }
     var homeTab by rememberSaveable { mutableStateOf("look") }
     var focusTab by rememberSaveable(start) { mutableStateOf(if (start == "wellbeing") "time" else "filters") }
     var playerTab by rememberSaveable(start) { mutableStateOf(if (start == "quality") "quality" else "general") }
@@ -433,6 +450,13 @@ private fun SettingsRows(
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
         head()
         val r = Rows(this, cat, q, app.platform.tv, android)
+        if (activeLook != null) r.row("look", "") {
+            SettingsTabs(activeLook, listOf(
+                "general" to daText("Generale", "General"),
+                "cards" to daText("Schede", "Cards"),
+                "nav" to daText("Navigazione", "Navigation"),
+            )) { lookTab = it }
+        }
         if (activeHome != null) r.row("home", "") {
             SettingsTabs(activeHome, listOf(
                 "look" to daText("Aspetto Home", "Home layout"),
@@ -470,8 +494,11 @@ private fun SettingsRows(
         }
         // ------------------------------------------------------------------ display
         fun languageRows() {
-            r.row("language", tr("Language") + " language") { Choice(tr("Language"), LANGS.firstOrNull { it.first == s.lang }?.second ?: "English", LANGS) { c -> set { it.copy(lang = c) } } }
-            r.row("language", tr("Region") + " region country") {
+            r.row("language", tr("Language") + " language") { Choice(tr("Language"), LANGS.firstOrNull { it.first == s.lang }?.second ?: "English", LANGS) { c ->
+                set { it.copy(lang = c) }
+                if (android) { app.rec.clearCache(); HomeCtl.changed() }
+            } }
+            if (!android) r.row("language", tr("Region") + " region country") {
                 SItem(tr("Region"), s.region.ifEmpty { app.platform.deviceRegion() + " (" + tr("from this device") + ")" }) { dialog = "region" }
             }
         }
@@ -483,35 +510,38 @@ private fun SettingsRows(
         fun shortsVisibility(section: String) {
             r.row(section, tr("Hide Shorts")) { Toggle(tr("Hide Shorts"), tr("No Shorts tab, no Shorts in lists"), s.hideShorts || s.calm) { b -> set { it.copy(hideShorts = b) } } }
         }
-        if (android) languageRows()
+        if (android && (activeLook == null || activeLook == "general")) languageRows()
         run {
-            val themes = listOf(AppTheme.LIGHT.id.toString() to tr("Light"), AppTheme.DARK.id.toString() to tr("Dark"),
-                AppTheme.GLASS.id.toString() to tr("Glass"))
-            r.row("display", tr("Theme") + themes.joinToString(" ") { it.second }) {
-                Seg(tr("Theme"), s.dark.toString(), themes) { c -> set { it.copy(dark = c.toInt()) } }
+            if (activeLook == null || activeLook == "general") {
+                val themes = listOf(AppTheme.LIGHT.id.toString() to tr("Light"), AppTheme.DARK.id.toString() to tr("Dark"),
+                    AppTheme.GLASS.id.toString() to tr("Glass"))
+                r.row("display", tr("Theme") + themes.joinToString(" ") { it.second }) {
+                    Seg(tr("Theme"), s.dark.toString(), themes) { c -> set { it.copy(dark = c.toInt()) } }
+                }
             }
-            if (android) {
-                musicTab()
-                shortsVisibility("look")
-            }
-            if (!app.platform.tv) r.row("display", tr("Corners") + " round rounded square shape radius") {
-                val steps = listOf("0" to tr("Square"), "50" to tr("Less round"), "100" to tr("Normal"), "150" to tr("Rounder"), "200" to tr("Round"))
-                val now = steps.minBy { kotlin.math.abs(it.first.toInt() - s.corners) }.first
-                Seg(tr("Corners"), now, steps) { c -> set { it.copy(corners = c.toInt()) } }
-            }
-            if (app.platform.touch && !app.platform.tv) r.row("display", tr("Compact list") + " small rows grid cards density") {
-                Toggle(tr("Compact list"), tr("Videos as small rows, the picture beside the title, so more fit on the screen"), s.compactList) { b -> set { it.copy(compactList = b) } }
-            }
-            if (app.platform.touch && !app.platform.tv) r.row("display", tr("Big cards under the video") + " related next list") {
-                Toggle(tr("Big cards under the video"), tr("What comes next as big pictures, not a list"), s.relatedCards) { b -> set { it.copy(relatedCards = b) } }
+            if (android && (activeLook == null || activeLook == "nav")) shortsVisibility("look")
+            if (activeLook == null || activeLook == "cards") {
+                if (!app.platform.tv) r.row("display", tr("Corners") + " round rounded square shape radius") {
+                    val steps = listOf("0" to tr("Square"), "50" to tr("Less round"), "100" to tr("Normal"), "150" to tr("Rounder"), "200" to tr("Round"))
+                    val now = steps.minBy { kotlin.math.abs(it.first.toInt() - s.corners) }.first
+                    Seg(tr("Corners"), now, steps) { c -> set { it.copy(corners = c.toInt()) } }
+                }
+                if (app.platform.touch && !app.platform.tv) r.row("display", tr("Compact list") + " small rows grid cards density") {
+                    Toggle(tr("Compact list"), tr("Videos as small rows, the picture beside the title, so more fit on the screen"), s.compactList) { b -> set { it.copy(compactList = b) } }
+                }
+                if (app.platform.touch && !app.platform.tv) r.row("display", tr("Big cards under the video") + " related next list") {
+                    Toggle(tr("Big cards under the video"), tr("What comes next as big pictures, not a list"), s.relatedCards) { b -> set { it.copy(relatedCards = b) } }
+                }
             }
             val sizes = listOf(1f to tr("Normal"), 1.15f to tr("Large"), 1.3f to tr("Larger"), 1.5f to tr("Largest"))
-            r.row("display", tr("Text size") + " font") {
+            if (activeLook == null || activeLook == "general") r.row("display", tr("Text size") + " font") {
                 Seg(tr("Text size"), "${sizes.firstOrNull { it.first == s.textScale }?.first ?: 1f}", sizes.map { "${it.first}" to it.second }) { c -> set { it.copy(textScale = c.toFloat()) } }
             }
         }
-        if (touch) r.row("display", tr("Hide the tabs while scrolling") + tr("The tabs and the top bar slide away as you scroll down")) {
-            Toggle(tr("Hide the tabs while scrolling"), tr("The tabs and the top bar slide away as you scroll down"), s.autoHideNav) { b -> set { it.copy(autoHideNav = b) } }
+        if (activeLook == null || activeLook == "nav") {
+            if (touch) r.row("display", tr("Hide the tabs while scrolling") + tr("The tabs and the top bar slide away as you scroll down")) {
+                Toggle(tr("Hide the tabs while scrolling"), tr("The tabs and the top bar slide away as you scroll down"), s.autoHideNav) { b -> set { it.copy(autoHideNav = b) } }
+            }
         }
         fun miniPlayerRows(section: String) {
             // the mini player: the bar above the tabs, or the video alone floating over the page (YouTube's), resizable
@@ -523,40 +553,46 @@ private fun SettingsRows(
             }
         }
         if (!android) miniPlayerRows("display")
-        if (touch) r.row("display", tr("Search box at the bottom") + tr("Within reach of your thumb")) {
-            Toggle(tr("Search box at the bottom"), tr("Within reach of your thumb"), s.searchAtBottom) { b -> set { it.copy(searchAtBottom = b) } }
+        if (activeLook == null || activeLook == "nav") {
+            if (touch) r.row("display", tr("Search box at the bottom") + tr("Within reach of your thumb")) {
+                Toggle(tr("Search box at the bottom"), tr("Within reach of your thumb"), s.searchAtBottom) { b -> set { it.copy(searchAtBottom = b) } }
+            }
+            if (android) r.row("display", tr("Hide system bars")) {
+                Toggle(tr("Hide system bars"), tr("Hide the status and navigation bars everywhere. Swipe from the edge to see them."), s.hideBars) { b -> set { it.copy(hideBars = b) } }
+            }
+            if (app.platform.touch && app.platform.name != "ios") r.row("display", tr("Tab bar") + " navigation bottom material floating") {
+                Choice(tr("Tab bar"), tr(if (s.phoneBar == "m3") "Material" else "Floating"),
+                    listOf("" to tr("Floating"), "m3" to tr("Material"))) { c -> set { it.copy(phoneBar = c) } }
+            }
         }
-        if (android) r.row("display", tr("Hide system bars")) {
-            Toggle(tr("Hide system bars"), tr("Hide the status and navigation bars everywhere. Swipe from the edge to see them."), s.hideBars) { b -> set { it.copy(hideBars = b) } }
-        }
-        if (app.platform.touch && app.platform.name != "ios") r.row("display", tr("Tab bar") + " navigation bottom material floating") {
-            Choice(tr("Tab bar"), tr(if (s.phoneBar == "m3") "Material" else "Floating"),
-                listOf("" to tr("Floating"), "m3" to tr("Material"))) { c -> set { it.copy(phoneBar = c) } }
-        }
-        r.row("display", tr("Beside the video") + tr("Comments") + tr("Up next")) {
-            Choice(tr("Beside the video"), tr(if (s.sideTab == "comments") "Comments" else "Up next"),
-                listOf("next" to tr("Up next"), "comments" to tr("Comments"))) { c -> set { it.copy(sideTab = c) } }
-        }
-        // the video playing, in the list beside (or under) it: framed in running neon light, or just tinted
-        r.row("display", tr("Neon frame") + tr("Lights running round the video playing, in its list") + " neon glow frame playing list up next") {
-            Toggle(tr("Neon frame"), tr("Lights running round the video playing, in its list"), !s.noNeon) { b -> set { it.copy(noNeon = !b) } }
+        if (activeLook == null || activeLook == "cards") {
+            r.row("display", tr("Beside the video") + tr("Comments") + tr("Up next")) {
+                Choice(tr("Beside the video"), tr(if (s.sideTab == "comments") "Comments" else "Up next"),
+                    listOf("next" to tr("Up next"), "comments" to tr("Comments"))) { c -> set { it.copy(sideTab = c) } }
+            }
+            // the video playing, in the list beside (or under) it: framed in running neon light, or just tinted
+            r.row("display", tr("Neon frame") + tr("Lights running round the video playing, in its list") + " neon glow frame playing list up next") {
+                Toggle(tr("Neon frame"), tr("Lights running round the video playing, in its list"), !s.noNeon) { b -> set { it.copy(noNeon = !b) } }
+            }
         }
         // things some people would rather not see (#57)
         if (!android) musicTab()
-        // wherever there is a side menu (a computer, a tablet; not a phone or a TV): pages of the library added to it, below its tabs
-        if (!compact && !app.platform.tv) for (key in RAIL_EXTRAS) {
-            val t = railExtra(key) ?: continue
-            r.row("display", t.label + tr("Show in the side menu, below the tabs") + " side menu rail") {
-                Toggle(t.label, tr("Show in the side menu, below the tabs"), key in s.railExtra) { b ->
-                    set { it.copy(railExtra = if (b) it.railExtra + key else it.railExtra - key) }
+        if (activeLook == null || activeLook == "nav") {
+            // wherever there is a side menu (a computer, a tablet; not a phone or a TV): pages of the library added to it, below its tabs
+            if (!compact && !app.platform.tv) for (key in RAIL_EXTRAS) {
+                val t = railExtra(key) ?: continue
+                r.row("display", t.label + tr("Show in the side menu, below the tabs") + " side menu rail") {
+                    Toggle(t.label, tr("Show in the side menu, below the tabs"), key in s.railExtra) { b ->
+                        set { it.copy(railExtra = if (b) it.railExtra + key else it.railExtra - key) }
+                    }
                 }
             }
-        }
-        if (app.platform.linkSettings) r.row("display", tr("Open YouTube links in TubeHaus") + " links youtube open") {
-            SItem(tr("Open YouTube links in TubeHaus"), tr("Android asks for this once: under \"Open by default\", turn on the YouTube addresses")) { app.platform.openLinkSettings() }
+            if (app.platform.linkSettings) r.row("display", tr("Open YouTube links in TubeHaus") + " links youtube open") {
+                SItem(tr("Open YouTube links in TubeHaus"), tr("Android asks for this once: under \"Open by default\", turn on the YouTube addresses")) { app.platform.openLinkSettings() }
+            }
         }
         // the logo's opening animation covers the page, already loaded, for about two seconds
-        r.row("display", tr("Opening animation") + " intro logo animation start splash") {
+        if (activeLook == null || activeLook == "general") r.row("display", tr("Opening animation") + " intro logo animation start splash") {
             Toggle(tr("Opening animation"), tr("The TubeHaus logo for about two seconds when the app opens"), !s.noIntro) { b -> set { it.copy(noIntro = !b) } }
         }
         if (!android) languageRows()
@@ -757,20 +793,21 @@ private fun SettingsRows(
                 SItem(tr("Equalizer & effects"), tr("Presets and a 10-band equalizer, stereo width, balance, night mode")) { app.playback.soundOpen = true }
             }
         }
-        if (android) r.group("sound", tr("Music"))
-        r.row("music", tr("Sound only for music") + " audio data") {
-            Toggle(tr("Sound only for music"), tr("Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back."), s.musicAudioOnly) { b -> set { it.copy(musicAudioOnly = b) } }
-        }
-        r.row("music", tr("Lyrics position") + " lyrics position") {
-            val opts = listOf(25, 35, 45, 55, 65).map { "$it" to (if (it == 45) "$it% (" + tr("Default") + ")" else "$it%") }
-            Choice(tr("Lyrics position"), opts.firstOrNull { it.first == "${s.lyricsAt}" }?.second ?: "${s.lyricsAt}%", opts) { c -> set { it.copy(lyricsAt = c.toInt()) } }
-        }
-        r.row("music", tr("Lyrics") + " lyrics lrclib") {
-            Note(tr("Lyrics are looked for first on YouTube Music (only the song's video id is sent), then on LRCLIB (lrclib.net), a free database of lyrics (the song's title and artist are sent). Only when you open the lyrics."))
-        }
-        r.row("music", tr("Clear music history") + " recent") {
-            SItem(tr("Clear music history"), tr("Recently played songs, searches and opened albums")) {
-                app.store.music.update { it.copy(recent = emptyList(), searches = emptyList(), opened = emptyList()) }; app.toast(tr("Done"))
+        if (!android) {
+            r.row("music", tr("Sound only for music") + " audio data") {
+                Toggle(tr("Sound only for music"), tr("Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back."), s.musicAudioOnly) { b -> set { it.copy(musicAudioOnly = b) } }
+            }
+            r.row("music", tr("Lyrics position") + " lyrics position") {
+                val opts = listOf(25, 35, 45, 55, 65).map { "$it" to (if (it == 45) "$it% (" + tr("Default") + ")" else "$it%") }
+                Choice(tr("Lyrics position"), opts.firstOrNull { it.first == "${s.lyricsAt}" }?.second ?: "${s.lyricsAt}%", opts) { c -> set { it.copy(lyricsAt = c.toInt()) } }
+            }
+            r.row("music", tr("Lyrics") + " lyrics lrclib") {
+                Note(tr("Lyrics are looked for first on YouTube Music (only the song's video id is sent), then on LRCLIB (lrclib.net), a free database of lyrics (the song's title and artist are sent). Only when you open the lyrics."))
+            }
+            r.row("music", tr("Clear music history") + " recent") {
+                SItem(tr("Clear music history"), tr("Recently played songs, searches and opened albums")) {
+                    app.store.music.update { it.copy(recent = emptyList(), searches = emptyList(), opened = emptyList()) }; app.toast(tr("Done"))
+                }
             }
         }
         // ------------------------------------------------------------------ focus
@@ -891,8 +928,8 @@ private fun SettingsRows(
                     daText("Disattivate nella Home mirata. Scopri resta disponibile.", "Off in Focused Home. Discover stays available."),
                     s.homeTrending, !s.homeFocused) { b -> set { it.copy(homeTrending = b) }; clearHome() }
             }
-            r.row("home", daText("Musica nella Home", "Music on Home")) {
-                Toggle(daText("Musica nella Home", "Music on Home"), daText("La scheda Musica resta disponibile.", "The Music tab stays available."), s.homeMusic) { b ->
+            r.row("home", daText("Video musicali nella Home", "Music videos on Home")) {
+                Toggle(daText("Video musicali nella Home", "Music videos on Home"), "", s.homeMusic) { b ->
                     set { it.copy(homeMusic = b) }; clearHome()
                 }
             }
@@ -1232,13 +1269,13 @@ private fun SettingsRows(
                         Text(tr("Whole Takeout folder"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                         Text(tr("Pick the Takeout folder: subscriptions, history and playlists in it all come in"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    for ((kind, label, file) in listOf(
+                    for ((kind, label, file) in listOfNotNull(
                         Triple("subs", tr("Subscriptions"), "subscriptions.csv"),
                         Triple("history", tr("History"), "watch-history.html / .json"),
                         Triple("playlist", tr("Playlists"), tr("One CSV per playlist; pick several")),
                         Triple("liked", tr("Liked videos"), "Liked videos.csv"),
                         Triple("later", tr("Watch later"), "Watch later.csv"),
-                        Triple("music", tr("YouTube Music library"), "music library songs.csv"),
+                        if (!android) Triple("music", tr("YouTube Music library"), "music library songs.csv") else null,
                     )) {
                         Column(Modifier.fillMaxWidth().clickable { dialog = null; importTakeout(app, kind) }.padding(vertical = 10.dp)) {
                             Text(label, style = MaterialTheme.typography.bodyLarge)

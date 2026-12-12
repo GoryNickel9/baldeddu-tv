@@ -242,7 +242,7 @@ fun TvHome(app: AppState) {
         loading = true; error = null
         try {
             coroutineScope {
-                val topics = listOf("Music", "Live", "Gaming").map { k ->
+                val topics = listOfNotNull("Music".takeIf { app.showMusic }, "Live", "Gaming").map { k ->
                     async { k to runCatching { YouTube.channel(TOPICS[k]!!, null as String?).items.items.filterIsInstance<Video>() }.getOrDefault(emptyList()) }
                 }
                 val got = if (app.discover) app.rec.discover(48) else app.homeRecommendations(48)

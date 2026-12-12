@@ -38,6 +38,26 @@ class RecSyncTest {
     private val video = Video("LLLLLLLLLLL", "Cooking pasta at home", "Cat Cooking", cc, 600)
     private val clip = Video("uuuuuuuuuuu", "Roll over #dogs", "Dog Tricks", cd, 30)
 
+    @Test fun shortWeightsAreProgressiveAndSkipsNeedThreeIds() = withStore { store ->
+        for ((time, score) in listOf(2.0 to 0.0, 5.0 to 0.25, 8.0 to 0.5, 10.0 to 0.5))
+            assertEquals(score, Learn.shortEngagement(time, 10.0, false, false) * 0.5, 1e-9)
+        assertEquals(-3.0, Learn.shortEngagement(30.0, 30.0, false, true), 1e-9)
+        val sh = obj("""{"format_profiles_v1":{"short":{"shortSkips":{"dogs":["aaaaaaaaaaa"]}},"long":{}},
+            "personal_v4":{"removed_short":["blocked"]}}""")
+        store.taste.update { RecSync.takeOver(it, sh, Sys.nowMs() / 1000) }
+        for (c in "aab") Learn.learn(store, clip.copy(id = c.toString().repeat(11)), listOf("blocked"), 1.0, 30.0, short = true)
+        assertNull(store.taste.value.forShorts().kw["dogs"])
+        Learn.learn(store, clip, listOf("blocked"), 1.0, 30.0, short = true)
+        val t = store.taste.value.forShorts()
+        assertEquals(-0.1, t.kw.getValue("dogs"), 1e-9)
+        assertEquals(-4.0, t.ch.getValue(cd), 1e-9)
+        assertNull(t.kw["blocked"])
+        assertNull(store.taste.value.kw["dogs"])
+        Learn.learn(store, clip, emptyList(), 15.0, 30.0, short = true)
+        assertNull(store.taste.value.shortSkips["dogs"])
+        assertEquals(0.15, store.taste.value.forShorts().kw.getValue("dogs"), 1e-9)
+    }
+
     private fun obj(text: String) = storeJson.parseToJsonElement(text) as JsonObject
     private fun shorts(export: String) = obj(export)["shorts"] as JsonObject
     private fun sigEvents(q: List<SyncOp>) = q.filter { it.path == RecSync.SIG }.map { (it.body["events"] as JsonArray).size }

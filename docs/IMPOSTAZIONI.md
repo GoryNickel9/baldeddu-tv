@@ -26,13 +26,21 @@ La Home, le righe Shorts e i suggerimenti automatici escludono sempre i video gi
 
 ## Impostazioni su web e Android
 
-Su Android usa **Cerca nelle impostazioni** per trovare un’opzione in tutte le categorie. **Aspetto** raccoglie lingua e tema. **Audio** e **Sottotitoli** hanno ciascuno una propria pagina. Per controllare la versione installata apri **Informazioni**.
+Su Android usa **Cerca nelle impostazioni** per trovare un’opzione in tutte le categorie. In **Aspetto → Generale** trovi lingua, tema, dimensioni del testo e animazione iniziale. **Schede** regola le liste, gli angoli e i suggerimenti accanto al lettore. **Navigazione** regola la visibilità degli Shorts, le barre e i collegamenti. La regione segue la lingua dell’app. Italiano usa IT, inglese US e portoghese PT. Per il cinese semplificato la regione è HK e per quello tradizionale TW. **Audio** e **Sottotitoli** hanno ciascuno una propria pagina. Per controllare la versione installata apri **Informazioni**.
 
 **Aspetto Home** raccoglie la schermata iniziale, il saluto e le righe visibili. **Contenuti** raccoglie le fonti. La Home mirata esclude le tendenze dalla vista Tutti. In **Consigli personalizzati** scegli come usare la tua attività. In **I tuoi dati → Personalizzazione** puoi aprire separatamente **Composizione della Home**, **Lingua e suggerimenti**, **I miei interessi** e **Ripristina preferenze**. In fondo trovi **Gestione dati**. Le opzioni di personalizzazione dipendono dalle funzioni attive per il profilo.
 
 ### Interessi dei video
 
 In **I tuoi dati → Personalizzazione → I miei interessi** puoi escludere un argomento con **Elimina**. Per i video, il filtro agisce sui nuovi segnali, sui punteggi precedenti e sulla cronologia importata. Un elenco condiviso tra app e server riconosce le forme dei verbi più comuni in italiano e inglese, anche con pronomi come in «dimmelo», e nomi generici come «amiche» e «figlio». Una frase specifica come «amici di scuola» resta disponibile. Il filtro considera le parole intere e non distingue tutti i significati possibili. Se un termine coincide con una forma verbale, puoi aggiungerlo a mano. Il profilo Shorts rimane indipendente.
+
+### Come cambiano gli interessi Shorts
+
+Tra il 20% e l’80% di visione, ogni tag guadagna da 0 a 0,50 punti in modo lineare. A metà video guadagna 0,25 punti. Le parole del titolo valgono il 30% di un tag. Le ripetizioni complete e i voti espliciti possono superare questi valori.
+
+Sotto il 20%, senza voti, il canale perde un punto. Il tag perde 0,10 punti a partire dal terzo Short diverso saltato. Una visione di almeno il 20% o un voto interrompe la sequenza per quel tag. Il profilo conserva al massimo tre identificativi per termine e 500 termini per questa verifica. Un «Non mi piace» sottrae subito quattro punti al segnale del canale e due a quello del tag, oltre al contributo della visione.
+
+La scheda Musica è stata rimossa dal web e da Android. **Home → Contenuti → Video musicali nella Home** continua a filtrare i normali video musicali.
 
 ### Filtri e riproduzione
 
@@ -82,7 +90,7 @@ Le attività già registrate sul server prima del filtro e quelle inviate da app
 
 | Area | Preferenze |
 |---|---|
-| Aspetto e Home | Lingua esplicita compatibile, tema Chiaro, Scuro o Vetro, scheda Musica, visibilità degli Shorts, schermata iniziale, righe Shorts, saluto, Continua a guardare, Home mirata, video correlati, Tendenze e Musica nella Home |
+| Aspetto e Home | Lingua esplicita compatibile, tema Chiaro, Scuro o Vetro, visibilità degli Shorts, schermata iniziale, righe Shorts, saluto, Continua a guardare, Home mirata, video correlati, Tendenze e Video musicali nella Home |
 | Riproduzione | Modalità tranquilla, riproduzione automatica, ripresa, velocità predefinita, qualità, priorità tra risoluzione e frequenza dei fotogrammi, parti più riviste |
 | Audio e sottotitoli | Lingue audio e sottotitoli, traduzione automatica dei sottotitoli, sottotitoli attivi, dimensioni e sfondo, normalizzazione, equalizzatore a dieci bande, ampiezza stereo, bilanciamento, modalità notte ed effetti sui video |
 | Contenuti e pause | Miniature, commenti, suggerimenti, intervallo tra le pause e promemoria giornaliero |
@@ -99,10 +107,10 @@ La tabella confronta le schermate delle impostazioni. Alcune voci dipendono dal 
 
 | Area | Solo sul web | Solo nell’app Android |
 |---|---|---|
-| Aspetto | Lingua automatica del browser | Regione, caratteri, angoli, elenco compatto, barre di sistema e di navigazione, animazione iniziale |
+| Aspetto | Lingua automatica del browser | Regione derivata dalla lingua, caratteri, angoli, elenco compatto, barre di sistema e di navigazione, animazione iniziale |
 | Player | Buffer in secondi, risparmio dati, player nativo su iPhone e iPad | Navigazione per capitoli con pressioni configurabili, gesti, vibrazione, rotazione, riproduzione in background, Picture-in-Picture, riproduzione dopo la chiusura, memoria del buffer in MB, codec, qualità con dati mobili e qualità audio |
 | Home e filtri | Azzeramento delle statistiche e delle esposizioni | Righe delle iscrizioni, possibilità di nascondere singoli elementi sotto il video |
-| Audio, video e integrazioni | Nome del ricevitore nel browser | Posizione dei sottotitoli, momenti dai commenti, solo audio per la musica, posizione e traduzione dei testi, collegamenti YouTube, opzione SponsorBlock per ignorare del tutto una categoria, salto al momento saliente |
+| Audio, video e integrazioni | Nome del ricevitore nel browser | Posizione dei sottotitoli, momenti dai commenti, collegamenti YouTube, opzione SponsorBlock per ignorare del tutto una categoria, salto al momento saliente |
 | Dispositivo e account | Scorciatoie da tastiera, gestione degli accessi e delle sessioni, impostazioni del server e valori iniziali dei nuovi browser per il proprietario | Notifiche di sistema, download intelligenti, dispositivi vicini e sincronizzazione Wi-Fi con frase, persone sul dispositivo, modalità bambini, controllo aggiornamenti, aggiornamento del motore e registro errori |
 
 Modalità TV, mini player e invio a un altro schermo esistono su entrambe le piattaforme. Ogni dispositivo mantiene le proprie scelte per queste funzioni.

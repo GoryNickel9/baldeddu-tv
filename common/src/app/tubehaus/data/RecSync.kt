@@ -173,7 +173,7 @@ object RecSync {
         // it fades from now on: put away, it didn't age, and the times of day already did against the account's;
         // the searches made meanwhile went with the account's words, so they go with them
         fun back(t: Taste) = t.copy(ch = own.ch, kw = own.kw, names = own.names, searched = emptyMap(),
-            manualTopics = own.manualTopics, archivedTerms = own.archivedTerms, decayed = now, resetAt = -1, formats = null).filterItalianWords()
+            manualTopics = own.manualTopics, shortSkips = own.shortSkips, archivedTerms = own.archivedTerms, decayed = now, resetAt = -1, formats = null).filterItalianWords()
         // the main profile is in use, or waits while another one is
         if (store.settings.value.profile.isEmpty()) store.taste.update(::back)
         else store.profiles.update { m -> m[""]?.let { m + ("" to back(it)) } ?: m }
@@ -257,7 +257,7 @@ object RecSync {
 
     /** what of a taste is the account's while synced */
     private fun own(t: Taste) = Taste(ch = t.ch, kw = t.kw, names = t.names, decayed = t.decayed,
-        manualTopics = t.manualTopics, archivedTerms = t.archivedTerms)
+        manualTopics = t.manualTopics, shortSkips = t.shortSkips, archivedTerms = t.archivedTerms)
 
     private fun scores(e: JsonElement?, ok: (String) -> Boolean): Map<String, Double> =
         (e as? JsonObject).orEmpty().mapNotNull { (k, v) -> num(v)?.takeIf { ok(k) }?.let { k to it.coerceIn(-CAP, CAP) } }.toMap()
@@ -335,10 +335,12 @@ object RecSync {
             }
             fun shortWord(w: String) = word(w) && w !in excludedShort
             val history = split["history"] as? JsonObject
+            // Drop stale time-of-day signals for removed or neutralised terms after account review.
+            val live = read(split["short"], ::shortWord)
             val times = if (over) emptyMap() else t.formats?.shorts?.kwTime.orEmpty()
-                .mapValues { aged(it.value.withoutItalianStops()) - excludedShort }
+                .mapValues { aged(it.value.withoutItalianStops()).filterKeys { key -> key in live.kw } }
             FormatProfiles(
-                shorts = read(split["short"], ::shortWord).copy(kwTime = times, decayed = at),
+                shorts = live.copy(kwTime = times, decayed = at),
                 videoHistory = read(history?.get("long"), ::videoWord),
                 shortsHistory = read(history?.get("short"), ::shortWord),
                 videoAdjustments = adjustments,
@@ -346,9 +348,18 @@ object RecSync {
                 importedAt = num(split["at"])?.toLong() ?: now,
             )
         }
+        val shortLane = if (split == null) sh else split["short"] as? JsonObject
+        val shortSkips = (shortLane?.get("shortSkips") as? JsonObject).orEmpty().entries.asSequence()
+            .filter { (w, _) -> word(w) && w !in excludedShort }
+            .mapNotNull { (w, raw) ->
+                val ids = (raw as? JsonArray)?.takeIf { it.size in 1..3 }?.mapNotNull {
+                    (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content?.takeIf(Watched::isValidVideoId)
+                }?.distinct().orEmpty()
+                if (ids.isEmpty()) null else w to ids
+            }.take(500).toMap()
         val changedFormat = (formats == null) != (t.formats == null)
         return t.copy(ch = ch, kw = kw, names = names(main["names"], ch.keys), seen = seen(t.seen, sh["seen"]),
-            formats = formats, kwTime = if (over || changedFormat) emptyMap() else t.kwTime.mapValues { if (split == null) aged(it.value.withoutItalianStops()) else videoBonus(it.value) },
+            shortSkips = shortSkips, formats = formats, kwTime = if (over || changedFormat) emptyMap() else t.kwTime.mapValues { if (split == null) aged(it.value.withoutItalianStops()) else videoBonus(it.value) },
             searched = searched, decayed = at, manualTopics = manual,
             resetAt = maxOf(resetAt, t.resetAt))
     }

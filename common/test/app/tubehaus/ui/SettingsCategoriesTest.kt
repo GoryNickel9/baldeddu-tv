@@ -4,6 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SettingsCategoriesTest {
+    @Test fun androidMarketsFollowAllOfferedLanguages() {
+        val expected = listOf("US", "KR", "ES", "JP", "DE", "HK", "TW", "PT", "FR", "RU",
+            "IN", "ID", "TR", "BD", "UA", "VN", "PL", "SA", "IT")
+        assertEquals(expected, LANGS.map { regionForLanguage(it.first) })
+        assertEquals("US", regionForLanguage("unknown"))
+    }
+
     @Test fun androidFollowsWebOrderWithAboutLast() {
         assertEquals(
             listOf("look", "home", "focus", "player", "sound", "cast", "cc",

@@ -105,7 +105,8 @@ private fun HomeFilters(app: AppState) {
 
 @Composable
 private fun TopicMenu(app: AppState, includeTop: Boolean, close: () -> Unit, create: () -> Unit) {
-    for (topic in TOPICS.keys) if (includeTop || topic !in TOP_TOPICS) DropdownMenuItem(
+    for (topic in TOPICS.keys) if ((includeTop || topic !in TOP_TOPICS) &&
+        (topic != "Music" || app.showMusic)) DropdownMenuItem(
         text = { Text(tr(topic)) }, onClick = { close(); app.go(Screen.Topic(topic)) },
         modifier = Modifier.padding(end = 24.dp),
     )
@@ -129,7 +130,7 @@ internal fun HomeActions(app: AppState) {
             DropdownMenuItem(text = { Text(tr("Refresh")) }, leadingIcon = { Icon(Sym.Replay.outline, null) },
                 onClick = { open = false; HomeCtl.fresh() })
             Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RegionPicker(app) { open = false; HomeCtl.changed() }
+                if (app.platform.name != "android") RegionPicker(app) { open = false; HomeCtl.changed() }
                 ProfilePicker(app) { open = false; HomeCtl.changed() }
             }
             HorizontalDivider()

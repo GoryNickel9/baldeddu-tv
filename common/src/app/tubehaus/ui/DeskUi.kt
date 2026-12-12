@@ -265,7 +265,7 @@ internal fun DeskGuide(app: AppState, cur: Screen, root: Screen?, main: List<Tab
         }
         // Music's own pages, which a phone opens up from its Music tab (subTabs): here always in reach, unless
         // the Music tab is switched off (Settings, or kids mode), as on a phone (#372)
-        if (!set.hideMusicTab) {
+        if (app.showMusic) {
             GuideLine()
             GuideHeading(tr("Music"), false) { app.go(Screen.Music) }
             GuideItem(if (cur == Screen.Music) Sym.Home.fill else Sym.Home.outline, tr("Music home"), cur == Screen.Music) { app.go(Screen.Music) }

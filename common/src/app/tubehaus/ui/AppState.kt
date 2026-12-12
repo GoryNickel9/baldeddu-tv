@@ -314,7 +314,11 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** the pages each tab was left on (Library → a playlist, say), opened again when that tab is chosen */
     private val tabPages = mutableMapOf<Screen, List<Screen>>()
 
+    val showMusic: Boolean get() = platform.name != "android" && !store.settings.value.hideMusicTab
+
     fun go(s: Screen) {
+        if (platform.name == "android" && (s == Screen.Music || s == Screen.MusicLibrary ||
+                s == Screen.MusicSearch || s == Screen.Topic("Music"))) return go(Screen.Home)
         ahead.clear()
         // a channel opened anew starts on its first tab
         if (s is Screen.Channel) { channelTabs.remove(s.id); keptPages.keys.removeAll { k -> ((k as? Pair<*, *>)?.second as? Triple<*, *, *> ?: k as? Triple<*, *, *>)?.first == s.id } }

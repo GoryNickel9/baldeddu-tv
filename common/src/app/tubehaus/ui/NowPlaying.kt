@@ -130,7 +130,7 @@ fun NowPlayingScreen(app: AppState) {
     if (s == null) {
         Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Empty(tr("Nothing is playing"))
-            Button(onClick = { app.go(Screen.Music) }) { Text(tr("Music")) }
+            if (app.showMusic) Button(onClick = { app.go(Screen.Music) }) { Text(tr("Music")) }
         }
         return
     }

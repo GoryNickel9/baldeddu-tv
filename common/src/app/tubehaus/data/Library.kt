@@ -110,6 +110,8 @@ data class Taste(
     val archivedTerms: Map<String, Double> = emptyMap(),
     /** Only when this account opted in. The main scores above then belong to ordinary videos. */
     val formats: FormatProfiles? = null,
+    /** Recent distinct skips for Shorts topics. Never mixed with ordinary video evidence. */
+    val shortSkips: Map<String, List<String>> = emptyMap(),
 )
 
 /** the picture's look: each -100..100, 0 as the video is; sharpness 0..100 */
