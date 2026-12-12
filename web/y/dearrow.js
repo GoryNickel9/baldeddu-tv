@@ -1,17 +1,49 @@
-import { settings, thumb, api, local, incognito, PUBLIC } from "./util.js";
+import { settings, thumb, api, local, incognito, PUBLIC, esc } from "./util.js";
 import { $t, LANG } from "./i18n.js";
 import { sha256Prefix } from "./sha256.js";
 import { serverAddress, defaults, presentation, pickBranding } from "./dearrow-policy.js";
 export { pickBranding };
 
 const prefixes = new Map(), applied = new WeakMap(), original = new Set();
-const SEL = ".card[data-vid], .plp-it[data-vid], [data-da-vid]";
+const SEL = ".card[data-vid], .plp-it[data-vid], [data-da-vid], [data-da-thumb]";
 const current = (node, state) => node.isConnected && applied.get(node) === state;
 export const label = (it, en) => LANG === "it" ? it : en;
 export const dataHost = () => serverAddress(settings.daDataServer) || defaults.daDataServer;
 export const preferences = () => settings.daRemember && (!incognito.on || settings.daPrivateVotes);
 export const voteKey = id => "da.vote." + dataHost() + "/" + id;
 export const channelKey = channel => "da.channel." + channel;
+
+// Never put the original in src while hidden. Browsers can fetch even a hidden
+// image before the observer runs. Keep the link and progress overlays reusable.
+export function thumbSlot(src, overlay = "", href = "", cls = "") {
+  const tag = href ? "a" : "span";
+  const link = href ? ` href="${esc(href)}" data-nav` : "";
+  const source = settings.hideThumbs ? `hidden data-da-src="${esc(src)}"` : `src="${esc(src)}"`;
+  return `<${tag}${link} class="th${cls ? " " + cls : ""}"${settings.hideThumbs ? " hidden" : ""}><img loading="lazy" ${source} alt="">${overlay}</${tag}>`;
+}
+
+function hideSlot(node, img, hidden) {
+  const slot = img.parentElement;
+  if (!slot || slot.hidden === hidden) return;
+  slot.hidden = hidden;
+  const badge = node.querySelector(".watched-badge");
+  if (badge) (hidden ? node.querySelector(".tx") : slot)?.append(badge);
+}
+
+function resetImage(node, img, src) {
+  if (settings.hideThumbs) {
+    hideSlot(node, img, true);
+    if (src != null) img.dataset.daSrc = src;
+    img.hidden = true;
+    img.removeAttribute("src");
+  } else {
+    const url = img.dataset?.daSrc ?? src;
+    if (url != null && img.getAttribute("src") !== url) img.src = url;
+    if (img.dataset) delete img.dataset.daSrc;
+    img.hidden = false;
+    hideSlot(node, img, false);
+  }
+}
 
 function queue(limit) {
   let active = 0;
@@ -75,7 +107,7 @@ function restore(node) {
   if (img) {
     if (s.referrer !== undefined) img.referrerPolicy = s.referrer;
     img.onerror = s.onerror;
-    if (img.getAttribute("src") !== src) img.src = src;
+    resetImage(node, img, src);
     img.classList?.remove("da-avatar", "da-blank");
   }
   s.button?.remove();
@@ -84,7 +116,7 @@ function restore(node) {
   node.style?.removeProperty("--da-lines");
   node.style?.removeProperty("--da-sat");
 }
-const idOf = node => node.dataset.vid || node.dataset.daVid;
+const idOf = node => node.dataset.vid || node.dataset.daVid || node.dataset.daThumb;
 export function refreshDeArrow(id, invalidate = false) {
   if (invalidate && id) prefixes.delete(address(id));
   document.querySelectorAll(SEL).forEach(node => {
@@ -106,20 +138,25 @@ export function remoteThumb(id, sec, s = settings, watch = location.pathname ===
   return (PUBLIC ? "/api/p/yt/dathumb?" : previewPath + "remote=1&") + frameQuery(id, sec);
 }
 
-// The browser never enlarges a seek-bar sprite. Keep the original under a full-size
-// frame until it has decoded, and discard late results when the card changes.
-async function serverFrame(node, state, url) {
+// Decode off the page and discard stale results. Server frames must be at
+// least 720p. Avatars and the three fixed YouTube frames have their own sizes.
+async function serverFrame(node, state, url, kind = "frame") {
   if (!current(node, state)) return;
   const frame = new Image();
   frame.className = "da-frame";
   frame.alt = "";
+  if (url.startsWith("https:")) frame.referrerPolicy = "no-referrer";
   frame.src = url;
   await frame.decode();
-  if (!current(node, state) || frame.naturalWidth < 1280 || frame.naturalHeight < 720) return;
+  if (!current(node, state) || !frame.naturalWidth || !frame.naturalHeight) return;
+  if (kind === "frame" && (frame.naturalWidth < 1280 || frame.naturalHeight < 720)) return;
+  if (kind !== "avatar" && frame.naturalWidth <= 120) return; // unavailable YouTube frame
+  if (kind === "avatar") frame.classList.add("da-avatar");
   // A detached JPEG can finish loading before the document's imgfx listener sees it.
   frame.classList.add("ld");
   state.frame = frame;
   state.img.after(frame);
+  hideSlot(node, state.img, false);
   node.classList.remove?.("da-frame-pending");
   return true;
 }
@@ -127,7 +164,11 @@ async function serverFrame(node, state, url) {
 function showImage(node, state, v, result) {
   const { img, src } = state;
   if (!img || !settings.dearrowThumbs) return;
-  const set = (url, fallback) => {
+  const set = (url, fallback, kind = "remote") => {
+    if (settings.hideThumbs) {
+      previews(() => serverFrame(node, state, url, kind)).then(ok => { if (!ok) fallback?.(); });
+      return;
+    }
     if (url.startsWith("https:")) img.referrerPolicy = "no-referrer";
     img.onerror = () => {
       if (!current(node, state)) return;
@@ -139,11 +180,11 @@ function showImage(node, state, v, result) {
     img.src = url;
   };
   if (result.kind === "original") {
-    if (!settings.daNoAB && /^(hq|mq|sd|maxres)(?:default|\d+)_custom_\d+$/.test(node.dataset.daAb))
+    if (!settings.hideThumbs && !settings.daNoAB && /^(hq|mq|sd|maxres)(?:default|\d+)_custom_\d+$/.test(node.dataset.daAb))
       set(thumb(v.id, node.dataset.daAb));
     return;
   }
-  if (result.kind === "avatar") { img.classList.add("da-avatar"); set(v.avatar); return; }
+  if (result.kind === "avatar") { img.classList.add("da-avatar"); set(v.avatar, null, "avatar"); return; }
   if (result.kind === "blank") { img.classList.add("da-blank"); return; }
   const pos = { start: 1, middle: 2, end: 3 }[result.kind];
   if (pos) { set(thumb(v.id, "hq" + pos)); return; }
@@ -161,7 +202,7 @@ function showImage(node, state, v, result) {
 }
 
 function compare(node, state, id) {
-  if (!document.createElement || node.matches(".plp-it")) return;
+  if (!document.createElement || node.matches(".plp-it, [data-da-thumb]")) return;
   const button = document.createElement("button");
   button.className = "da-compare";
   button.textContent = showingOriginal(id) ? "DeArrow" : label("Originale", "Original");
@@ -176,7 +217,8 @@ async function want(node) {
   if (!settings.dearrow || ds.daOver || !/^[\w-]{11}$/.test(id || "") || applied.has(node)) return;
   const rule = ds.daChannel && local.get(channelKey(ds.daChannel), "");
   if (rule === "off" || (!settings.daTitles && !settings.dearrowThumbs)) return;
-  const s = { ...settings, daTitles: settings.daTitles && rule !== "thumbs", dearrowThumbs: !settings.hideThumbs && settings.dearrowThumbs && rule !== "titles" };
+  const s = { ...settings, daTitles: settings.daTitles && rule !== "thumbs" && !ds.daThumb, dearrowThumbs: settings.dearrowThumbs && rule !== "titles" };
+  if (!s.daTitles && !s.dearrowThumbs) return;
   const t = node.matches("[data-da-vid]") ? node : node.querySelector(".t");
   const img = node.querySelector(":scope > .th img");
   const state = { t, text: t?.textContent || "", tooltip: t?.getAttribute("title"), img, src: img?.getAttribute("src"), onerror: img?.onerror, referrer: img?.referrerPolicy, len: +ds.daLength };
@@ -223,7 +265,14 @@ export function initDeArrow() {
   const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
     for (const e of entries) if (e.isIntersecting) { observer.unobserve(e.target); want(e.target); }
   }, { rootMargin: "250px" });
-  const enqueue = node => observer && !node.dataset.daVid ? observer.observe(node) : want(node);
+  const enqueue = node => {
+    if (!applied.has(node)) {
+      const img = node.querySelector(":scope > .th img");
+      if (img && !!img.hidden !== !!settings.hideThumbs) resetImage(node, img, img.getAttribute("src"));
+    }
+    if (observer && !node.dataset.daVid) observer.observe(node);
+    else want(node);
+  };
   const scan = root => {
     if (root.matches?.(SEL)) enqueue(root);
     root.querySelectorAll?.(SEL).forEach(enqueue);
@@ -232,7 +281,11 @@ export function initDeArrow() {
     if (!/^(dearrow|hideThumbs|da[A-Z])/.test(detail)) return;
     appearance();
     if (detail === "daOriginal") original.clear();
-    document.querySelectorAll(SEL).forEach(node => { restore(node); delete node.dataset.daOver; enqueue(node); });
+    document.querySelectorAll(SEL).forEach(node => {
+      restore(node);
+      delete node.dataset.daOver;
+      enqueue(node);
+    });
   });
   new MutationObserver(ms => {
     for (const m of ms) {

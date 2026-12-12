@@ -9,6 +9,7 @@ import { sound } from "./sound.js";
 import { sha256Prefix } from "./sha256.js";
 import { installDashCapabilities } from "./dash-capabilities.js";
 import { SPEEDS, startRate, isPick } from "./speed.js";
+import { thumbSlot } from "./dearrow.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const SB_CATS = {
@@ -300,7 +301,7 @@ export class Player {
     r.classList.toggle("native", native);
     r.classList.remove("ended");
     this.q(".ytp-title").textContent = info.title;
-    this.q(".ytp-poster").style.backgroundImage = `url(/vi/${info.videoId}/maxres.jpg), url(/vi/${info.videoId}/hqdefault.jpg)`;
+    this.q(".ytp-poster").style.backgroundImage = settings.hideThumbs ? "" : `url(/vi/${info.videoId}/maxres.jpg), url(/vi/${info.videoId}/hqdefault.jpg)`;
     r.classList.add("poster");
     this.chapters = this.live ? [] : parseChapters(info.description, info.lengthSeconds);
     this.sb = this.pickStoryboard(info.storyboards);
@@ -1276,7 +1277,6 @@ export class Player {
       const auds = this.audioOpts();
       const sleepTxt = this.sleepAt === -1 ? $t("동영상 끝날 때") : this.sleepAt ? $t("{0}분", Math.ceil((this.sleepAt - Date.now()) / 60000)) : $t("사용 안함");
       return [
-        tog("ambient", "ambient", $t("앰비언트 모드"), settings.ambient),
         caps.length ? row("go:cc", "cc", `${$t("자막 ({0})", caps.length)}`, this.capTrack ? esc(this.capTrack.label) : $t("사용 안함")) : "",
         row("go:speed", "speed", $t("재생 속도"), v.playbackRate === 1 ? $t("표준") : v.playbackRate + ""),
         this.native || (this.live && !this.tracks().length) ? "" : row("go:quality", "tune", $t("화질"), this.qLabel(t)),
@@ -1320,7 +1320,6 @@ export class Player {
   menuAct(a, val) {
     const v = this.video;
     if (a.startsWith("go:")) return this.openMenu(a.slice(3));
-    if (a === "ambient") { settings.ambient = !settings.ambient; this.on.ambient?.(); return this.openMenu("main"); }
     if (a === "loop") { v.loop = !v.loop; this.flash(v.loop ? $t("반복 재생 켜짐") : $t("반복 재생 꺼짐")); return this.openMenu("main"); }
     if (a === "stats") { this.statsOn = !this.statsOn; this.q(".ytp-stats").classList.toggle("show", this.statsOn); return this.closeMenu(); }
     if (a === "speed") { v.playbackRate = +val; this.flash(val + "x"); return this.closeMenu(); }
@@ -1451,7 +1450,9 @@ export class Player {
     e.innerHTML = `
       <div class="nx">
         <div class="nx-h">${$t("다음 동영상")} <b class="cnt">${seconds}</b></div>
-        <div class="nx-card"><img src="/vi/${esc(next.id)}/mqdefault.jpg" alt=""><div><div class="nx-t">${esc(next.title)}</div><div class="nx-a">${esc(next.author)}</div></div></div>
+        <div class="nx-card" data-da-thumb="${esc(next.id)}" data-da-length="${+next.len || 0}" data-da-channel="${esc(next.authorId || "")}">
+          ${thumbSlot(`/vi/${next.id}/mqdefault.jpg`)}<div><div class="nx-t">${esc(next.title)}</div><div class="nx-a">${esc(next.author)}</div></div>
+        </div>
         <div class="nx-b"><button class="cancel">${$t("취소")}</button><button class="go">${$t("지금 재생")}</button></div>
       </div>`;
     e.classList.add("show");
@@ -1605,10 +1606,10 @@ export class Player {
     this.ambT = setInterval(() => {
       const c = this.ambCanvas, v = this.video;
       // Copying a large hardware-decoded frame breaks the accelerated path: frames collapse and flicker (down to 1 fps at 8K).
-      // So draw only in the dark theme (where it shows), at 1440p or less, not HDR, once a second.
+      // Draw once a second on supported SDR streams up to 1440p.
       const t = this.curTrack();
       const heavy = !t || Q(t) > 1440 || t.hdr === "PQ" || t.hdr === "HLG" || /\.10\./.test(t.videoCodec || "");
-      if (!c || !c.isConnected || !settings.ambient || heavy || document.documentElement.dataset.theme !== "dark" ||
+      if (!c || !c.isConnected || heavy ||
           v.readyState < 2 || v.paused || document.hidden || this.mode !== "default" && this.mode !== "theater") { if (c && heavy) c.classList.remove("on"); return; }
       try {
         const g = c.getContext("2d");
@@ -1625,7 +1626,7 @@ export class Player {
     const i = this.info;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: i.title, artist: i.author,
-      artwork: [
+      artwork: settings.hideThumbs ? [] : [
         { src: `${location.origin}/vi/${i.videoId}/mqdefault.jpg`, sizes: "320x180", type: "image/jpeg" },
         { src: `${location.origin}/vi/${i.videoId}/maxres.jpg`, sizes: "1280x720", type: "image/jpeg" },
       ],

@@ -1,7 +1,7 @@
 // Only account preferences belong here. In particular, never copy endpoints, votes,
 // private browsing choices, credentials or hardware settings from yt.settings.
 const keys = `
-  autoplay calm captions ambient sponsor dislikes heatmap dearrow dearrowThumbs
+  autoplay calm captions sponsor dislikes heatmap dearrow dearrowThumbs
   hideMusic hideShorts homeShorts homeContinue homeRelated soundNorm soundVideo
   homeTrending homeMusic homeFocused homeStart homeGreeting hideComments hideRelated hideThumbs
   resume autoTranslate breakMinutes dailyMinutes
@@ -15,7 +15,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export function sharedSettings(s) {
   const values = Object.fromEntries(keys.filter(k => s[k] !== undefined).map(k => [k, s[k]]));
   if (s.lang === "auto") delete values.lang;
-  if (!["light", "dark", "system"].includes(s.theme)) delete values.theme;
+  if (!["light", "dark", "spatial"].includes(s.theme)) delete values.theme;
   values.daThresholds = s.daThresholds || {};
   const { eq = false, gains = Array(10).fill(0), width = 100, balance = 0, night = false } = s.fx || {};
   values.fx = { eq, gains, width, balance, night };

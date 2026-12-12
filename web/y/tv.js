@@ -50,9 +50,9 @@ function candidates() {
   return $$(FOCUSABLE, root).filter((el) => {
     if (!visible(el)) return false;
     if (root === document && el.closest("#guide, #modal, #popup")) return false;
-    // one stop per card, on the thumbnail (stopping on title and channel links too means far too many presses)
+    // Keep a single focus stop, including when a thumbnail is hidden or still decoding.
     const card = el.closest(".card");
-    if (card && !card.classList.contains("chan") && !el.matches(".th")) return false;
+    if (card && !card.classList.contains("chan") && el !== (card.querySelector(".th:not([hidden])") || card.querySelector(".t"))) return false;
     // buttons inside the player are handled by the player (only an open menu is walked here)
     if (el.closest(".ytp") && root === document) return false;
     return true;
@@ -115,7 +115,7 @@ function openCardMenu(el) {
   const v = known.get(card.dataset.vid);
   if (!v) return false;
   const ctx = card.closest("[data-ctx]")?.dataset || {};
-  videoMenu(card.querySelector(".th") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null });
+  videoMenu(card.querySelector(".th:not([hidden])") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null });
   return true;
 }
 // the TubeHaus TV app (Android) calls this when the remote's Back is pressed
@@ -184,8 +184,6 @@ export function initTV() {
   player.root.insertAdjacentHTML("beforeend", `<div class="ytp-tvhint">${$t("↑ 설정 · ↓ 버튼 · ←/→ 10초 · 확인 재생/정지")}</div>`);
   // make the items of the player's settings menu reachable by remote whenever it opens or changes
   new MutationObserver(tvifyMenu).observe(player.root.querySelector(".ytp-menu"), { childList: true, attributes: true, attributeFilter: ["class"] });
-  // TVs default to the dark theme (once; after that the setting wins)
-  if (!settings.tvThemed) { settings.tvThemed = true; settings.theme = "dark"; }
   // theater mode, large
   if (!settings.theater) settings.theater = true;
   // back to the lists stops the video (no small corner player on a TV)
@@ -287,7 +285,7 @@ export function initTV() {
       clearHold();
     }
     const t = document.activeElement;
-    if (isConfirm && !$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show") && !document.body.classList.contains("tvfull") && t?.matches?.(".card[data-vid] .th")) {
+    if (isConfirm && !$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show") && !document.body.classList.contains("tvfull") && t?.matches?.(".card[data-vid] .th, .card[data-vid] .t")) {
       e.preventDefault(); e.stopImmediatePropagation();
       if (!e.repeat) {
         clearHold();

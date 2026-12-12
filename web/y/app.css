@@ -267,9 +267,9 @@ body[data-route="watch"] #mguide { display: none; }
 .watch.theater .w-full { background: #000; width: 100%; height: min(calc(100vw / var(--ar)), calc(100vh - 169px)); min-height: min(480px, calc(100vw / var(--ar))); position: relative; }
 .watch.theater .w-full .ytp { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 .watch.theater .w-playerbox { display: none; }
-#ambient { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; filter: blur(80px) saturate(1.4); transform: scale(1.1); opacity: 0; transition: opacity 1s; pointer-events: none; z-index: 0; }
-[data-theme="dark"] #ambient { display: block; }
-[data-theme="dark"] #ambient.on:not(.off) { opacity: .55; }
+#ambient { display: block; position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; filter: blur(80px) saturate(1.4); transform: scale(1.1); opacity: 0; transition: opacity 1s; pointer-events: none; z-index: 0; }
+#ambient.on { opacity: .55; }
+[data-theme="light"] #ambient.on { opacity: .36; }
 .w-slot { z-index: 1; }
 .w-tags { margin-top: 12px; font-size: 13px; color: var(--blue); }
 .w-tags a { margin-right: 4px; }
@@ -1685,7 +1685,6 @@ label.sx-row { cursor: pointer; }
 .sx-seg input:focus-visible + span { outline: 2px solid var(--acc, var(--blue)); }
 .sx-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; padding: 4px 0 16px; transition: opacity .2s; }
 .sx-cats.off { opacity: .45; }
-.sx-row.sx-systh.off { display: none; }
 .sx-rows > .sx-cats { border-top: 0; }
 .sx-cat { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--box2, var(--bg)); cursor: pointer; font-size: 13px; font-weight: 600; }
 .sx-cat input { position: absolute; opacity: 0; pointer-events: none; }
@@ -2132,3 +2131,10 @@ html[dir="rtl"].tv body[data-route="watch"] { padding-right: 0; }
   .sx-subnav button { padding: 8px 3px; font-size: 13px; }
   #sx-home .sx-subnav button:last-child { flex-grow: 1.45; }
 }
+.nx-card > .th { width: 50%; flex: none; }
+.nx-card > .th img { width: 100%; }
+.card.grid[data-vid]:has(> .th[hidden]) { padding: 12px; border-radius: 12px; background: var(--box); }
+.card > .th[hidden] ~ .da-compare { position: static; align-self: center; flex: none; }
+html.tv .card .t:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+.card.watched > .th:not([hidden]) ~ .da-compare { left: auto; right: 6px; }
+[dir="rtl"] .card.watched > .th:not([hidden]) ~ .da-compare { left: 6px; right: auto; }

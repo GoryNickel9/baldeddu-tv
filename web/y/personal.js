@@ -7,7 +7,7 @@ const on = (el, selector, fn) => {
 const pretty = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 const ratio = (x, y) => (y ? Math.round(((x || 0) * 100) / y) + "%" : "—");
 
-export function mountPersonal(parent, initial, { lang, save, notify, escape, confirm }) {
+export function mountPersonal(parent, initial, { stats, lang, save, notify, escape, confirm }) {
   if (!initial.personal || by(parent, "[data-personal]")) return;
   const tr = text(lang);
   const card = document.createElement("section");
@@ -53,6 +53,9 @@ export function mountPersonal(parent, initial, { lang, save, notify, escape, con
      ${btn("add", tr("Aggiungi", "Add"))}</div>
      <div data-topics></div><div style="${css};justify-content:space-between;margin-top:12px">${btn("back", tr("Indietro", "Back"))}<span data-pages></span>${btn("next", tr("Avanti", "Next"))}</div>`,
     ) +
+    '<div role="status" data-pref-message style="font-size:13px"></div>';
+  const activity = document.createElement("section");
+  activity.innerHTML =
     block(
       "activity",
       tr("Statistiche locali · 48 ore", "Local statistics · 48 hours"),
@@ -61,8 +64,8 @@ export function mountPersonal(parent, initial, { lang, save, notify, escape, con
         "Rolling hourly totals including this hour. Cards count after 1.5 seconds at least 60% visible, or when opened. Incognito browsing is excluded.",
       ),
       `<div data-metrics></div><div style="${css};justify-content:flex-end">${btn("clear", tr("Azzera statistiche ed esposizioni", "Clear statistics and impressions"))}</div>`,
-    ) +
-    '<div role="status" data-pref-message style="font-size:13px"></div>';
+    );
+  by(activity, "details").open = true;
   const kind = by(card, "[data-kind]"),
     term = by(card, "[data-term]");
   const controls = [...card.querySelectorAll("[data-pref]")];
@@ -97,7 +100,7 @@ export function mountPersonal(parent, initial, { lang, save, notify, escape, con
       [tr("Shorts saltati", "Shorts skipped"), ratio(s.swipes, s.shortViews)],
       [tr("Shorts visti almeno due volte di seguito", "Shorts looped at least twice"), s.loops || 0],
     ];
-    by(card, "[data-metrics]").innerHTML = rows
+    by(activity, "[data-metrics]").innerHTML = rows
       .map(
         ([k, v]) =>
           `<div class="sx-row" style="padding:7px 0;min-height:38px"><span>${k}</span><b>${escape(String(v))}</b></div>`,
@@ -107,7 +110,8 @@ export function mountPersonal(parent, initial, { lang, save, notify, escape, con
   const action = async (payload) => {
     if (busy) return;
     busy = true;
-    card.setAttribute("aria-busy", "true");
+    for (const section of [card, activity]) section.setAttribute("aria-busy", "true");
+    by(activity, "[data-do=clear]").disabled = true;
     for (const el of card.querySelectorAll("button,input,select")) el.disabled = true;
     try {
       const result = await save({ personal: payload });
@@ -126,7 +130,8 @@ export function mountPersonal(parent, initial, { lang, save, notify, escape, con
       setText("[data-pref-message]", e.message);
     } finally {
       busy = false;
-      card.removeAttribute("aria-busy");
+      for (const section of [card, activity]) section.removeAttribute("aria-busy");
+      by(activity, "[data-do=clear]").disabled = false;
       for (const el of card.querySelectorAll("button,input,select")) el.disabled = false;
       topics();
     }
@@ -196,7 +201,7 @@ export function mountPersonal(parent, initial, { lang, save, notify, escape, con
       ),
     }),
   );
-  on(card, "[data-do=clear]", async () => {
+  on(activity, "[data-do=clear]", async () => {
     if (await confirm(tr("Azzerare le statistiche e le esposizioni?", "Clear statistics and impressions?")))
       action({ action: "clear" });
   });
@@ -204,6 +209,7 @@ export function mountPersonal(parent, initial, { lang, save, notify, escape, con
   topics();
   metrics();
   parent.append(card);
+  stats.append(activity);
 }
 
 // Attach to the Home grid only. Offscreen render, preloading and a hidden tab do not count.

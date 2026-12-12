@@ -1,4 +1,5 @@
 import { trackHints } from "./personal.js";
+import { thumbSlot } from "./dearrow.js";
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
 import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
@@ -185,7 +186,6 @@ player.on.mini = () => {
   }
   else if (player.mode === "mini") expandMini();
 };
-player.on.ambient = () => $("#ambient")?.classList.toggle("off", !settings.ambient);
 
 // ---------------------------------------------------------------- like / dislike
 // the buttons under the video and the ones in the player's bar (fullscreen, #329) both come here
@@ -295,7 +295,7 @@ export async function watch(page, m, alive) {
     <div class="w-full" hidden></div>
     <div class="w-cols">
       <div class="w-primary">
-        <div class="w-playerbox"><canvas id="ambient" width="64" height="36" class="${settings.ambient ? "" : "off"}"></canvas><div class="w-slot"></div></div>
+        <div class="w-playerbox"><canvas id="ambient" width="64" height="36"></canvas><div class="w-slot"></div></div>
         <div class="w-info"><div class="sk-title"></div></div>
         <div class="w-comments"></div>
       </div>
@@ -654,7 +654,8 @@ function listCard(p) {
   const href = mix ? `/watch?v=${p.seed}&list=${encodeURIComponent(p.playlistId)}` : `/playlist?list=${encodeURIComponent(p.playlistId)}`;
   const img = p.playlistThumbnail ? p.playlistThumbnail.replace(/^https?:\/\/[^/]+(?=\/vi\/)/, "") : mix ? thumb(p.seed) : "";
   const kind = mix ? $t("믹스") : p.kind === "album" ? $t("음반") : $t("플레이리스트");
-  return `<div class="card compact pl" data-list="${esc(p.playlistId)}"><a href="${esc(href)}" data-nav class="th stack">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ""}<span class="dur">${!mix && p.videoCount ? $t("{0}동영상 {1}개", icon("playlists"), +p.videoCount) : icon("playlists") + esc(kind)}</span></a>
+  const count = !mix && p.videoCount ? $t("{0}동영상 {1}개", icon("playlists"), +p.videoCount) : icon("playlists") + esc(kind);
+  return `<div class="card compact pl" data-list="${esc(p.playlistId)}">${settings.hideThumbs ? "" : `<a href="${esc(href)}" data-nav class="th stack">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ""}<span class="dur">${count}</span></a>`}
     <div class="tx"><a href="${esc(href)}" data-nav class="t" dir="auto" title="${esc(p.title)}">${esc(p.title)}</a><span class="by" dir="auto">${esc([p.author, kind].filter(Boolean).join(" • "))}</span>${mix ? "" : `<a href="${esc(href)}" data-nav class="s">${$t("전체 재생목록 보기")}</a>`}</div></div>`;
 }
 
@@ -708,7 +709,7 @@ function renderPlaylistPanel(page) {
       <div class="plp-btns"><button class="lp ${loopOn ? "on" : ""}" title="${$t("재생목록 반복")}">${icon("loop")}</button><button class="sf ${shufOn ? "on" : ""}" title="${$t("셔플")}">${icon("shuffle")}</button>
       <button class="cl" title="${$t("접기")}">${icon("expand")}</button></div></div>
     <div class="plp-list">${p.videos.map((v, i) => `<a class="plp-it ${i === cur ? "cur" : ""}" data-vid="${esc(v.id)}" data-da-length="${+v.len || 0}" data-da-channel="${esc(v.authorId || "")}" href="/watch?v=${esc(v.id)}&list=${encodeURIComponent(p.id)}&index=${i + 1}" data-nav>
-      <span class="ix">${i === cur ? icon("play") : i + 1}</span><span class="th"><img loading="lazy" src="${thumb(v.id, "mqdefault")}" alt="">${v.len ? `<span class="dur">${fmtTime(v.len)}</span>` : ""}</span>
+      <span class="ix">${i === cur ? icon("play") : i + 1}</span>${thumbSlot(thumb(v.id, "mqdefault"), v.len ? `<span class="dur">${fmtTime(v.len)}</span>` : "")}
       <span class="tx"><span class="t" dir="auto">${esc(v.title)}</span><span class="s" dir="auto">${esc(v.author)}</span></span></a>`).join("")}</div></div>`;
   const on = box.querySelector(".plp-it.cur");
   if (keep != null) box.querySelector(".plp-list").scrollTop = keep;
@@ -1013,7 +1014,7 @@ export async function shorts(page, m, alive) {
   };
   const addSlide = (id) => {
     if (slides.has(id)) return;
-    const s = el(`<section class="short-slide" data-id="${esc(id)}"><div class="ss-media" style="background-image:url('${thumb(id)}')">
+    const s = el(`<section class="short-slide" data-id="${esc(id)}"><div class="ss-media"${settings.hideThumbs ? "" : ` style="background-image:url('${thumb(id)}')"`}>
         <div class="ss-volume"><button class="ss-mute" title="${$t("음소거 (m)")}">${icon("vol")}</button><div class="ss-volbar"><input class="ss-volrange" type="range" min="0" max="1" step="0.01" aria-label="${$t("볼륨")}"></div></div>
       </div>
       <div class="ss-meta"><div class="ss-ch"></div><div class="ss-t" dir="auto"></div></div>

@@ -1,6 +1,6 @@
 """Shared presentation and playback settings for an authenticated account."""
 PREF_SWITCHES = frozenset("""
-    autoplay calm captions ambient sponsor dislikes heatmap dearrow dearrowThumbs
+    autoplay calm captions sponsor dislikes heatmap dearrow dearrowThumbs
     hideMusic hideShorts homeShorts homeContinue homeRelated soundNorm soundVideo
     homeTrending homeMusic homeFocused homeGreeting hideComments hideRelated hideThumbs
     resume autoTranslate
@@ -10,7 +10,7 @@ PREF_SWITCHES = frozenset("""
 PREF_CHOICES = {
     "lang": "ko en ja zh es pt fr de ru hi id tr bn vi pl uk it ar".split(),
     "homeStart": ["all", "discover", "new", "recent"],
-    "theme": ["light", "dark", "system"],
+    "theme": ["light", "dark", "spatial"],
     "fpsPref": ["", "res"],
     "quality": "auto 4320 2160 1440 1080 720 480 360 240 144".split(),
     "daFormat": "none sentence title words lower first".split(),
@@ -62,8 +62,17 @@ def sync_preferences(body):
     if not directory or user != body.get("account"):
         return 403, {"error": "Sign in to the same account"}
     seed, changes = body.get("seed", {}), body.get("changes", {})
+    # Older apps may still send the ambient switch or follow-system setting.
+    # Never let either override a selected theme or block other preferences.
+    def supported(fields):
+        return {k: v for k, v in fields.items()
+                if not (k == "ambient" and type(v) is bool or k == "theme" and v == "system")}
+
+    if not isinstance(seed, dict) or not isinstance(changes, dict):
+        return 400, {"error": "Invalid preferences"}
+    seed, changes = supported(seed), supported(changes)
     for fields in (seed, changes):
-        if not isinstance(fields, dict) or not all(_pref_valid(k, v) for k, v in fields.items()):
+        if not all(_pref_valid(k, v) for k, v in fields.items()):
             return 400, {"error": "Invalid preferences"}
     path = os.path.join(directory, "preferences.json")
     with _pref_lock:

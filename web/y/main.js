@@ -7,7 +7,7 @@ import * as P from "./pages.js";
 import * as MU from "./music.js";
 import { watch, shorts, initMini, dockMini, stopPlayer } from "./watch.js";
 import { initTV } from "./tv.js";
-import { initDeArrow } from "./dearrow.js";
+import { initDeArrow, thumbSlot } from "./dearrow.js";
 import { initAvatars } from "./avatars.js";
 import { startReceiver, deviceName } from "./cast.js";
 import { $t, LANG, LANGS, LOCALE, REGION, FIRST_VISIT, translateDom, langLabel } from "./i18n.js";
@@ -108,22 +108,15 @@ routes.push(
 
 // ---------------------------------------------------------------- theme
 function applyTheme() {
-  // following the system: the light or dark theme picked for it (#78)
-  const th = settings.theme === "system"
-    ? (matchMedia("(prefers-color-scheme: light)").matches ? settings.themeLight || "light" : settings.themeDark || "dark")
-    : settings.theme;
-  const glass = th === "spatial" || th === "spatial-light";   // spatial.css on the dark or light colours
-  const t = glass ? (th === "spatial" ? "dark" : "light") : th;
+  const glass = settings.theme === "spatial";
+  const light = settings.theme === "light";
   document.documentElement.classList.toggle("spatial", glass);
-  document.documentElement.classList.toggle("spatial-light", th === "spatial-light");
-  document.documentElement.dataset.theme = t;
-  const two = !glass && String(settings.look) !== "1";
-  document.documentElement.dataset.look = two ? "2" : "1";
-  $('meta[name="theme-color"]').content = t === "dark" ? (two ? "#0b0d16" : "#0f0f0f") : (two ? "#f7f8fc" : "#ffffff");
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+  document.documentElement.dataset.look = "2";
+  $('meta[name="theme-color"]').content = light ? "#f7f8fc" : "#0b0d16";
 }
 applyTheme();
-matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyTheme);
-addEventListener("settings", (e) => { if (e.detail === "theme" || e.detail === "themeLight" || e.detail === "themeDark" || e.detail === "look") applyTheme(); });
+addEventListener("settings", (e) => { if (e.detail === "theme") applyTheme(); });
 
 // ---------------------------------------------------------------- link interception (no page reloads)
 document.addEventListener("click", (e) => {
@@ -299,10 +292,10 @@ $("#bell").onclick = async (e) => {
   local.set("bellSeen", Math.floor(Date.now() / 1000));
   $("#bell .badge").hidden = true;
   popup(anchor, `<div class="notif"><div class="nt-h"><b>${$t("알림")}</b><a href="/settings" data-nav>${icon("gear")}</a></div>` +
-    (items.length ? items.map((x) => `<a class="nt ${x.published > seen ? "new" : ""}" href="/watch?v=${esc(x.id)}" data-nav>
+    (items.length ? items.map((x) => `<a class="nt ${x.published > seen ? "new" : ""}" href="/watch?v=${esc(x.id)}" data-nav data-da-thumb="${esc(x.id)}" data-da-channel="${esc(x.authorId || "")}" data-da-length="${+x.len || 0}">
       <span class="nt-av"><img src="${esc(state.lib.subs[x.authorId]?.thumb || "")}" alt=""></span>
       <span class="nt-tx"><span>${$t("{0}에서 업로드한 동영상: {1}", `<bdi>${esc(x.author)}</bdi>`, `<bdi>${esc(x.title)}</bdi>`)}</span><em>${ago(x.published)}</em></span>
-      <img class="nt-th" src="${thumb(x.id, "mqdefault")}" alt=""></a>`).join("") : `<div class="sub" style="padding:24px">${$t("새 소식이 없어요")}</div>`) + "</div>",
+      ${thumbSlot(thumb(x.id, "mqdefault"), "", "", "nt-th")}</a>`).join("") : `<div class="sub" style="padding:24px">${$t("새 소식이 없어요")}</div>`) + "</div>",
     () => { });
 };
 setInterval(bell, 10 * 60000);
@@ -315,7 +308,7 @@ $("#incog").onclick = () => { incognito.set(false); toast($t("시크릿 모드�
 $("#acct").onclick = (e) => {
   // watching without an account (HT_GUESTS): the menu starts with Sign in
   const sign = GUEST ? mi("login", "account", $t("로그인")) + "<hr>" : "";
-  const th = { system: $t("기기 테마 사용"), dark: $t("어두운 테마"), light: $t("밝은 테마"), spatial: $t("유리 테마"), "spatial-light": $t("밝은 유리 테마") };
+  const th = { light: $t("밝은 테마"), dark: $t("어두운 테마"), spatial: $t("유리 테마") };
   popup(e.currentTarget, `<div class="acct-h">${icon("account")}<div><b>${esc(siteName())}</b><span>${$t(GUEST ? "이 브라우저의 라이브러리" : "내 라이브러리")}</span></div></div><hr>` + sign +
     mi("you", "libr", $t("내 페이지")) + mi("history", "history", $t("시청 기록")) + mi("subs", "subs", $t("구독 관리")) +
     mi("incognito", "incognito", $t(incognito.on ? "시크릿 모드 끄기" : "시크릿 모드 켜기")) + "<hr>" +
@@ -334,7 +327,7 @@ $("#acct").onclick = (e) => {
       if (a === "keys") keysDialog();
       if (a === "lang") langPicker(false);
       if (a === "theme") {
-        const order = ["system", "dark", "light", "spatial", "spatial-light"];
+        const order = Object.keys(th);
         settings.theme = order[(order.indexOf(settings.theme) + 1) % order.length];
         toast($t("디자인: ") + th[settings.theme]);
       }

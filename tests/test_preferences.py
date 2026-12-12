@@ -39,6 +39,12 @@ class SharedPreferences(unittest.TestCase):
         self.assertEqual(values, {"homeMusic": False, "homeStart": "recent", "homeFocused": True,
                                   "breakMinutes": 45, "dailyMinutes": 90, "hideComments": True})
 
+    def test_glass_theme_and_legacy_preferences(self):
+        self.assertEqual(self.exchange(seed={"theme": "spatial", "ambient": False}), {"theme": "spatial"})
+        self.assertEqual(self.exchange(changes={"theme": "system", "dislikes": True}),
+                         {"theme": "spatial", "dislikes": True})
+        self.assertEqual(self.exchange(changes={"theme": "light"})["theme"], "light")
+
     def test_private_accounts_only(self):
         for ts.ACCOUNTS, ts.PUBLIC_MODE, ts._req.user in (
                 (True, True, "alice"), (False, False, None), (True, False, None)):

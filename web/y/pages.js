@@ -651,8 +651,8 @@ export async function playlist(page, m, alive, restoring) {
   const heroLine = () => $t("동영상 {0}개{1}{2}", plTotal(p), p.views ? " • " + fmtViews(p.views) : "", p.updated ? " • " + $t("{0} 업데이트", ago(p.updated)) : "");
   const row = (v, i) => `<div class="plrow" data-vid="${esc(v.id)}"><span class="idx">${i + 1}</span>${card(v, "row", ctxParam(v, i)).replace('class="card row"', 'class="card row slim"')}</div>`;
   page.innerHTML = `<div class="plpage" ${p.mine ? `data-pl="${esc(id === "WL" ? "wl" : id === "LL" ? "likes" : id)}" data-ctx="pl"` : ""}>
-    <aside class="pl-hero" style="--cover:url('${first ? thumb(first.id) : ""}')"><div class="pl-hero-in">
-      ${first ? `<a href="/watch?v=${first.id}${ctxParam(first, 0)}" data-nav class="pl-cover"><img src="${thumb(first.id)}" alt=""><span>${$t("{0} 모두 재생", icon("play"))}</span></a>` : ""}
+    <aside class="pl-hero"${first && !settings.hideThumbs ? ` style="--cover:url('${thumb(first.id)}')"` : ""}><div class="pl-hero-in">
+      ${first ? `<a href="/watch?v=${first.id}${ctxParam(first, 0)}" data-nav class="${settings.hideThumbs ? "pill" : "pl-cover"}">${settings.hideThumbs ? "" : `<img src="${thumb(first.id)}" alt="">`}<span>${$t("{0} 모두 재생", icon("play"))}</span></a>` : ""}
       <h1 dir="auto">${esc(p.title)}</h1>
       <div class="pl-by">${p.authorId ? `<a href="/channel/${esc(p.authorId)}" data-nav dir="auto">${esc(p.author)}</a>` : esc(p.author || "")}</div>
       <div class="s">${heroLine()}</div>
@@ -1071,13 +1071,17 @@ function recSettings(page) {
       $("[data-profile-slot]",box).hidden = !profiles;
       const advanced = $(".sx-advanced", dataRows);
       const slot = $("[data-advanced-slot]", advanced);
+      const stats = $("[data-statistics]", page);
       slot.replaceChildren();
+      stats.replaceChildren();
       if (data.learn && data.home && data.personal) {
-        mountPersonal(slot, data, options);
+        mountPersonal(slot, data, { ...options, stats });
         mountHomeMix(slot, data, options);
       } else {
         slot.textContent = l("Attiva i consigli personali e i profili separati in Home per configurare lingue e composizione.",
           "Enable personal recommendations and separate profiles in Home to configure languages and the Home mix.");
+        stats.textContent = l("Per vedere i dati delle ultime 48 ore, attiva i consigli personalizzati e i profili separati in Home.",
+          "Enable personal recommendations and separate profiles in Home to see the last 48 hours.");
       }
     };
     const count = () => lib("rec", { quiet: true }).then((r) => {
@@ -1130,15 +1134,9 @@ export function settingsPage(page) {
   const sections = [
     ["look", "dark", $t("모양"), `
       ${row(langLabel(), sel("lang", [["auto", $t("자동 (브라우저 언어)")], ...LANGS]))}
-      ${row($t("테마"), seg("theme", [["system", $t("기기 테마 사용"), "tune"], ["light", $t("밝은 테마"), "sun"], ["dark", $t("어두운 테마"), "dark"], ["spatial", $t("유리 테마"), "sparkle"], ["spatial-light", $t("밝은 유리 테마"), "sparkle"]]), "", "wide")}
-      ${row($t("밝을 때"), seg("themeLight", [["light", $t("밝은 테마"), "sun"], ["spatial-light", $t("밝은 유리 테마"), "sparkle"]]), "", "wide sx-systh" + (S.theme === "system" ? "" : " off"))}
-      ${row($t("어두울 때"), seg("themeDark", [["dark", $t("어두운 테마"), "dark"], ["spatial", $t("유리 테마"), "sparkle"]]), "", "wide sx-systh" + (S.theme === "system" ? "" : " off"))}
-      ${row($t("디자인"), seg("look", [["2", "Baldeddu TV", "sparkle"], ["1", $t("기본"), "tune"]]), $t("유리 테마에서는 기본 디자인이에요"), "wide")}
-      ${tog("ambient", $t("앰비언트 모드"), $t("영상 색이 플레이어 뒤로 은은하게 번져요 (어두운 테마)"))}
-      ${PUBLIC ? "" : tog("trTitles", $t("제목 번역"), $t("다른 글자로 쓰인 영상 제목을 내 언어로 보여줘요. 제목이 이 서버를 거쳐 번역기(구글)로 가요"))}
+      ${row($t("테마"), seg("theme", [["light", $t("밝은 테마"), "sun"], ["dark", $t("어두운 테마"), "dark"], ["spatial", $t("유리 테마"), "sparkle"]]), "", "wide")}
       ${tog("hideMusic", $t("음악 탭 숨기기"))}
-      ${tog("hideShorts", $t("쇼츠 숨기기"), $t("쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요"))}
-      ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}`],
+      ${tog("hideShorts", $t("쇼츠 숨기기"), $t("쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요"))}`],
     ["home", "home", $t("홈 화면"), `
       ${subnav("home", [["look",l("Aspetto Home","Home layout")],["sources",l("Contenuti","Content")],["personal",l("Consigli personalizzati","Personal recommendations")]])}
       <div id="sx-home-look" class="sx-panel">
@@ -1158,6 +1156,8 @@ export function settingsPage(page) {
     ["content", "tune", l("Contenuti e pause","Content and breaks"), `
       ${subnav("content", [["filters",l("Filtri video","Video filters")],["time",l("Tempo di visione","Watch time")]])}
       <div id="sx-content-filters" class="sx-panel">
+      ${PUBLIC ? "" : tog("trTitles", $t("제목 번역"), $t("다른 글자로 쓰인 영상 제목을 내 언어로 보여줘요. 제목이 이 서버를 거쳐 번역기(구글)로 가요"))}
+      ${tog("dislikes", $t("싫어요 수 보기"), $t("Return YouTube Dislike 의 추정치"))}
       ${row(l("Parole da escludere","Blocked words"), `<textarea class="sx-in" rows="3" maxlength="2000" data-block-words aria-label="${l("Parole da escludere","Blocked words")}">${esc(S.blockWords.join("\n"))}</textarea>`,
           l("Una parola o frase per riga. Cerca nei titoli e nei nomi dei canali. Solo su questo dispositivo.","One word or phrase per line. Matches titles and channel names on this device."),"wide")}
       ${tog("aiSlop",l("Filtra i canali generati con IA","Filter AI-generated channels"),
@@ -1184,24 +1184,28 @@ export function settingsPage(page) {
     ["sound", "eq", $t("소리"), `
       ${tog("soundNorm", $t("음량 맞추기"), $t("유튜브가 알려 주는 영상마다의 음량으로, 큰 영상·곡은 줄여서 비슷한 크기로 들려요"))}
       ${row($t("이퀄라이저 · 효과"), `<button class="pill ghost sx-sound">${$t("열기")}</button>`, $t("프리셋과 10밴드 이퀄라이저, 스테레오 폭, 좌우 균형, 야간 모드"))}`],
-    ...(PUBLIC ? [] : [["cast", "tv", $t("TV로 보내기"), `
+    ["cast", "tv", $t("TV 모드"), `
+      ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}
+      ${PUBLIC ? "" : `
       ${tog("castReceive", $t("이 기기에서 받기"), $t("다른 기기가 'TV로 보내기'로 이 화면에 영상을 보낼 수 있어요 (TV 모드면 늘 켜짐)"))}
-      ${row($t("이 기기 이름"), `<input class="sx-in" data-k="deviceName" maxlength="40" placeholder="${$t("예: 거실 TV")}" value="${esc(S.deviceName || "")}">`, $t("보낼 때 목록에 이렇게 보여요"))}`]]),
+      ${row($t("이 기기 이름"), `<input class="sx-in" data-k="deviceName" maxlength="40" placeholder="${$t("예: 거실 TV")}" value="${esc(S.deviceName || "")}">`, $t("보낼 때 목록에 이렇게 보여요"))}`}`],
     ["cc", "cc", $t("자막"), `
       ${tog("captions", $t("자막 항상 표시"))}
       ${row($t("자막 언어"), sel("capLang", LANGS))}
       ${tog("autoTranslate", $t("자동 번역 자막"), $t("내 언어 자막이 없으면 서버가 번역한 자막을 써요"))}
       ${row($t("자막 크기"), seg("capSize", [[50, "50%"], [75, "75%"], [100, "100%"], [150, "150%"], [200, "200%"]]), "", "wide")}`],
-    ["sb", "skip", $t("SponsorBlock · 싫어요 수"), `
+    ["sb", "skip", "SponsorBlock", `
       ${tog("sponsor", "SponsorBlock", $t("영상 속 협찬·광고 구간을 건너뛰어요 (sponsor.ajay.app, 영상 ID 앞 4글자만 보내요)"))}
       <div class="sx-cats${S.sponsor ? "" : " off"}">${Object.entries(SB_CATS).map(([k, [l, c]]) => `<label class="sx-cat"><input type="checkbox" data-cat="${k}" ${S.sponsorCats.includes(k) ? "checked" : ""}><i style="--c:${c}">${icon("check", "sm")}</i><span>${$t("{0} 자동 건너뛰기", l)}</span></label>`).join("")}</div>
-      ${tog("dislikes", $t("싫어요 수 보기"), $t("Return YouTube Dislike 의 추정치"))}
     `],
     ["dearrow", "tune", "DeArrow", `
-      ${tog("hideThumbs",l("Nascondi miniature","Hide thumbnails"),l("Mostra i titoli ed evita di generare fotogrammi DeArrow.","Show titles and skip DeArrow frame generation."))}
+      ${tog("hideThumbs",l("Nascondi miniature","Hide thumbnails"),l("Nascondi le originali. Se DeArrow trova una miniatura alternativa, mostra solo quella.","Hide originals. Show only a replacement thumbnail when DeArrow finds one."))}
       ${tog("dearrow", "DeArrow", $t("낚시성 제목과 썸네일을 사람들이 고친 것으로 바꿔요 (dearrow.ajay.app, 영상 ID 앞 4글자만 보내요)"))}
       ${tog("dearrowThumbs", $t("DeArrow 썸네일"), $t("사람들이 고른 장면을 썸네일로 써요 (이 서버를 거쳐 받아요)"))}
       ${daControls({ tog, row, sel })}`],
+    ["stats", "history", l("Statistiche","Statistics"), `
+      <p class="sx-note" data-watch-time></p>
+      <div data-statistics class="sx-note">${PUBLIC ? l("Le statistiche delle ultime 48 ore richiedono un account con profili separati.","The last 48 hours require an account with separate profiles.") : l("Statistiche del profilo non disponibili.","Profile statistics unavailable.")}</div>`],
     ["data", "libr", $t("내 데이터"), `
       ${PUBLIC ? `<p class="sx-note">${$t(GUEST ? "로그인하지 않았어요. 구독과 기록은 이 브라우저에만 저장돼요. 로그인하면 계정에 저장돼서 다른 기기에서도 이어져요." : "공개 서버예요. 구독과 기록은 이 브라우저에만 저장되고 서버에는 남지 않아요. 브라우저 데이터를 지우면 사라지니 가끔 내보내기로 백업해 두세요.")}</p>` : ""}
       <div class="sx-tiles">
@@ -1258,7 +1262,8 @@ export function settingsPage(page) {
   const timeLabel = () => {
     const d = local.get("viewDay", null);
     const n = d?.day === new Date().toDateString() ? Math.floor(d.seconds / 60) : 0;
-    $("[data-watch-time]",page).textContent = l("Oggi in questo browser · ", "Today in this browser · ") + n + " min";
+    for (const target of page.querySelectorAll("[data-watch-time]"))
+      target.textContent = l("Oggi in questo browser · ", "Today in this browser · ") + n + " min";
   };
   timeLabel();
   const clock = setInterval(timeLabel, 30000);
@@ -1287,7 +1292,6 @@ export function settingsPage(page) {
     $(".sx-cats", page).classList.toggle("off", !S.sponsor);
     $(".da-options", page).disabled = !S.dearrow;
     $('[data-k="dearrowThumbs"]', page).disabled = !S.dearrow;
-    page.querySelectorAll(".sx-systh").forEach(r => r.classList.toggle("off", S.theme !== "system"));
   };
   addEventListener("preferences-applied", reflectPreferences);
   pageCleanup.push(() => removeEventListener("preferences-applied", reflectPreferences));
@@ -1316,7 +1320,6 @@ export function settingsPage(page) {
     if (k === "aiSlop") aiStatus();
     if (k === "homeFocused" || k === "hideShorts") homeControls();
     if (k === "sponsor") $(".sx-cats", page).classList.toggle("off", !t.checked);
-    if (k === "theme") page.querySelectorAll(".sx-systh").forEach((r) => r.classList.toggle("off", S.theme !== "system"));
     if (k === "lang" || k === "calm") return location.reload();     // the whole interface changes
     toast($t("저장됨"));
   }, { signal: events.signal });

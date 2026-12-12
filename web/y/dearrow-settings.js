@@ -19,10 +19,7 @@ export function daControls({ tog, row, sel }) {
         +(s.daThresholds?.[c] ?? 1) + '">')).join("") + '</details>';
     return tog(key, title, sub);
   }).join("");
-  return '<fieldset class="da-options">' + html + '<p class="sx-note">' +
-    l("Le ricerche usano quattro caratteri dell’hash. I server personalizzati ricevono richieste dirette dal dispositivo e devono consentire CORS.",
-      "Lookups use four hash characters. Custom servers receive direct requests from this device and need CORS.") +
-    ' <a href="https://dearrow.ajay.app/" target="_blank" rel="noopener">DeArrow</a></p></fieldset>';
+  return '<fieldset class="da-options">' + html + '</fieldset>';
 }
 
 export function setupDeArrow(page) {

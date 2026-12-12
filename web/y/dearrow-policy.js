@@ -14,7 +14,7 @@ export const options = [
   ["daNoAB",true,"Ignora le miniature dei test A/B","Ignore A/B tested thumbnails","Usa la miniatura standard al posto della variante proposta da YouTube.","Prefer the standard image to YouTube’s experiment."],
   ["daHide",true,"Nascondi i dettagli durante il caricamento","Hide details while loading"],
   ["daSaturation",100,"Saturazione miniature","Thumbnail saturation"],
-  ["daService","all","Generazione remota delle miniature","Remote thumbnail generation","Il servizio esterno riceve l’ID del video e l’istante scelto. Con «Solo locale» il tuo server cerca un fotogramma a 720p. Se manca, resta la miniatura originale.","The external service receives the video ID and timestamp. In local mode your server looks for a 720p frame or keeps the original thumbnail.",[["all","Su tutte le pagine","All pages"],["lists","Tranne le pagine video","Except watch pages"],["off","Solo locale","Local only"]]],
+  ["daService","all","Generazione remota delle miniature","Remote thumbnail generation","Il servizio esterno riceve l’ID del video e l’istante scelto. Con «Solo locale» il tuo server cerca un fotogramma a 720p.","The external service receives the video ID and timestamp. In local mode your server looks for a 720p frame.",[["all","Su tutte le pagine","All pages"],["lists","Tranne le pagine video","Except watch pages"],["off","Solo locale","Local only"]]],
   ["daCasual",false,"Modalità Casual","Casual mode","Mantieni i titoli originali che la comunità ha apprezzato.","Keep original titles endorsed by the community."],
   ["daCasualThumb",false,"Mantieni anche la miniatura in modalità Casual","Keep thumbnails in casual mode"],
   ["daCasualFormat",true,"Formatta i titoli in modalità Casual","Format casual titles"],

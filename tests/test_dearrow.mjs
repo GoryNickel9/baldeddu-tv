@@ -7,7 +7,11 @@ globalThis.addEventListener = events.addEventListener.bind(events);
 globalThis.dispatchEvent = events.dispatchEvent.bind(events);
 globalThis.MutationObserver = class { observe() {} };
 const title = { textContent: "Original", title: "Original", getAttribute(k) { return this[k]; } };
-const image = { src: "/original.jpg", getAttribute(k) { return this[k]; } };
+const slot = { hidden: false };
+const image = {
+  src: "/original.jpg", parentElement: slot, dataset: {},
+  getAttribute(k) { return this[k] ?? null; }, removeAttribute(k) { delete this[k]; },
+};
 let frame = null, size = 1280, miss = false, hold;
 const requests = [];
 image.after = node => { frame = node; };
@@ -23,7 +27,7 @@ globalThis.Image = class {
 };
 const card = {
   dataset: { vid: "dQw4w9WgXcQ" }, isConnected: true, classList: new Set(),
-  matches: () => false, querySelector: s => s === ".t" ? title : image,
+  matches: () => false, querySelector: s => s === ".t" ? title : s.includes("img") ? image : null,
 };
 card.classList.contains = () => false;
 const body = { querySelectorAll: () => [card] };
@@ -35,7 +39,7 @@ globalThis.fetch = async url => {
   if (++calls === 1) return new Response("", { status: 503 });
   return Response.json(data);
 };
-const { branding, initDeArrow, pickBranding } = await import("../web/y/dearrow.js");
+const { branding, initDeArrow, pickBranding, thumbSlot, toggleOriginal, refreshDeArrow } = await import("../web/y/dearrow.js");
 const { settings } = await import("../web/y/util.js");
 const id = card.dataset.vid;
 assert.deepEqual(await Promise.all([branding(id), branding(id)]), [null, null]);
@@ -117,6 +121,49 @@ release();
 await tick();
 assert.deepEqual(requests, [preview]);
 assert.equal(frame, null);
+
+// Hidden originals never enter src. Only a successfully decoded replacement
+// opens the slot, including when settings are synced onto an existing card.
+miss = false;
+settings.hideThumbs = true;
+assert.doesNotMatch(thumbSlot("/original.jpg"), /\ssrc=/);
+assert.equal(slot.hidden, true);
+assert.equal(image.getAttribute("src"), null);
+hold = new Promise(resolve => { release = resolve; });
+settings.dearrow = true;
+await tick();
+assert.equal(slot.hidden, true);
+assert.equal(title.textContent, "The iPhone");
+release();
+await tick();
+assert.equal(slot.hidden, false);
+assert.equal(frame.src, preview);
+assert.equal(image.getAttribute("src"), null);
+toggleOriginal(id);
+assert.equal(title.textContent, "Original");
+assert.equal(frame, null);
+assert.equal(slot.hidden, true);
+assert.equal(image.getAttribute("src"), null);
+size = 160;
+toggleOriginal(id);
+await tick();
+assert.equal(frame, null);
+assert.equal(slot.hidden, true);
+assert.equal(title.textContent, "The iPhone");
+size = 1280;
+settings.daNoAB = false;
+card.dataset.daAb = "hqdefault_custom_1";
+data[id].thumbnails = [{ original: true, votes: 1 }];
+refreshDeArrow(id, true);
+await tick();
+assert.equal(image.getAttribute("src"), null);
+assert.equal(slot.hidden, true);
+assert.equal(frame, null);
+settings.dearrow = false;
+assert.equal(slot.hidden, true);
+settings.hideThumbs = false;
+assert.equal(image.src, "/original.jpg");
+assert.equal(slot.hidden, false);
 
 const { remoteThumb, preferences } = await import("../web/y/dearrow.js");
 assert.equal(remoteThumb(id, 1, { daService:"off" }, false), null);

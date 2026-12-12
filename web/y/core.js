@@ -4,6 +4,7 @@ import { incognito, localLibrary } from "./util.js";
 import { whyVideo } from "./personal.js";
 import { Player, audioName } from "./player.js";
 import { knownAvatar } from "./avatars.js";
+import { thumbSlot } from "./dearrow.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
 import { acceptsVideo, channelLists } from "./content-options.js";
 import { isVideoWatched, progressFraction, createPosStore } from "./watched.js";
@@ -151,7 +152,7 @@ function paintCardProgress(c) {
   c.classList.toggle("watched", watched);
   const th = c.querySelector(".th");
   // If thumbnails are hidden, keep the watched tag next to the title.
-  const target = th || c.querySelector(".tx");
+  const target = th && !th.hidden ? th : c.querySelector(".tx");
   if (target) {
     const badge = target.querySelector(".watched-badge");
     if (watched && !badge) target.append(el(`<span class="watched-badge">${icon("check")}<span>${$t("시청함")}</span></span>`));
@@ -338,7 +339,7 @@ export function card(v, kind = "grid", extra = "") {
   const more = `<button class="dots" data-menu="${esc(v.id)}" aria-label="${$t("작업 메뉴")}">${icon("more")}</button>`;
   const variant = /^(hq|mq|sd|maxres)(?:default|\d+)_custom_\d+$/.test(v.experimentThumb) ? v.experimentThumb : "";
   const da = `data-da-length="${+v.len || 0}" data-da-channel="${esc(v.authorId || "")}" data-da-avatar="${esc(chAvatar(v) || "")}" data-da-type="${v.upcoming ? "upcoming" : v.live ? "live" : v.short ? "short" : ""}" data-da-ab="${variant}"`;
-  const th = settings.hideThumbs ? "" : `<a href="${href}" data-nav class="th"><img loading="lazy" src="${thumb(v.id)}" alt="">${badge(v)}</a>`;
+  const th = thumbSlot(thumb(v.id), badge(v), href);
   if (kind === "short" && settings.hideThumbs) kind = "grid";
   if (kind === "short") {
     return `<div class="card short" data-vid="${esc(v.id)}" ${da}><a href="/shorts/${esc(v.id)}" data-nav class="th"><img loading="lazy" src="${thumb(v.id, "oar2")}" onerror="this.onerror=null;this.classList.add('lb');this.src='${thumb(v.id)}'" onload="if(this.naturalWidth<=120&&!this.classList.contains('lb')){this.classList.add('lb');this.src='${thumb(v.id)}'}" alt=""></a>
@@ -373,7 +374,8 @@ export function playlistCard(p) {
   const first = p.videos?.[0]?.videoId || p.first;
   const img = p.playlistThumbnail ? p.playlistThumbnail.replace(/^https?:\/\/[^/]+(?=\/vi\/)/, "") : first ? thumb(first) : "";
   const href = `/playlist?list=${esc(p.playlistId || p.id)}`;
-  return `<div class="card grid pl"><a href="${href}" data-nav class="th stack">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ""}<span class="dur">${$t("{0}동영상 {1}개", icon("playlists"), p.videoCount ?? p.count ?? 0)}</span></a>
+  const count = $t("{0}동영상 {1}개", icon("playlists"), p.videoCount ?? p.count ?? 0);
+  return `<div class="card grid pl">${settings.hideThumbs ? "" : `<a href="${href}" data-nav class="th stack">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ""}<span class="dur">${count}</span></a>`}
     <div class="meta"><div class="tx"><a href="${href}" data-nav class="t" dir="auto">${esc(p.title)}</a><span class="by" dir="auto">${esc(p.author || "")}</span><a href="${href}" data-nav class="s">${$t("전체 재생목록 보기")}</a></div></div></div>`;
 }
 
@@ -947,7 +949,7 @@ let hovT = null;
 async function hoverPreview(th, id) {
   let info;
   try { info = await videoInfo(id); } catch { return; }
-  if (!th.dataset.hov || info.liveNow) return;
+  if (settings.hideThumbs || !th.dataset.hov || info.liveNow) return;
   const sb = sbOf(info);
   if (!sb || !sb.count) return;
   if (th._sbT) return;          // already showing (two hovers in quick succession both got here)
@@ -968,7 +970,7 @@ async function hoverPreview(th, id) {
 export function initCardHover() {
   document.addEventListener("pointerover", (e) => {
     const th = e.target.closest(".card .th");
-    if (settings.dearrow && settings.daHover) return;
+    if (settings.hideThumbs || (settings.dearrow && settings.daHover)) return;
     if (!th || th.dataset.hov || e.pointerType !== "mouse") return;
     const id = th.closest("[data-vid]")?.dataset.vid;
     if (!id) return;

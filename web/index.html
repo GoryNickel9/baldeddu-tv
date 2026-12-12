@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko" data-theme="light">
+<html lang="ko" data-theme="light" data-look="2">
 <head>
 <meta charset="utf-8">
 <script>/* this page is written in Korean and y/i18n.js translates it: on a device in another language it stays hidden until then, so the Korean text never shows (10 s at most: a page that slow has not loaded the app either; a failed load shows it at once). The language is chosen as in y/i18n.js: the saved one if the interface has it, else the first of the browser's languages that it has, else English (C = its LANGS codes). The page also says that language at once (lang), and when it is one the device asked for, tells the browser not to offer a translation: Chrome judges the language from the Korean shell before y/i18n.js has run, and would offer to translate from Korean a page that is already in the reader's language */var C="ko en ja zh es pt fr de ru hi id tr bn vi pl uk it ar".split(" "),l,b=navigator.languages||[navigator.language||""],i;try{l=JSON.parse(localStorage.getItem("yt.settings")||"{}").lang}catch(e){}var m=C.indexOf(l)>=0;if(!m)for(l="en",i=0;i<b.length;i++)if(C.indexOf(String(b[i]).split("-")[0].toLowerCase())>=0){l=String(b[i]).split("-")[0].toLowerCase();m=true;break}var h=document.documentElement,g;h.lang=l;if(l!=="ko"&&m){h.setAttribute("translate","no");g=document.createElement("meta");g.name="google";g.content="notranslate";document.head.appendChild(g)}if(l!=="ko"){h.classList.add("i18n-wait");setTimeout(function(){document.documentElement.classList.remove("i18n-wait")},10000)}</script>
@@ -22,11 +22,9 @@
   // apply the theme early so the first paint does not flash white
   try { var s = JSON.parse(localStorage.getItem("yt.settings") || "{}"), t = s.theme || "light";
     if (t === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? (s.themeLight || "light") : (s.themeDark || "dark");
-    // the glass themes: the dark or light colours plus spatial.css
-    if (t === "spatial" || t === "spatial-light") { document.documentElement.classList.add("spatial"); if (t === "spatial-light") document.documentElement.classList.add("spatial-light"); t = t === "spatial" ? "dark" : "light"; }
-    document.documentElement.dataset.theme = t;
-    // the design: 2 = TubeHaus 2.0 (the glass themes keep the classic one)
-    document.documentElement.dataset.look = document.documentElement.classList.contains("spatial") || String(s.look) === "1" ? "1" : "2";
+    if (t === "spatial-light") t = "spatial";
+    if (t === "spatial") document.documentElement.classList.add("spatial");
+    document.documentElement.dataset.theme = t === "dark" || t === "spatial" ? "dark" : "light";
     // calm mode: subscriptions only, no Shorts / trending / recommendations (set before the first paint)
     if (s.calm) document.documentElement.classList.add("calm");
     if (s.hideMusic) document.documentElement.classList.add("no-music");
