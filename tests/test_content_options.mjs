@@ -1,10 +1,29 @@
 import assert from "node:assert/strict";
-import { acceptsVideo, homeView, words, parseIds, tickViewing, loadChannelLists } from "../web/y/content-options.js";
+import { acceptsVideo, homeView, homeSelection, words, parseIds, tickViewing, loadChannelLists } from "../web/y/content-options.js";
 import { sharedSettings, preferenceRequest } from "../web/y/preferences.js";
 
 for (const key of ["all", "recent", "new", "discover"]) assert.equal(homeView(null, { homeStart: key }), key);
 assert.equal(homeView("watched", { homeStart: "recent" }), "all");
 assert.equal(homeView("watched", { calm: true }), "recent");
+for (const old of ["live", "music", "news", "game", "sports", "learn", "fashion", "movie", "cook"])
+  assert.equal(homeView(old, {}), "all");
+const special = 'Sport & caffè + «🎥» #1 "><img src=x>';
+const subscribed = "UC" + "s".repeat(22), removed = "UC" + "x".repeat(22);
+const choices = { groups: [
+  {name: "all", channels:[subscribed]},
+  {name: special, channels:[subscribed, removed, subscribed, "&g=test"]},
+  {name: "Vuoto", channels:[]},
+], subs:{[subscribed]:{}, "&g=test":{}} };
+const selected = homeSelection(new URLSearchParams({g:special}), {homeStart:"new"}, choices);
+assert.equal(selected.chip, "group");
+assert.equal(selected.group.name, special);
+assert.deepEqual([...selected.channels], [subscribed]);
+assert.equal(homeSelection("?g=all", {}, choices).chip, "group");
+assert.equal(homeSelection("?g=Vuoto", {}, choices).channels.size, 0);
+assert.equal(homeSelection("?g=deleted", {homeStart:"new"}, choices).chip, "all");
+assert.equal(homeSelection("?chip=all", {homeStart:"recent"}, choices).chip, "all");
+assert.equal(homeSelection("?g=all", {calm:true}, choices).chip, "recent");
+assert.equal(homeSelection("", {homeStart:"discover"}, choices).chip, "discover");
 const v = { authorId: "UC" + "a".repeat(22), author: "Zoo", title: "Test Video" };
 const blocked = new Set([v.authorId]);
 assert.deepEqual(parseIds("! header\n" + v.authorId + " ! channel\n" + v.authorId + "\nfoo"), [v.authorId]);

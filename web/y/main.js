@@ -275,9 +275,45 @@ if (window.navigation && "canGoForward" in navigation) {
   navigation.addEventListener("currententrychange", lit);
   lit();
 }
-$("#guideBtn").onclick = () => document.body.classList.toggle("guide-open");
-$("#scrim").onclick = () => document.body.classList.remove("guide-open");
-addEventListener("click", (e) => { if (e.target.closest("#guide a[data-nav]")) document.body.classList.remove("guide-open"); });
+// Wide list pages can keep the guide beside the content. Playback and small
+// screens use the drawer only when requested, independently of this preference.
+const guideWidth = matchMedia("(min-width: 1200px)");
+const guideButton = $("#guideBtn");
+let guideCollapsed = local.get("guideCollapsed", false);
+const canPinGuide = () => guideWidth.matches && !document.documentElement.classList.contains("tv") &&
+  !["watch", "shorts"].includes(document.body.dataset.route);
+function updateGuide(drawer = false) {
+  const wide = canPinGuide();
+  const pinned = wide && !guideCollapsed;
+  const open = drawer && !wide;
+  document.body.classList.toggle("guide-pinned", pinned);
+  document.body.classList.toggle("guide-open", open);
+  guideButton.setAttribute("aria-expanded", String(pinned || open));
+  $("#guide").toggleAttribute("inert", !pinned && !open);
+}
+guideButton.onclick = () => {
+  if (canPinGuide()) {
+    guideCollapsed = !guideCollapsed;
+    local.set("guideCollapsed", guideCollapsed);
+  }
+  updateGuide(!document.body.classList.contains("guide-open"));
+  if (document.body.classList.contains("guide-open")) $("#guideClose").focus();
+};
+function dismissGuide() {
+  updateGuide();
+  guideButton.focus();
+}
+$("#guideClose").onclick = $("#scrim").onclick = dismissGuide;
+addEventListener("click", e => { if (e.target.closest("#guide a[data-nav]")) updateGuide(); });
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && document.body.classList.contains("guide-open")) dismissGuide();
+});
+if (guideWidth.addEventListener) guideWidth.addEventListener("change", () => updateGuide());
+else guideWidth.addListener(() => updateGuide());
+const guideObserver = new MutationObserver(() => updateGuide());
+guideObserver.observe(document.body, { attributes: true, attributeFilter: ["data-route"] });
+guideObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+updateGuide();
 
 // ---------------------------------------------------------------- notifications (new videos from subscriptions)
 async function bell() {

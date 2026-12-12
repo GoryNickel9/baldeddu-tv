@@ -116,7 +116,8 @@ def _personal_project(state, d, kind):
     p = state.get(PERSONAL_SCOPE, {})
     cfg = _personal_settings(p)
     topics = p.get(kind, {})
-    for word in p.get("removed_" + kind, []):
+    removed = set(p.get("removed_" + kind, []))
+    for word in removed:
         d["kw"].pop(word, None)
     for word, value in topics.items():
         if value is None:
@@ -125,7 +126,7 @@ def _personal_project(state, d, kind):
             d["kw"][word] = max(-SH_CAP, min(SH_CAP, d["kw"].get(word, 0) + value))
     # Manual topic choices and imported terms never generate network search queries.
     d["query_kw"] = {
-        w: v for w, v in d.get("query_kw", {}).items() if w not in p.get("removed_" + kind, []) and w not in topics
+        w: v for w, v in d.get("query_kw", {}).items() if w not in removed and w not in topics
     }
     d["_personal"] = dict(
         cfg=cfg,
@@ -302,7 +303,7 @@ def _personal_action(d, b):
                 split = d[FORMAT_KEY]
                 split[kind]["kw"].pop(word, None)
                 split.get("history", {}).get(kind, {}).get("kw", {}).pop(word, None)
-                # A cross-format hint must not immediately recreate a deleted topic.
+                # Future signals and reimported history must respect this exclusion.
                 removed = p.setdefault("removed_" + kind, [])
                 if word not in removed:
                     removed.append(word)

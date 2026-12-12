@@ -456,6 +456,11 @@ def ytlib_query(path, qs):
         return pl or {"error": "Playlist not found"}
     if path.endswith("/yt/feed"):
         subs = d["subs"]
+        if "g" in qs:
+            # Narrow the account's own subscriptions before adding live streams
+            # or limiting the result. A renamed or deleted group must stay empty.
+            channels = next((g["channels"] for g in d["groups"] if g["name"] == qs["g"]), ())
+            subs = set(subs).intersection(channels)
         if time.time() - yt_feed["updated"] > 900 and not yt_feed["running"]:
             threading.Thread(target=yt_feed_refresh, daemon=True).start()
         items = [e for cid, es in list(yt_feed["items"].items()) if cid in subs for e in es]

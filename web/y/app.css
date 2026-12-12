@@ -158,11 +158,9 @@ html.no-shorts .gi[data-r="shorts"], html.no-shorts #mguide a[data-r="shorts"], 
 .chip.on { background: var(--chip-on); color: var(--chip-on-fg); border-color: transparent; }
 
 /* ------------------------------------------------ cards */
-.vgrid { display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 16px; row-gap: 40px; }
-@media (max-width: 1000px) { .vgrid { grid-template-columns: repeat(3, 1fr); } }
-@media (max-width: 750px) { .vgrid { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 1800px) { .vgrid { grid-template-columns: repeat(5, 1fr); } }
-@media (min-width: 2200px) { .vgrid { grid-template-columns: repeat(6, 1fr); } }
+.vgrid { --video-columns: 4; display: grid; grid-template-columns: repeat(var(--video-columns), minmax(0, 1fr)); column-gap: 16px; row-gap: 40px; }
+@media (max-width: 1000px) { .vgrid { --video-columns: 3; } }
+@media (max-width: 750px) { .vgrid { --video-columns: 2; } }
 .card { position: relative; min-width: 0; }
 .th { position: relative; display: block; aspect-ratio: 16/9; background: #000; overflow: hidden; }
 .th img { width: 100%; height: 100%; object-fit: cover; }
@@ -227,9 +225,11 @@ html.no-shorts .gi[data-r="shorts"], html.no-shorts #mguide a[data-r="shorts"], 
 .topic-shelf .shelf-h { font-size: 20px; }
 .topic-more { display: block; margin: 24px auto 0; }
 .shorts-shelf { margin-bottom: 40px; padding-bottom: 24px; border-bottom: 4px solid var(--line); }
+.vgrid.home > .shorts-shelf { grid-column: 1 / -1; min-width: 0; margin-bottom: 0; padding-bottom: 0; }
 .shelf-h { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 20px; }
-.shorts-row { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 64px) / 6); gap: 16px; overflow-x: auto; scrollbar-width: none; }
-@media (max-width: 1000px) { .shorts-row { grid-auto-columns: calc((100% - 32px) / 3.3); } }
+.shorts-row { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 48px) / 4); gap: 16px; overflow-x: auto; scrollbar-width: thin; }
+@media (max-width: 1000px) { .shorts-row { grid-auto-columns: calc((100% - 32px) / 3); } }
+@media (max-width: 750px) { .shorts-row { grid-auto-columns: calc((100% - 16px) / 2); } }
 .shorts-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 .hrow { display: grid; grid-auto-flow: column; grid-auto-columns: 210px; gap: 8px; overflow-x: auto; padding-bottom: 8px; }
 
@@ -448,7 +448,7 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .chlist .chrow { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .chrow a { display: flex; align-items: center; gap: 16px; font-size: 16px; }
 /* calm mode: no Shorts, trending or recommendations anywhere */
-html.calm .gi[data-r="shorts"], html.calm #mguide a[data-r="shorts"], html.calm .g-explore,
+html.calm .gi[data-r="shorts"], html.calm #mguide a[data-r="shorts"],
 html.calm .shorts-shelf, html.calm .chips:not(.small), html.calm .w-related { display: none !important; }
 /* no right column left over: the video in the middle, a little wider (a playlist or panel keeps the column) */
 html.calm .w-secondary:not(:has(.w-panel > *, .w-plpanel > *)) { display: none; }
@@ -946,7 +946,7 @@ html.tv a:focus, html.tv button:focus, html.tv input:focus, html.tv select:focus
 html.tv .card .th:focus { outline: 4px solid #fff; outline-offset: 4px; border-radius: 6px; transform: scale(1.05); z-index: 2;
   box-shadow: 0 10px 34px rgba(0,0,0,.55); transition: transform .12s; }
 html.tv .card .th { transition: transform .12s; }
-html.tv .vgrid { grid-template-columns: repeat(4, 1fr); column-gap: 30px; row-gap: 48px; }
+html.tv .vgrid { --video-columns: 4; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 30px; row-gap: 48px; }
 html.tv .card .t { font-size: 18px; line-height: 25px; max-height: 50px; }
 html.tv .card .by, html.tv .card .s { font-size: 14px; line-height: 20px; }
 html.tv .card.row > .th { width: 420px; }
@@ -1053,9 +1053,23 @@ html:not(.tv) #mguide a .ic { width: 56px; height: 32px; padding: 4px 16px; bord
 .g-label { padding: 8px 12px; font-weight: 700; }
 .g-empty { padding: 8px 12px; }
 
+/* A wide screen reserves room for the full menu below the existing masthead. */
+body.guide-pinned { --mg: var(--guide); }
+body.guide-pinned #mguide, body.guide-pinned #guide .g-head { display: none; }
+html:not(.tv) body.guide-pinned #guide {
+  top: var(--mast); padding-top: 0; transform: none; transition: none;
+  border-radius: 0; background: var(--bg); scrollbar-width: thin; z-index: 200;
+}
+html.spatial:not(.tv) body.guide-pinned #guide {
+  top: calc(var(--mast) + 8px); width: calc(var(--guide) - 8px); border-radius: 22px;
+}
+
 /* chips: pills on glass */
 .chips { background: var(--glass); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); gap: 8px; border-bottom: 0; }
 .chip { height: 36px; padding: 0 16px; border-radius: 18px; font-weight: 600; transition: background .15s, color .15s; }
+.home-chips .home-group bdi { max-width: min(52vw, 260px); overflow: hidden; text-overflow: ellipsis; }
+.home-chips :is(.home-manage, .home-group) { gap: 8px; }
+.home-chips .chip .ic { flex: none; width: 16px; height: 16px; }
 
 /* cards: rounded pictures that lean in on hover, bolder titles */
 .vgrid { column-gap: 20px; row-gap: 36px; }
@@ -1587,7 +1601,7 @@ html.tv.imgfx img { opacity: 1 !important; }
    (two columns of 170px left titles of three words and pushed the menu button off the screen) */
 .card.grid .meta { grid-template-columns: 46px minmax(0, 1fr) 24px; }
 @media (max-width: 560px) {
-  .vgrid { grid-template-columns: minmax(0, 1fr); row-gap: 22px; }
+  .vgrid { --video-columns: 1; row-gap: 22px; }
   .card.grid .meta { grid-template-columns: 44px minmax(0, 1fr) 24px; margin-top: 10px; }
   .card.grid .t { font-size: 15px; line-height: 21px; max-height: 42px; }
 }
@@ -1764,7 +1778,7 @@ label.sx-row { cursor: pointer; }
 .h2-hello h1 { margin: 0; font-size: clamp(26px, 3vw, 36px); font-weight: 800; letter-spacing: -.8px; }
 .h2-hello p { margin: 4px 0 0; color: var(--fg2); font-size: 15px; }
 .h2-cont { margin: 0 0 20px; }
-.h2-cont-row { display: grid; grid-auto-flow: column; grid-auto-columns: 240px; gap: 14px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+.h2-cont-row { display: grid; grid-auto-flow: column; grid-auto-columns: max(240px, calc((100% - 42px) / 4)); gap: 14px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
 .h2-cont-row::-webkit-scrollbar { display: none; }
 .h2-c { display: flex; flex-direction: column; gap: 6px; color: inherit; text-decoration: none; }
 .h2-c-th { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: var(--box); }

@@ -13,7 +13,7 @@ export function observeHomeStats(root, videos, report, cleanup, fallbackSource =
   function count(card, clicked) {
     cancel(card);
     const id = card.dataset.vid;
-    if (!id || document.hidden || !card.isConnected || opened.has(id)) return;
+    if (!id || document.hidden || !card.isConnected || opened.has(id) || card.closest?.(".shorts-shelf")) return;
     const event = { kind: "home" };
     if (!shown.has(id)) {
       const video = videos.get(id);

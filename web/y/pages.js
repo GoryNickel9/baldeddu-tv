@@ -1,4 +1,5 @@
-import { acceptsVideo, homeView, words, channelLists, loadChannelLists } from "./content-options.js";
+import { acceptsVideo, homeSelection, subscriptionChannels, words, channelLists, loadChannelLists } from "./content-options.js";
+import { placeHomeShorts } from "./home-layout.js";
 import { daControls, setupDeArrow } from "./dearrow-settings.js";
 import { mountAccountStats } from "./account-stats.js";
 import { observeHomeStats } from "./stats-home.js";
@@ -35,23 +36,48 @@ function append(box, list, kind, extra) {
 const feedNorm = (items) => remember(items.map((x) => normVideo({ ...x, authorThumb: state.lib.subs[x.authorId]?.thumb })));
 
 // ---------------------------------------------------------------- home
-const CHIPS = [
-  ["all", $t("전체")], ["live", $t("실시간")], ["music", $t("음악")], ["news", $t("뉴스")], ["game", $t("게임")],
-  ["sports", $t("스포츠")], ["learn", $t("학습")], ["fashion", $t("패션·뷰티")], ["movie", $t("영화")], ["cook", $t("요리")],
-  ["recent", $t("최근에 업로드된 동영상")], ["new", LANG === "it" ? "Nuovi per te" : "New to you"], ["discover", LANG === "it" ? "Scopri" : "Discover"],
-];
-// chips that open YouTube's own topic page (the server reads it): its shelves, in YouTube's order
-const CHIP_TOPIC = { live: "live", music: "music", news: "news", game: "gaming", sports: "sports", learn: "learning", fashion: "fashion" };
-const CHIP_SEARCH = {
-  live: { q: $t("라이브"), features: "live", sort: "relevance" },
-  music: { q: $t("음악"), date: "week", sort: "relevance" },
-  news: { q: $t("뉴스"), date: "today", sort: "relevance" },
-  sports: { q: $t("스포츠 하이라이트"), date: "week", sort: "relevance" },
-  movie: { q: $t("영화 리뷰"), date: "month", sort: "relevance" },
-  cook: { q: $t("요리 레시피"), date: "month", sort: "relevance" },
-  learn: { q: $t("강의"), date: "month", sort: "relevance" },
-  fashion: { q: $t("패션·뷰티"), date: "week", sort: "relevance" },
-};
+function homeChips(bar, { chip, groups, group }) {
+  const link = (query, label, active) => {
+    const text = esc(label);
+    const cls = "chip" + (query.g ? " home-group" : "") + (active ? " on" : "");
+    const caption = query.g ? `${icon("subs", "sm")}<bdi>${text}</bdi>` : text;
+    const describe = query.g ? `title="${text}" aria-label="${esc($t("그룹"))} · ${text}"` : "";
+    return `<a class="${cls}" href="/?${new URLSearchParams(query)}" data-nav ${active ? 'aria-current="page"' : ""} ${describe}>${caption}</a>`;
+  };
+  const view = (key, label) => link({chip:key}, label, chip === key);
+  bar.innerHTML = [
+    view("all", $t("전체")),
+    ...groups.map(g => link({g:g.name}, g.name, g === group)),
+    view("recent", $t("최근에 업로드된 동영상")),
+    view("new", l("Nuovi per te", "New to you")),
+    view("discover", l("Scopri", "Discover")),
+    `<a class="chip home-manage" href="/feed/channels" data-nav>${icon("tune","sm")}<span>${$t("그룹 관리")}</span></a>`,
+  ].join("");
+  if (bar.scrollWidth > bar.clientWidth) {
+    const current = $(".on", bar).getBoundingClientRect();
+    bar.scrollLeft += current.left - bar.getBoundingClientRect().left - (bar.clientWidth - current.width) / 2;
+  }
+  // Keep the rest of the page scrollable at each end of the strip.
+  bar.addEventListener("wheel", event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.deltaX || !event.deltaY) return;
+    const before = bar.scrollLeft;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bar.clientWidth : 1;
+    bar.scrollLeft += event.deltaY * unit * (document.dir === "rtl" ? -1 : 1);
+    if (bar.scrollLeft !== before) event.preventDefault();
+  }, {passive:false});
+}
+
+async function subscriptionFeed(group, channels) {
+  const options = { ttl: 60000 };
+  if (!group) return lib("feed", options);
+  if (!channels.size) return { items: [] };
+  // Guests keep group names local. Like the public feed, send at most 300 channel IDs.
+  const feed = PUBLIC
+    ? await api("/api/p/yt/feed?ch=" + [...channels].slice(0, 300).join(","), options)
+    : await lib("feed?" + new URLSearchParams({g:group.name}), options);
+  // Also work with earlier servers, which return the unfiltered feed.
+  return { ...feed, items: feed.items.filter(v => channels.has(v.authorId)) };
+}
 
 // Keep only the history matches for the current page. Guests use their local library.
 export function unseenFilter(scope = "home") {
@@ -68,75 +94,65 @@ export function unseenFilter(scope = "home") {
 }
 
 export async function home(page, m, alive) {
-  // calm mode: the home screen is just your subscriptions, newest first
-  const chip = homeView(new URLSearchParams(location.search).get("chip"), settings);
-  page.innerHTML = `<div class="chips">${CHIPS.map(([k, l]) => `<a class="chip ${k === chip ? "on" : ""}" href="/?chip=${k}" data-nav>${l}</a>`).join("")}</div>
+  page.innerHTML = `<div class="chips home-chips"></div>
     <div class="shorts-shelf" hidden></div><div data-ctx="home">${grid("home")}</div>`;
   const box = $(".vgrid", page);
   box.innerHTML = skel();
   await state.libReady;
   if (!alive()) return;
+  const selection = homeSelection(location.search, settings, state.lib);
+  const { chip, group, channels } = selection;
+  homeChips($(".home-chips", page), selection);
+  if (group && !channels.size) {
+    box.outerHTML = empty("subs", $t("이 그룹에 채널이 없어요"), `<a class="pill" href="/feed/channels" data-nav>${$t("그룹 관리")}</a>`);
+    return;
+  }
   const filter = unseenFilter();
   box.parentElement.dataset.homeUnseen = "";
   if (!PUBLIC) observeHomeStats(box.parentElement, known, recordStat, pageCleanup,
-    chip === "recent" ? "subscriptions" : chip === "discover" ? "explore" : "");
+    group || chip === "recent" ? "subscriptions" : chip === "discover" ? "explore" : "");
   const later = [];   // parts filled in after the grid (the greeting's half-watched row, Shorts)
   let pool = [];
-  let more = null;
-  // a topic: YouTube's shelves for it; when the region has none (News in some countries) or the
-  // server can't reach YouTube, the search or trending list below as before
-  if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive, filter)) return;
   if (chip === "all") {
     pool = await homeMix();
-  } else if (chip === "recent") {
-    const f = await lib("feed", { ttl: 60000 });
+  } else if (group || chip === "recent") {
+    const f = await subscriptionFeed(group, channels);
     pool = feedNorm(f.items.filter(isRegularVideo));
   } else if (chip === "new") {
     pool = (await homeMix()).filter(v => !state.lib.subs[v.authorId]);
   } else if (chip === "discover") {
     pool = shuffle(norm(await api(`/api/v1/trending?region=${REGION}`, { ttl: 600000 })));
     if (!settings.homeMusic) pool = musicFilter(pool, pool);
-  } else if (chip === "game") {
-    pool = norm(await api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 600000 }));
-  } else {
-    const p = CHIP_SEARCH[chip];
-    let pg = 1;
-    const q = (n) => `/api/v1/search?${new URLSearchParams({ q: p.q, type: "video", region: REGION, page: n, sort: p.sort, ...(p.date ? { date: p.date } : {}), ...(p.features ? { features: p.features } : {}) })}`;
-    pool = norm(await api(q(1), { ttl: 300000 }));
-    more = async () => {
-      const r = norm(await api(q(++pg), { ttl: 300000 }));
-      const part = await filter(r);
-      if (!alive()) return false;
-      append(box, part, "grid", "");
-      return r.length > 0;
-    };
   }
   const hadItems = pool.length > 0;
   if (!alive()) return;
   if (hadItems) pool = await filter(pool);
   if (!alive()) return;
   box.innerHTML = "";
-  // TubeHaus 1.5: today's picks large across the top, then the rest as before
+  const shelf = $(".shorts-shelf", page);
+  const showShorts = chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false;
+  // The hero stays ahead of the grid, or ahead of the standalone Shorts shelf if the grid is empty.
   if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !document.documentElement.classList.contains("tv")) {
     const { hero } = await import("./hero.js");
     if (!alive()) return;
-    later.push(hero($(".shorts-shelf", page)));
+    later.push(hero(pool.length ? box.parentElement : shelf));
   }
   // render a bit more on every scroll instead of everything at once
   let i = 0;
   const step = () => { const part = pool.slice(i, i + 24); i += 24; append(box, part, "grid", ""); return i < pool.length; };
-  if (pool.length || (hadItems && more)) {
+  if (pool.length) {
     step();
+    if (showShorts) placeHomeShorts(box, shelf, pageCleanup);
     if (chip === "all" && !PUBLIC && state.lib.rec?.learn && state.lib.rec?.home) {
       observeHome(box,pool,{lib,incognito,cleanup:pageCleanup});
     }
-    infinite(box, async () => (i < pool.length ? step() : more ? more() : false));
+    if (i < pool.length) infinite(box, async () => step());
   } else {
     box.outerHTML = !hadItems && (chip === "all" || chip === "recent") && !Object.keys(state.lib.subs).length
       ? empty("subs", $t("구독한 채널이 없어서 보여줄 영상이 아직 없어요. 검색해서 마음에 드는 채널을 구독해 보세요."), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`)
       : empty("info", $t("영상이 없어요"));
   }
-  if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) later.push(shortsShelf($(".shorts-shelf", page), filter, alive));
+  if (showShorts) later.push(shortsShelf(shelf, filter, alive));
   return { settled: Promise.allSettled(later) };   // for refresh(): the parts that fill in after this
 }
 
@@ -725,7 +741,8 @@ export async function subscriptions(page, m, alive) {
   const want = new URLSearchParams(location.search).get("g") ?? local.get("subsGroup", "");
   const group = groups.find((g) => g.name === want) || null;
   local.set("subsGroup", group ? group.name : "");
-  const inGroup = (cid) => !group || group.channels.includes(cid);
+  const channels = subscriptionChannels(group, state.lib.subs);
+  const inGroup = (cid) => !channels || channels.has(cid);
   const subs = Object.entries(state.lib.subs).filter(([id]) => inGroup(id));
   const tabs = groups.length ? `<div class="chips small sub-groups"><a class="chip ${group ? "" : "on"}" href="/feed/subscriptions?g=" data-nav>${$t("전체")}</a>${groups.map((g) =>
     `<a class="chip ${group === g ? "on" : ""}" href="/feed/subscriptions?g=${encodeURIComponent(g.name)}" data-nav>${esc(g.name)}</a>`).join("")}</div>` : "";
@@ -739,7 +756,7 @@ export async function subscriptions(page, m, alive) {
     return;
   }
   box.innerHTML = skel();
-  const f = await lib("feed", { ttl: 60000 });
+  const f = await subscriptionFeed(group, channels);
   if (!alive()) return;
   box.innerHTML = "";
   await loadChannelLists(settings, local, incognito.on);
@@ -773,7 +790,7 @@ export async function channelsMgr(page) {
       <form class="addch"><input placeholder="${$t("채널 주소나 @핸들 (예: @MBCNEWS11)")}"><button class="pill">${$t("추가")}</button></form></div>
       ${PUBLIC ? `<p class="sub pub-note">${GUEST ? $t("로그인하지 않았어요. 구독과 기록은 이 브라우저에만 저장돼요. 로그인하면 계정에 저장돼서 다른 기기에서도 이어져요.") + ` <a href="/login?r=${encodeURIComponent(location.pathname + location.search)}">${$t("로그인")}</a>` : $t("공개 서버예요. 구독과 기록은 이 브라우저에만 저장되고 서버에는 남지 않아요. 브라우저 데이터를 지우면 사라지니 가끔 내보내기로 백업해 두세요.")}</p>` : ""}
       <p class="sub imp-hint">${$t("구글 Takeout (구독 CSV, 시청 기록), Invidious, NewPipe, FreeTube, OPML, TubeHaus 백업 파일을 가져올 수 있어요")}</p>
-      ${subs.length ? `<div class="grp-head"><b>${$t("그룹")}</b><span class="sub">${$t("채널을 그룹으로 나누면 구독 화면에 그룹마다 탭이 생겨요")}</span></div>
+      ${subs.length ? `<div class="grp-head"><b>${$t("그룹")}</b><span class="sub">${l("I gruppi compaiono come filtri in Home e nelle Iscrizioni.","Groups appear as filters on Home and Subscriptions.")}</span></div>
       <div class="chips small grp-list">${(state.lib.groups || []).map((g) => `<span class="chip">${esc(g.name)} · ${g.channels.filter((c) => state.lib.subs[c]).length}<button class="grp-del" data-g="${esc(g.name)}" title="${$t("삭제")}">${icon("close")}</button></span>`).join("")}<button class="chip grp-new">+ ${$t("새 그룹")}</button></div>` : ""}
       <div class="chlist">${subs.map(([id, s]) => `<div class="chrow"><a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span dir="auto">${esc(s.name)}</span></a><span class="chrow-b"><button class="pill ghost grp-pick" data-c="${esc(id)}">${$t("그룹")}${groupCount(id)}</button>${subBtn(id, s.name, s.thumb)}</span></div>`).join("") || `<p class='sub'>${$t("아직 없어요")}</p>`}</div></div>`;
     page.querySelectorAll(".grp-pick").forEach((b) => (b.onclick = () => groupPicker(b.dataset.c, draw)));
@@ -815,6 +832,7 @@ async function saveGroups(groups) {
   try {
     const r = await lib("groups", { method: "POST", body: { groups } });
     state.lib.groups = r.groups || groups;
+    dropCache("/yt/feed?");
   } catch (e) { toast(e.message); }
 }
 // tick the groups a channel is in; a new one can be made right here

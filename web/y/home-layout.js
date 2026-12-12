@@ -1,0 +1,26 @@
+// Keep keyboard and screen-reader order in step with the visible grid. Filtering
+// a watched card or changing the sidebar width can move the second row's end.
+export function placeHomeShorts(grid, shelf, cleanup) {
+  if (!shelf) return;
+  function place() {
+    if (!shelf.parentElement) return; // the last watched Short removed this shelf
+    const columns = Number(getComputedStyle(grid).getPropertyValue("--video-columns")) || 4;
+    let remaining = 2 * columns, next = grid.firstElementChild;
+    while (next) {
+      if (next !== shelf && !next.hidden && next.classList.contains("card") && remaining-- === 0) break;
+      next = next.nextElementSibling;
+    }
+    if (shelf.parentElement !== grid || shelf.nextElementSibling !== next) grid.insertBefore(shelf, next);
+  }
+  place();
+  const changes = new MutationObserver(place);
+  changes.observe(grid, { childList: true });
+  const resize = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+  if (resize) resize.observe(grid);
+  else addEventListener("resize", place);
+  cleanup.push(() => {
+    changes.disconnect();
+    if (resize) resize.disconnect();
+    else removeEventListener("resize", place);
+  });
+}

@@ -11,9 +11,24 @@ export function acceptsVideo(v, settings, scope, subscriptions, blocked) {
 
 export function homeView(query, s) {
   if (s.calm) return "recent";
-  // A bookmark for the former "Watched" chip must not turn off Home's filter.
   const key = query || s.homeStart;
-  return ["all","new","discover","recent","music","learn","sports","game","live","movie","news","fashion","cook"].includes(key) ? key : "all";
+  return ["all","new","discover","recent"].includes(key) ? key : "all";
+}
+
+// Group names live in their own query parameter. A group called "new" or
+// "all" must never change the selected view or collide with a built-in filter.
+export function homeSelection(search, settings, library) {
+  const query = new URLSearchParams(search);
+  const groups = (library.groups || []).filter(g => typeof g?.name === "string" && g.name && Array.isArray(g.channels));
+  const name = query.get("g");
+  const group = !settings.calm && name ? groups.find(g => g.name === name) : null;
+  const chip = group ? "group" : homeView(name != null ? "all" : query.get("chip"), settings);
+  return { chip, groups, group, channels: subscriptionChannels(group, library.subs) };
+}
+
+export function subscriptionChannels(group, subs) {
+  if (!group) return null;
+  return new Set(group.channels.filter(id => /^UC[\w-]{22}$/.test(id) && Object.hasOwn(subs, id)));
 }
 
 // Match the Android client's AiSList source. Fetch the lists only on opt-in, never send a video ID.
