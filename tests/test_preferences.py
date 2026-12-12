@@ -32,6 +32,13 @@ class SharedPreferences(unittest.TestCase):
         self.assertEqual(self.exchange(), {})
         self.assertEqual(ts.sync_preferences({"account": "alice"})[0], 403)
 
+    def test_common_controls_can_migrate_without_changing_a_saved_value(self):
+        self.exchange(seed={"homeMusic": False})
+        values = self.exchange(seed={"homeMusic": True, "homeStart": "recent", "watchedLists": "hide"},
+                               changes={"breakMinutes": 45, "dailyMinutes": 90, "hideComments": True})
+        self.assertEqual(values, {"homeMusic": False, "homeStart": "recent", "watchedLists": "hide",
+                                  "breakMinutes": 45, "dailyMinutes": 90, "hideComments": True})
+
     def test_private_accounts_only(self):
         for ts.ACCOUNTS, ts.PUBLIC_MODE, ts._req.user in (
                 (True, True, "alice"), (False, False, None), (True, False, None)):
@@ -42,6 +49,8 @@ class SharedPreferences(unittest.TestCase):
         for key, value in [("serverToken", "secret"), ("daDataServer", "https://example.com"),
                            ("daPrivateVotes", True), ("daLines", 10), ("daSaturation", True),
                            ("capSize", -5), ("daThresholds", {"funny": 101}), ("speed", float("nan")),
+                           ("watchedHome", True), ("showWatchedRelated", True), ("homeStart", "watched"),
+                           ("aiSlop", True), ("watchedLists", "all"), ("dailyMinutes", 1441),
                            ("fx", {"eq": True}), ("autoplay", 1), ("sponsorCats", ["x"])]:
             with self.subTest(key=key):
                 self.assertEqual(ts.sync_preferences({

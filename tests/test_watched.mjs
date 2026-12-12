@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   WATCHED_RATIO,
   unseenHomeItems,
+  nextRelated,
   isWatchedPos,
   resolveWatchedLength,
   mergeHistoryMeta,
@@ -17,18 +18,24 @@ import { libGet, libQuery, libPost, libAll } from "../web/y/locallib.js";
   const pos = { complete: [94, 100], partial: [50, 100], boundary: [93, 100], unknown: [0, 0] };
   const items = ["complete", "new", "imported", "partial", "boundary", "unknown"].map((id) => ({ id }));
   items.push({ live: true, id: "live" }, { upcoming: true, id: "next" }, { pl: {} });
-  assert.deepEqual(unseenHomeItems(items, history, (id) => pos[id]), [items[1], items[3], items[4], ...items.slice(6)]);
+  assert.deepEqual(unseenHomeItems(items, history, (id) => pos[id]), [items[1], items[3], items[8]]);
   assert.equal(items.length, 9);
+  const visible = unseenHomeItems(items, history, (id) => pos[id]).filter((v) => v.id);
+  const session = new Set(["boundary"]);
+  assert.equal(nextRelated(visible, "new", session, () => false).id, "partial");
+  // A manual mark after rendering must not fall back to the first suggestion.
+  assert.equal(nextRelated(visible, "new", session, (id) => id === "partial"), undefined);
 }
 
-// ---------------------------------------------------------------- pure helper tests (strict > 0.93 semantics)
+// ---------------------------------------------------------------- pure helper tests (inclusive 0.93 semantics)
 assert.equal(WATCHED_RATIO, 0.93);
 
 assert.equal(isWatchedPos(null), false);
 assert.equal(isWatchedPos([0, 0]), false);
 assert.equal(isWatchedPos([120, 600]), false);
-assert.equal(isWatchedPos([93, 100]), false);
-assert.equal(isWatchedPos([558, 600]), false);
+assert.equal(isWatchedPos([92, 100]), false);
+assert.equal(isWatchedPos([93, 100]), true);
+assert.equal(isWatchedPos([558, 600]), true);
 assert.equal(isWatchedPos([94, 100]), true);
 assert.equal(isWatchedPos([580, 600]), true);
 assert.equal(isWatchedPos([600, 600]), true);
@@ -61,8 +68,8 @@ assert.equal(isVideoWatched([580, 600], false), true);
 assert.equal(isVideoWatched(null, false), false);
 
 assert.equal(progressFraction([120, 600]), 0.2);
-assert.equal(progressFraction([93, 100]), 0.93);
-assert.equal(progressFraction([558, 600]), 0.93);
+assert.equal(progressFraction([93, 100]), 1);
+assert.equal(progressFraction([558, 600]), 1);
 assert.equal(progressFraction([560, 600]), 1);
 assert.equal(progressFraction([1, 1]), 1);
 assert.equal(progressFraction(null), 0);

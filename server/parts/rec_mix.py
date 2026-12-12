@@ -24,7 +24,7 @@ def _mix_filter(lib, libv, pools):
     # Filter before allocation. A real resume point beats library history without
     # a duration. Keep the existing stricter server rule at 90% of a known length.
     pos = lib.get("pos", {})
-    ids = {v["id"] for pool in pools for v in pool if v and not (v.get("live") or v.get("upcoming"))}
+    ids = {v["id"] for pool in pools for v in pool if v}
 
     def resume(vid):
         p = pos.get(vid)

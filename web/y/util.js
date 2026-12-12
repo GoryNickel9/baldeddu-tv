@@ -107,6 +107,18 @@ const DEFAULTS = {
   homeContinue: true,     // Home: "Continue watching" under the greeting
   homeRelated: true,      // Home: videos like the ones you watched
   homeTrending: true,     // Home: trending videos
+  homeFocused: false,
+  homeStart: "all",
+  homeGreeting: true,
+  watchedLists: "show",
+  blockWords: [],
+  hideComments: false,
+  hideRelated: false,
+  hideThumbs: false,
+  speedPerChannel: false,
+  aiSlop: false,
+  breakMinutes: 0,
+  dailyMinutes: 0,
   homeMusic: true,        // Home: music videos (off = songs, music channels and VEVO left out)
   soundNorm: true,        // loudness matching: loud videos and songs turned down to YouTube's level
   soundVideo: false,      // the equalizer and effects for videos too (not only music)

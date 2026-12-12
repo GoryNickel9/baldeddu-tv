@@ -176,7 +176,7 @@ async function want(node) {
   if (!settings.dearrow || ds.daOver || !/^[\w-]{11}$/.test(id || "") || applied.has(node)) return;
   const rule = ds.daChannel && local.get(channelKey(ds.daChannel), "");
   if (rule === "off" || (!settings.daTitles && !settings.dearrowThumbs)) return;
-  const s = { ...settings, daTitles: settings.daTitles && rule !== "thumbs", dearrowThumbs: settings.dearrowThumbs && rule !== "titles" };
+  const s = { ...settings, daTitles: settings.daTitles && rule !== "thumbs", dearrowThumbs: !settings.hideThumbs && settings.dearrowThumbs && rule !== "titles" };
   const t = node.matches("[data-da-vid]") ? node : node.querySelector(".t");
   const img = node.querySelector(":scope > .th img");
   const state = { t, text: t?.textContent || "", tooltip: t?.getAttribute("title"), img, src: img?.getAttribute("src"), onerror: img?.onerror, referrer: img?.referrerPolicy, len: +ds.daLength };
@@ -229,7 +229,7 @@ export function initDeArrow() {
     root.querySelectorAll?.(SEL).forEach(enqueue);
   };
   addEventListener("settings", ({ detail }) => {
-    if (!/^(dearrow|da[A-Z])/.test(detail)) return;
+    if (!/^(dearrow|hideThumbs|da[A-Z])/.test(detail)) return;
     appearance();
     if (detail === "daOriginal") original.clear();
     document.querySelectorAll(SEL).forEach(node => { restore(node); delete node.dataset.daOver; enqueue(node); });

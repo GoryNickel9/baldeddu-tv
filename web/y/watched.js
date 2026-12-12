@@ -5,7 +5,7 @@ export function isWatchedPos(p) {
   if (!Array.isArray(p) || p.length < 2) return false;
   const t = +p[0] || 0;
   const len = +p[1] || 0;
-  return len > 0 && t / len > WATCHED_RATIO;
+  return len > 0 && t / len >= WATCHED_RATIO;
 }
 
 export function progressFraction(p) {
@@ -14,7 +14,7 @@ export function progressFraction(p) {
   const len = +p[1] || 0;
   if (len <= 0) return 0;
   const f = t / len;
-  return f > WATCHED_RATIO ? 1 : Math.max(0, Math.min(1, f));
+  return f >= WATCHED_RATIO ? 1 : Math.max(0, Math.min(1, f));
 }
 
 export function isVideoWatched(pos, inHist = false) {
@@ -24,7 +24,11 @@ export function isVideoWatched(pos, inHist = false) {
 
 // Only recommendations are filtered. A resume point beats a history-only import.
 export function unseenHomeItems(items, history, getPos) {
-  return items.filter((v) => v.pl || v.live || v.upcoming || !isVideoWatched(getPos(v.id), history.has(v.id)));
+  return items.filter((v) => v.pl || !isVideoWatched(getPos(v.id), history.has(v.id)));
+}
+
+export function nextRelated(videos, currentId, session, watched) {
+  return videos.find((v) => v.id !== currentId && !v.live && !v.upcoming && !session.has(v.id) && !watched(v.id));
 }
 
 export function resolveWatchedLength(meta, oldHist, oldPos) {

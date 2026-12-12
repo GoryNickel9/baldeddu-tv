@@ -1,10 +1,11 @@
 // App skeleton: router, shared state (my library), cards, popup menus, dialogs
 import { $, $$, el, esc, icon, api, lib, settings, local, toast, copy, fmtTime, fmtViews, ago, exactTime, thumb, normVideo, metaOf, pickThumb, dropCache, PUBLIC, siteName, KEEP, kept } from "./util.js";
-import { incognito } from "./util.js";
+import { incognito, localLibrary } from "./util.js";
 import { whyVideo } from "./personal.js";
 import { Player, audioName } from "./player.js";
 import { knownAvatar } from "./avatars.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
+import { acceptsVideo, channelLists } from "./content-options.js";
 import { isWatchedPos, isVideoWatched, progressFraction, createPosStore } from "./watched.js";
 
 export const player = new Player();
@@ -139,8 +140,9 @@ function paintCardProgress(c) {
   const id = c.dataset.vid;
   if (!id) return;
   const p = posStore.get(id);
-  const watched = isWatchedPos(p);
-  if (watched && c.closest("[data-home-unseen]") && !c.querySelector(".dur.live,.dur.up")) {
+  const watched = isVideoWatched(p, c.dataset.inHistory === "1");
+  const optional = c.matches(".filter-list");
+  if (watched && (c.closest("[data-home-unseen], .w-related, .sr-sugg") || (optional && settings.watchedLists === "hide"))) {
     const row = c.closest(".shorts-shelf,.topic-shelf");
     c.remove();
     if (row && !row.querySelector(".card")) row.remove();
@@ -148,6 +150,7 @@ function paintCardProgress(c) {
   }
   const f = progressFraction(p);
   c.classList.toggle("watched", watched);
+  c.classList.toggle("dim-watched", watched && optional && settings.watchedLists === "dim");
   const th = c.querySelector(".th");
   if (!th) return;
   let bar = th.querySelector(".resume");
@@ -199,16 +202,43 @@ export async function fetchPositions(ids, history = null) {
       for (const id of batch) {
         posStore.applyFetched(id, (d && d[id]) || null, tokens.get(id));
       }
-    } catch { break; }
+    } catch { return false; }
+  }
+  return true;
+}
+// Recheck cards when returning from another device or tab without restarting playback.
+export async function refreshRecommendations() {
+  const selector = "[data-home-unseen] .card[data-vid], .w-related .card[data-vid], .sr-sugg .card[data-vid]";
+  const cards = $$(selector), resume = $$(".h2-ci[data-id]");
+  const ids = [...new Set([...cards.map(c => c.dataset.vid), ...resume.map(c => c.dataset.id)])];
+  if (!ids.length) return;
+  const history = new Set(PUBLIC ? localLibrary().hist.map(v => v.id) : []);
+  if (!await fetchPositions(ids, history)) return;
+  for (const c of cards) {
+    if (!c.isConnected) continue;
+    const id = c.dataset.vid;
+    if (history.has(id)) c.dataset.inHistory = "1";
+    if (isWatched(id, history.has(id)) && c.closest(".w-related")) watchedListener?.(id, true);
+    paintCardProgress(c);
+  }
+  for (const c of resume) {
+    const id = c.dataset.id;
+    if (c.isConnected && isWatched(id, history.has(id))) removeContinueItem(id);
   }
 }
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshRecommendations();
+});
 export async function fillProgress(root) {
   const cards = $$(".card[data-vid]", root).filter((c) => !c.dataset.pos);
-  const ids = [...new Set(cards.map((c) => c.dataset.vid))].filter((id) => !posStore.has(id));
-  await fetchPositions(ids);
+  const withHistory = settings.watchedLists !== "show" && cards.some(c => c.matches(".filter-list"));
+  const history = withHistory ? new Set(PUBLIC ? localLibrary().hist.map(v => v.id) : []) : null;
+  const ids = [...new Set(cards.map(c => c.dataset.vid))].filter(id => withHistory || !posStore.has(id));
+  await fetchPositions(ids, history);
   if (root !== document && !root.isConnected) return;
   for (const c of cards) {
     if (!posStore.has(c.dataset.vid)) continue; // batch failed: leave the card unmarked so the next call retries it
+    if (history?.has(c.dataset.vid)) c.dataset.inHistory = "1";
     c.dataset.pos = "1";
     paintCardProgress(c);
   }
@@ -217,6 +247,7 @@ export function setPosCache(id, t, len) {
   posInflight.delete(id);
   posStore.set(id, [t, len]);
   paintVideoProgress(id);
+  if (isWatched(id)) removeContinueItem(id);
 }
 // resume points were cleared (one video, or all with no id): forget them and take their bars off the cards on screen
 export function dropPos(id) {
@@ -227,6 +258,7 @@ export function dropPos(id) {
 export function clearWatchedCache(id) {
   if (id) posInflight.delete(id); else posInflight.clear();
   posStore.clear(id);
+  for (const card of $$(".card[data-in-history]")) if (!id || id === card.dataset.vid) delete card.dataset.inHistory;
   dropCache("/yt/hist");
   paintVideoProgress(id);
   removeContinueItem(id);
@@ -296,25 +328,30 @@ export function chAvatar(v) {
 export function card(v, kind = "grid", extra = "") {
   if (!v || !v.id || state.hidden.has(v.id) || (v.short && (settings.calm || settings.hideShorts))) return "";
   if (v.authorId && state.blockedCh[v.authorId] && state.route !== "channel") return "";
+  const scope = kind === "compact" && state.route === "watch" ? "related" : state.route;
+  if (!acceptsVideo(v, settings, scope, state.lib.subs, channelLists().block)) return "";
+  const classes = ["subs", "search"].includes(scope) ? "filter-list" : "";
+  const warn = settings.aiSlop && (channelLists().warn.has(v.authorId) || channelLists().block.has(v.authorId));
   const href = v.short ? `/shorts/${v.id}` : `/watch?v=${v.id}${extra}`;
-  const by = v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="by" dir="auto">${esc(v.author)}${v.verified ? icon("verified", "vf") : ""}</a>` : `<span class="by" dir="auto">${esc(v.author)}</span>`;
+  const by = (warn ? '<small class="ai-notice">AiSList · </small>' : "") + (v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="by" dir="auto">${esc(v.author)}${v.verified ? icon("verified", "vf") : ""}</a>` : `<span class="by" dir="auto">${esc(v.author)}</span>`);
   const more = `<button class="dots" data-menu="${esc(v.id)}" aria-label="${$t("작업 메뉴")}">${icon("more")}</button>`;
   const variant = /^(hq|mq|sd|maxres)(?:default|\d+)_custom_\d+$/.test(v.experimentThumb) ? v.experimentThumb : "";
   const da = `data-da-length="${+v.len || 0}" data-da-channel="${esc(v.authorId || "")}" data-da-avatar="${esc(chAvatar(v) || "")}" data-da-type="${v.upcoming ? "upcoming" : v.live ? "live" : v.short ? "short" : ""}" data-da-ab="${variant}"`;
-  const th = `<a href="${href}" data-nav class="th"><img loading="lazy" src="${thumb(v.id)}" alt="">${badge(v)}</a>`;
+  const th = settings.hideThumbs ? "" : `<a href="${href}" data-nav class="th"><img loading="lazy" src="${thumb(v.id)}" alt="">${badge(v)}</a>`;
+  if (kind === "short" && settings.hideThumbs) kind = "grid";
   if (kind === "short") {
-    return `<div class="card short" data-vid="${esc(v.id)}" ${da}><a href="/shorts/${esc(v.id)}" data-nav class="th"><img loading="lazy" src="${thumb(v.id, "oar2")}" onerror="this.onerror=null;this.classList.add('lb');this.src='${thumb(v.id)}'" onload="if(this.naturalWidth<=120&&!this.classList.contains('lb')){this.classList.add('lb');this.src='${thumb(v.id)}'}" alt=""></a>
+    return `<div class="card short ${classes}" data-vid="${esc(v.id)}" ${da}><a href="/shorts/${esc(v.id)}" data-nav class="th"><img loading="lazy" src="${thumb(v.id, "oar2")}" onerror="this.onerror=null;this.classList.add('lb');this.src='${thumb(v.id)}'" onload="if(this.naturalWidth<=120&&!this.classList.contains('lb')){this.classList.add('lb');this.src='${thumb(v.id)}'}" alt=""></a>
       <div class="meta"><a href="/shorts/${esc(v.id)}" data-nav class="t" dir="auto">${esc(v.title)}</a><div class="s">${v.views != null ? fmtViews(v.views) : ""}</div></div>${more}</div>`;
   }
   if (kind === "grid") {
     const av = chAvatar(v);
-    return `<div class="card grid" data-vid="${esc(v.id)}" ${da}>${th}
+    return `<div class="card grid ${classes}" data-vid="${esc(v.id)}" ${da}>${th}
       <div class="meta">${v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav class="avl">${avatar(av)}</a>` : ""}
       <div class="tx"><a href="${href}" data-nav class="t" dir="auto" title="${esc(v.title)}">${esc(v.title)}</a>${by}<div class="s">${metaLine(v)}</div></div>${more}</div></div>`;
   }
   if (kind === "row") {
     const av = chAvatar(v);
-    return `<div class="card row" data-vid="${esc(v.id)}" ${da}>${th}
+    return `<div class="card row ${classes}" data-vid="${esc(v.id)}" ${da}>${th}
       <div class="tx"><a href="${href}" data-nav class="t" dir="auto" title="${esc(v.title)}">${esc(v.title)}</a><div class="s">${metaLine(v)}</div>
       <div class="chl">${v.authorId ? `<a href="/channel/${esc(v.authorId)}" data-nav>${avatar(av, "sm")}</a>` : ""}${by}</div>
       ${v.desc ? `<div class="d">${esc(v.desc.slice(0, 160))}</div>` : ""}

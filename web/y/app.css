@@ -2084,6 +2084,28 @@ html[dir="rtl"].tv body[data-route="watch"] { padding-right: 0; }
 .w-dtext, .cm-text, .post .pc, .about, .pl-desc { unicode-bidi: plaintext; text-align: start; }
 
 /* DeArrow controls and local storyboard crop */
+/* Home and content settings */
+.sx .sx-heading { margin: 0; padding-block: 18px 10px; font-size: 15px; color: var(--fg); }
+.sx .sx-advanced summary { cursor: pointer; font-weight: 650; padding-block: 18px; }
+.sx .sx-advanced > summary::marker { color: var(--fg2); }
+.sx [data-profile-slot]:empty, .sx .sx-advanced[hidden] { display: none; }
+:is(#sx-home, #sx-content) .sx-tx { max-width: 100%; overflow-wrap: anywhere; }
+:is(#sx-home, #sx-content) .sx-sel select { max-width: 100%; }
+:is(#sx-home, #sx-content) .sx-sel { max-width: 100%; }
+.sx [data-block-words] { width: 100%; min-height: 84px; resize: vertical; font: inherit; padding: 10px 12px; box-sizing: border-box; }
+.sx [data-advanced-slot] :is(button,input,select) { max-width: 100%; }
+.sx [data-advanced-slot] .sx-range { max-width: 100%; }
+.sx [data-advanced-slot] .sx-range input { min-width: 0; }
+.sx [data-advanced-slot] .sx-row { flex-wrap: wrap; }
+@media (min-width: 641px) {
+  :is(#sx-home, #sx-content) .sx-row.wide > .sx-tx { flex: 1 1 260px; }
+}
+@media (max-width: 640px) {
+  :is(#sx-home, #sx-content) .sx-sel select { width: 100%; }
+}
+.card.dim-watched:not(:hover):not(:focus-within) { opacity: .48; }
+.card.grid[data-vid]:not(:has(.th)) { padding: 12px; border-radius: 12px; background: var(--box); }
+.card .ai-notice { color: var(--fg2); }
 .da-options { min-width: 0; border: 0; margin: 0; padding: 0; }
 .da-options:disabled { opacity: .55; }
 .da-options .sx-tx { max-width: 100%; overflow-wrap: anywhere; }

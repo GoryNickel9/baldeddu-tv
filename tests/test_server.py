@@ -1492,6 +1492,20 @@ class HomeEndpoint(unittest.TestCase):
         code, r = ts.home_next({})
         self.assertEqual((code, r["personal"], r["learned"]), (200, False, {"channels": 0, "keywords": 0}))
 
+    def test_default_home_checks_older_history_live_and_imported_ids(self):
+        past = ["old%08d" % i for i in range(6)] + ["sub00000000", "sub00000001", "sub00000002"]
+        ts.jsave(ts.YTLIB, {"subs": {self.SUB: {"name": "Sub"}}, "hist": [{"id": vid} for vid in past],
+                            "pos": {"sub00000002": [45, 100, 1], "sub00000003": [93, 100, 1]}})
+        ts.yt_feed["items"][self.SUB][0]["live"] = True
+        from unittest import mock
+        with mock.patch.object(ts, "_takeout_index", return_value={"sub00000004"}):
+            code, result = ts.home_next({})
+        self.assertEqual(code, 200)
+        ids = {v["id"] for v in result["items"]}
+        self.assertFalse(ids.intersection({"sub00000000", "sub00000001", "sub00000003", "sub00000004"}))
+        self.assertIn("sub00000002", ids)
+        self.assertIn("sub00000005", ids)
+
     def test_a_slow_pool_doesnt_hold_home_up(self):
         slow = threading.Event()
         ts._home_trend = lambda hl, region: slow.wait(3) and []

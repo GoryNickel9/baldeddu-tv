@@ -368,6 +368,10 @@ function step(name, fn) {
   try { fn(); } catch (e) { console.error(name, e); window.__beacon?.({ ev: "initfail", step: name, msg: e && (e.stack || e.message || e) }); }
 }
 step("mini", initMini);
+import { startViewingClock } from "./content-options.js";
+step("viewing", () => startViewingClock(player, settings, local, incognito, daily => toast(
+  daily ? (LANG === "it" ? "Hai raggiunto il tempo di visione giornaliero." : "Daily watch time reached.")
+    : (LANG === "it" ? "È il momento di fare una pausa." : "Time for a break."), null, null, 10000)));
 step("hover", initCardHover);
 step("tv", initTV);
 step("dearrow", initDeArrow);

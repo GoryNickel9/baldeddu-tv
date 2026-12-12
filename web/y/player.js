@@ -1,6 +1,7 @@
 // YouTube-style player: controls, captions, storyboards, chapters and SponsorBlock drawn on top of Shaka (DASH/HLS).
 // Built once and reused (moving between pages continues seamlessly in the mini player).
-import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
+import { channelRate, keepRate } from "./content-options.js";
+import { local, incognito, $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
 // a track's quality is its shorter side: 1080p is 1920 x 1080 and, on its side, 1080 x 1920
 const Q = (t) => (t.width && t.height ? Math.min(t.width, t.height) : t.height || 0);
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
@@ -361,7 +362,7 @@ export class Player {
     // (storage that can't be read, blocked or turned off, just has no pick)
     let pick = null;
     try { pick = readPick(sessionStorage.getItem("yt.speed")); } catch { }
-    this.rate = startRate(info.videoId, settings.speed, pick);
+    this.rate = startRate(info.videoId, channelRate(info,settings,local), pick);
     this.rateLoading = false;
     this.video.defaultPlaybackRate = this.video.playbackRate = this.rate;
     this.startAudio();
@@ -973,7 +974,7 @@ export class Player {
       this.rate = v.playbackRate;
       // for this video only; with "remember playback speed" it becomes the default speed too
       try { sessionStorage.setItem("yt.speed", JSON.stringify({ id: this.info.videoId, r: this.rate })); } catch { }
-      if (settings.rememberSpeed) settings.speed = this.rate;
+      keepRate(this.info, this.rate, settings, local, incognito.on);
     });
     v.addEventListener("ended", () => {
       if (v.loop) return;

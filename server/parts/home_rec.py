@@ -279,8 +279,8 @@ def home_next(qs):
         feed = ytlib_query("/yt/feed", {})["items"]          # here: the request's own account (_req is per thread)
         libv = dict(_home_view(lib), tired=tired)
         pools = home_candidates(d, libv, feed, region, hl, qs.get("rel") != "0", qs.get("trend") != "0")
+        _mix_filter(lib, libv, pools)
         if mix:
-            _mix_filter(lib, libv, pools)
             libv["mix"] = mix
         items = home_rank(d, libv, pools, n)
         with sh_lock:                                       # (reset or switched meanwhile: m is no one's now)

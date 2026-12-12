@@ -1,3 +1,4 @@
+import { acceptsVideo, homeView, words, channelLists, loadChannelLists } from "./content-options.js";
 import { daControls, setupDeArrow } from "./dearrow-settings.js";
 import { setupSettingsNav } from "./settings-nav.js";
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
@@ -33,7 +34,7 @@ const feedNorm = (items) => remember(items.map((x) => normVideo({ ...x, authorTh
 const CHIPS = [
   ["all", $t("전체")], ["live", $t("실시간")], ["music", $t("음악")], ["news", $t("뉴스")], ["game", $t("게임")],
   ["sports", $t("스포츠")], ["learn", $t("학습")], ["fashion", $t("패션·뷰티")], ["movie", $t("영화")], ["cook", $t("요리")],
-  ["recent", $t("최근에 업로드된 동영상")], ["watched", $t("감상한 동영상")],
+  ["recent", $t("최근에 업로드된 동영상")], ["new", LANG === "it" ? "Nuovi per te" : "New to you"], ["discover", LANG === "it" ? "Scopri" : "Discover"],
 ];
 // chips that open YouTube's own topic page (the server reads it): its shelves, in YouTube's order
 const CHIP_TOPIC = { live: "live", music: "music", news: "news", game: "gaming", sports: "sports", learn: "learning", fashion: "fashion" };
@@ -49,12 +50,14 @@ const CHIP_SEARCH = {
 };
 
 // Keep only the history matches for the current page. Guests use their local library.
-function homeFilter() {
+export function unseenFilter(scope = "home") {
   const history = new Set(PUBLIC ? localLibrary().hist.map((v) => v.id) : []);
   const checked = new Set();
   return async (items) => {
+    await loadChannelLists(settings, local, incognito.on);
+    items = items.filter(v => v.pl || acceptsVideo(v, settings, scope, state.lib.subs, channelLists().block));
     const ids = [...new Set(items.map((v) => v.id).filter((id) => id && !checked.has(id)))];
-    await fetchPositions(ids, history);
+    if (!await fetchPositions(ids, history)) return [];
     ids.forEach((id) => checked.add(id));
     return unseenHomeItems(items, history, getPos);
   };
@@ -62,15 +65,15 @@ function homeFilter() {
 
 export async function home(page, m, alive) {
   // calm mode: the home screen is just your subscriptions, newest first
-  const chip = settings.calm ? "recent" : new URLSearchParams(location.search).get("chip") || "all";
+  const chip = homeView(new URLSearchParams(location.search).get("chip"), settings);
   page.innerHTML = `<div class="chips">${CHIPS.map(([k, l]) => `<a class="chip ${k === chip ? "on" : ""}" href="/?chip=${k}" data-nav>${l}</a>`).join("")}</div>
     <div class="shorts-shelf" hidden></div><div data-ctx="home">${grid("home")}</div>`;
   const box = $(".vgrid", page);
   box.innerHTML = skel();
   await state.libReady;
   if (!alive()) return;
-  const filter = chip === "watched" ? null : homeFilter();
-  if (filter) box.parentElement.dataset.homeUnseen = "";
+  const filter = unseenFilter();
+  box.parentElement.dataset.homeUnseen = "";
   const later = [];   // parts filled in after the grid (the greeting's half-watched row, Shorts)
   let pool = [];
   let more = null;
@@ -82,9 +85,11 @@ export async function home(page, m, alive) {
   } else if (chip === "recent") {
     const f = await lib("feed", { ttl: 60000 });
     pool = feedNorm(f.items.filter((x) => !x.short));
-  } else if (chip === "watched") {
-    const h = await lib("hist?n=200", { ttl: 30000 });
-    pool = remember(h.items.map(normVideo));
+  } else if (chip === "new") {
+    pool = (await homeMix()).filter(v => !state.lib.subs[v.authorId]);
+  } else if (chip === "discover") {
+    pool = shuffle(norm(await api(`/api/v1/trending?region=${REGION}`, { ttl: 600000 })));
+    if (!settings.homeMusic) pool = musicFilter(pool, pool);
   } else if (chip === "game") {
     pool = norm(await api(`/api/v1/trending?region=${REGION}&type=gaming`, { ttl: 600000 }));
   } else {
@@ -102,7 +107,7 @@ export async function home(page, m, alive) {
   }
   const hadItems = pool.length > 0;
   if (!alive()) return;
-  if (filter && hadItems) pool = await filter(pool);
+  if (hadItems) pool = await filter(pool);
   if (!alive()) return;
   box.innerHTML = "";
   // TubeHaus 1.5: today's picks large across the top, then the rest as before
@@ -185,7 +190,7 @@ function shuffle(a) {
 }
 
 async function homeMix() {
-  const S = settings, wantRel = S.homeRelated !== false, wantTrend = S.homeTrending !== false;
+  const S = settings, wantRel = S.homeRelated !== false, wantTrend = !S.homeFocused && S.homeTrending !== false;
   // the account's own order from this server, when switched on for it (#267); anything else: the mix below
   if (!PUBLIC && state.lib.rec?.learn && state.lib.rec?.home) {
     const r = await withTimeout(lib(`home?n=120&region=${REGION}&hl=${LANG}&rel=${wantRel ? 1 : 0}&trend=${wantTrend ? 1 : 0}`,
@@ -358,8 +363,11 @@ export async function search(page, m, alive) {
     local.set("srHideSugg", !hideSugg());
     navigate(location.pathname + location.search, { replace: true });
   });
-  const draw = (list, sugg = true) => {
-    const extra = sugg ? list.filter((x) => x.type === "video" && x.section) : [];
+  const filterSuggested = unseenFilter("related");
+  const draw = async (list, sugg = true) => {
+    const candidates = sugg && !settings.hideRelated ? list.filter(x => x.type === "video" && x.section) : [];
+    const extra = candidates.length ? await filterSuggested(candidates.map(x => ({ ...x, id:x.videoId }))) : [];
+    if (!alive()) return;
     if (sugg) list = list.filter((x) => !(x.type === "video" && x.section));
     const html = list.map((x) => {
       if (x.type === "channel") return channelCard(x);
@@ -371,7 +379,7 @@ export async function search(page, m, alive) {
     box.insertAdjacentHTML("beforeend", html);
     fillProgress(box);
   };
-  const first = await api(url(1), { ttl: 120000 });
+  const [first] = await Promise.all([api(url(1), { ttl: 120000 }), loadChannelLists(settings, local, incognito.on)]);
   if (!alive()) return;
   box.innerHTML = "";
   if (localMode) {
@@ -401,8 +409,8 @@ export async function search(page, m, alive) {
     };
   } else {
     if (!first.length) { box.innerHTML = empty("search", $t("검색결과가 없습니다"), `<p class='sub'>${$t("다른 검색어를 시도하거나 필터를 지워 보세요")}</p>`); return; }
-    draw(first);
-    infinite(box, async () => { const r = await api(url(++pg), { ttl: 120000 }); if (!alive()) return false; draw(r); return r.length > 0; });
+    await draw(first);
+    infinite(box, async () => { const r = await api(url(++pg), { ttl: 120000 }); if (!alive()) return false; await draw(r); return r.length > 0; });
   }
   // search history (this device); none in incognito
   if (incognito.on) return;
@@ -728,7 +736,10 @@ export async function subscriptions(page, m, alive) {
   const f = await lib("feed", { ttl: 60000 });
   if (!alive()) return;
   box.innerHTML = "";
-  const all = feedNorm(f.items).filter((v) => inGroup(v.authorId));
+  await loadChannelLists(settings, local, incognito.on);
+  if (!alive()) return;
+  const all = feedNorm(f.items).filter(v => inGroup(v.authorId) &&
+    acceptsVideo(v,settings,"subs",state.lib.subs,channelLists().block));
   const vids = all.filter((v) => !v.short);
   const shorts = all.filter((v) => v.short).slice(0, 12);
   if (shorts.length) {
@@ -1013,17 +1024,23 @@ export function hashtag(page, m) {
 // ---------------------------------------------------------------- settings
 // the account's recommendation switches (#267): kept on this server for the account, so not in settings
 // (those are per device). Only when the server says it has them (state.lib.rec), never on public instances
+const l = (it, en) => LANG.startsWith("it") ? it : en;
+const heading = title => `<h4 class="sx-heading">${title}</h4>`;
 function recSettings(page) {
   state.libReady.then(() => {
     if (PUBLIC || !state.lib.rec) return;
     const box = $("#sx-home .sx-rows", page);
-    if (!box) return;
+    if (!box || box.querySelector("[data-profile-slot]")) return;
     const sw = (k, label, s) => `<label class="sx-row"><span class="sx-tx"><b>${label}</b><small>${s}</small></span><input type="checkbox" class="sw" data-rec="${k}"></label>`;
     box.insertAdjacentHTML("beforeend", `
+      ${heading(l("Consigli personalizzati","Personal recommendations"))}
       ${sw("learn", $t("보는 영상에서 배우기"), $t("취향은 이 서버에만 저장돼요. 끄면 Shorts도 더 이상 배우지 않아요"))}
       ${sw("home", $t("맞춤 추천"), $t("일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요"))}
-      <div class="sx-row"><span class="sx-tx"><b data-recn hidden></b></span><button class="pill ghost" data-recreset>${$t("추천 초기화")}</button></div>
-      ${settings.calm ? `<p class="sx-note">${$t("차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요")}</p>` : ""}`);
+      <div data-profile-slot></div>
+      <details class="sx-advanced" hidden><summary>${l("Personalizzazione avanzata","Advanced personalization")}</summary><div data-advanced-slot></div></details>
+      ${heading(l("Gestione dati","Manage data"))}
+      <div class="sx-row wide"><span class="sx-tx"><b data-recn hidden></b></span><button class="pill ghost" data-recreset>${$t("추천 초기화")}</button></div>
+      `);
     const learn = $('[data-rec="learn"]', box), home = $('[data-rec="home"]', box), n = $("[data-recn]", box);
     const paint = () => {
       learn.checked = !!state.lib.rec.learn;
@@ -1045,9 +1062,16 @@ function recSettings(page) {
         }
       };
       mountProfiles(box, data, options);
-      if (data.learn && data.home && data.personal) {
+      const profiles = $("[data-profiles]", box);
+      if (profiles) $("[data-profile-slot]",box).append(profiles);
+      $("[data-profile-slot]",box).hidden = !profiles;
+      const advanced = $(".sx-advanced", box);
+      advanced.hidden = !(data.learn && data.home && data.personal);
+      if (!advanced.hidden) {
         mountPersonal(box, data, options);
         mountHomeMix(box, data, options);
+        const slot = $("[data-advanced-slot]", box);
+        for (const section of box.querySelectorAll("[data-home-mix],[data-personal]")) slot.append(section);
       }
     };
     const count = () => lib("rec", { quiet: true }).then((r) => {
@@ -1096,6 +1120,7 @@ export function settingsPage(page) {
     ? `<a class="sx-tile ${cls}" href="${href}" data-nav><span class="sx-ic">${icon(ic)}</span><b>${label}</b></a>`
     : `<button class="sx-tile ${cls}"><span class="sx-ic">${icon(ic)}</span><b>${label}</b></button>`;
   const plain = (t) => t.replace(/<svg[\s\S]*?<\/svg>/g, "").trim();
+  const minutes = (k, choices) => sel(k, choices.map(n => [n,n ? n + " min" : $t("끄기")]));
   const sections = [
     ["look", "dark", $t("모양"), `
       ${row(langLabel(), sel("lang", [["auto", $t("자동 (브라우저 언어)")], ...LANGS]))}
@@ -1111,15 +1136,40 @@ export function settingsPage(page) {
       ${tog("hideLogo", $t("로고 숨기기"))}
       ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}`],
     ["home", "home", $t("홈 화면"), `
-      ${tog("homeShorts", $t("쇼츠 줄"), $t("홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요"))}
-      ${tog("homeContinue", $t("이어서 보기"), $t("인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)"))}
+      ${S.calm ? `<p class="sx-note">${$t("차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요")}</p>` : ""}
+      ${heading(l("Aspetto Home","Home layout"))}
+      ${row(l("Apri la Home su","Home opens on"), sel("homeStart", [["all",$t("전체")],["new",l("Nuovi per te","New to you")],["discover",l("Scopri","Discover")],["recent",l("Iscrizioni","Subscriptions")]]), "", "wide")}
+      ${tog("homeGreeting", l("Saluto","Greeting"))}
+      ${tog("homeContinue", $t("이어서 보기"), l("Riprendi i video lasciati a metà.","Resume videos you started."))}
+      ${tog("homeShorts", $t("쇼츠 줄"), S.hideShorts ? l("Per riattivarli, apri Aspetto e disattiva Nascondi Shorts.","Enable Shorts in Appearance first.") : $t("홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요"))}
+      ${heading(l("Contenuti","Video sources"))}
+      ${tog("homeFocused", l("Home mirata","Focused Home"), l("Privilegia iscrizioni, interessi e video simili. Esclude le tendenze dalla vista Tutti.","Focus on subscriptions and related interests. Exclude trending videos from All."))}
       ${tog("homeRelated", $t("본 영상과 비슷한 영상"))}
       ${tog("homeTrending", $t("인기 영상"))}
-      ${tog("homeMusic", $t("음악"), $t("끄면 노래·뮤직비디오와 음악 채널 영상이 홈에 안 나와요"))}`],
+      ${tog("homeMusic", $t("음악"), l("Se disattivata, la musica resta accessibile dalla sua scheda.","The Music tab stays available when this is off."))}`],
+    ["content", "tune", l("Contenuti e pause","Content and breaks"), `
+      ${heading(l("Filtri video","Video filters"))}
+      ${row(l("Video già visti nelle iscrizioni e nella ricerca","Watched videos in subscriptions and search"),
+          sel("watchedLists", [["show",l("Visibili","Visible")],["dim",l("Attenuati","Faded")],["hide",l("Nascosti","Hidden")]]),
+          l("La Home e i suggerimenti escludono sempre i video già visti.","Home and suggestions always exclude watched videos."), "wide")}
+      ${row(l("Parole da escludere","Blocked words"), `<textarea class="sx-in" rows="3" maxlength="2000" data-block-words aria-label="${l("Parole da escludere","Blocked words")}">${esc(S.blockWords.join("\n"))}</textarea>`,
+          l("Una parola o frase per riga. Cerca nei titoli e nei nomi dei canali. Solo su questo dispositivo.","One word or phrase per line. Matches titles and channel names on this device."),"wide")}
+      ${tog("aiSlop",l("Filtra i canali generati con IA","Filter AI-generated channels"),
+          l("Scarica gli elenchi AiSList da GitHub. I canali a cui sei iscritto restano visibili.","Download AiSList from GitHub. Subscriptions remain visible."))}
+      <p class="sx-note"><a href="https://github.com/Override92/AiSList" target="_blank" rel="noopener">AiSList · CC BY-NC 4.0</a> <span data-ai-status></span></p>
+      ${tog("hideThumbs",l("Nascondi miniature","Hide thumbnails"),l("Mostra i titoli ed evita di generare fotogrammi DeArrow.","Show titles and skip DeArrow frame generation."))}
+      ${tog("hideComments",l("Nascondi commenti","Hide comments"))}
+      ${tog("hideRelated",l("Nascondi suggerimenti","Hide suggestions"),l("Disattiva anche la riproduzione automatica dei suggerimenti. La coda e le playlist restano disponibili.","Skip suggested autoplay. Queues and playlists remain available."))}
+      ${heading(l("Tempo di visione","Watch time"))}
+      <p class="sx-note" data-watch-time></p>
+      ${row(l("Ricordami di fare una pausa","Break reminder"), minutes("breakMinutes",[0,15,30,45,60,90,120]),l("Dopo questo intervallo di visione continua.","After this much continuous viewing."),"wide")}
+      ${row(l("Promemoria giornaliero","Daily reminder"), minutes("dailyMinutes",[0,30,60,90,120,180,240]),l("Il conteggio resta sul dispositivo. Le sessioni in incognito sono escluse.","Time stays on this device. Incognito sessions are excluded."),"wide")}`],
     ["play", "play", $t("재생"), `
       ${tog("calm", $t("차분 모드"), $t("홈은 구독 채널의 새 영상만, 쇼츠·인기·추천 영상은 숨기고, 자동재생은 끄고, 댓글은 눌러야 보여요"))}
       ${tog("autoplay", $t("자동재생"), $t("영상이 끝나면 다음 영상을 재생해요"))}
       ${row($t("기본 재생 속도"), sel("speed", speeds), $t("새 영상은 이 속도로 시작해요. 보는 중에 바꾼 속도는 그 영상에만 써요"))}
+      ${tog("speedPerChannel", l("Memorizza la velocità per canale","Remember speed per channel"), l("Ha la precedenza sulla memoria globale. I valori per canale restano sul dispositivo.","Takes priority over global memory. Channel rates stay on this device."))}
+      <div class="sx-row"><button type="button" class="pill ghost" data-clear-speed>${l("Azzera velocità per canale","Clear channel rates")}</button></div>
       ${tog("rememberSpeed", $t("재생 속도 기억"), $t("보는 중에 고른 재생 속도가 기본 재생 속도가 돼요"))}
       ${row($t("프레임 속도"), sel("fpsPref", [["", $t("60프레임 먼저, 그 안에서 최고 해상도 (기본)")], ["res", $t("해상도 먼저, 같은 해상도면 60프레임")]]), $t("1440p 30프레임과 1080p 60프레임처럼 둘 다 될 때 고르는 기준이에요"))}
       ${row($t("선호 화질"), sel("quality", [["auto", $t("최고 화질 (기본)")], ["4320", "8K (4320p)"], ["2160", "4K (2160p)"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"], ["360", "360p"], ["240", "240p"], ["144", "144p"]]), $t("화질을 알아서 낮추지 않고 이 화질로 고정해요 (영상에 없으면 그 아래 최고)"))}
@@ -1192,6 +1242,30 @@ export function settingsPage(page) {
   setupDeArrow(page);
   recSettings(page);
   setupSettingsNav(page);
+  const aiStatus = async () => {
+    const status = $("[data-ai-status]", page);
+    status.textContent = "";
+    if (!S.aiSlop) return;
+    await loadChannelLists(S, local, incognito.on);
+    if (S.aiSlop) status.textContent = channelLists().block.size
+      ? l("Canali in elenco · ","Channels listed · ") + channelLists().block.size
+      : l("Elenco non disponibile","List unavailable");
+  };
+  aiStatus();
+  $("[data-block-words]",page).onchange = e => {
+    S.blockWords = words(e.target.value);
+    e.target.value = S.blockWords.join("\n");
+    toast($t("저장됨"));
+  };
+  $("[data-clear-speed]",page).onclick = () => { local.set("speedByChannel",{}); toast($t("저장됨")); };
+  const timeLabel = () => {
+    const d = local.get("viewDay", null);
+    const n = d?.day === new Date().toDateString() ? Math.floor(d.seconds / 60) : 0;
+    $("[data-watch-time]",page).textContent = l("Oggi in questo browser · ", "Today in this browser · ") + n + " min";
+  };
+  timeLabel();
+  const clock = setInterval(timeLabel, 30000);
+  pageCleanup.push(() => clearInterval(clock));
   const reflectPreferences = ({ detail }) => {
     for (const t of page.querySelectorAll(".sx [data-k]")) {
       const k = t.dataset.k;
@@ -1233,6 +1307,7 @@ export function settingsPage(page) {
     if (!k) return;
     S[k] = t.type === "checkbox" ? t.checked : (/^\d+$/.test(t.value) && k !== "quality") || k === "speed" ? +t.value : t.value;
 
+    if (k === "aiSlop") aiStatus();
     if (k === "sponsor") $(".sx-cats", page).classList.toggle("off", !t.checked);
     if (k === "theme") page.querySelectorAll(".sx-systh").forEach((r) => r.classList.toggle("off", S.theme !== "system"));
     if (k === "lang" || k === "calm") return location.reload();     // the whole interface changes

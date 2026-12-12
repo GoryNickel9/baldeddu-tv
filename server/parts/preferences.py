@@ -2,11 +2,15 @@
 PREF_SWITCHES = frozenset("""
     smart autoplay calm captions ambient sponsor dislikes heatmap dearrow dearrowThumbs
     hideMusic hideShorts hideLogo homeShorts homeContinue homeRelated soundNorm soundVideo
+    homeTrending homeMusic homeFocused homeGreeting hideComments hideRelated hideThumbs
+    speedPerChannel resume autoTranslate
     daTitles daCrowd daOriginal daFormatOriginal daFormatCustom daEmoji daUntranslated daAvatar
     daNoAB daHide daCasual daCasualThumb daCasualFormat daRemember daHover daAlways
 """.split())
 PREF_CHOICES = {
     "lang": "ko en ja zh es pt fr de ru hi id tr bn vi pl uk it ar".split(),
+    "watchedLists": ["show", "dim", "hide"],
+    "homeStart": ["all", "discover", "new", "recent"],
     "theme": ["light", "dark", "system"],
     "fpsPref": ["", "res"],
     "quality": "auto 4320 2160 1440 1080 720 480 360 240 144".split(),
@@ -26,6 +30,8 @@ def _pref_valid(key, v):
         return isinstance(v, str) and v in PREF_CHOICES[key]
     if key in ("audioLang", "capLang"):
         return isinstance(v, str) and (v == "" or bool(re.fullmatch(r"[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,2}", v)))
+    if key in ("breakMinutes", "dailyMinutes"):
+        return type(v) is int and 0 <= v <= 1440
     if key == "speed":
         return type(v) in (float, int) and 0.1 <= v <= 5
     if key == "capSize":

@@ -3,6 +3,8 @@
 const keys = `
   smart autoplay calm captions ambient sponsor dislikes heatmap dearrow dearrowThumbs
   hideMusic hideShorts hideLogo homeShorts homeContinue homeRelated soundNorm soundVideo
+  homeTrending homeMusic homeFocused homeStart homeGreeting watchedLists hideComments hideRelated hideThumbs
+  speedPerChannel resume autoTranslate breakMinutes dailyMinutes
   daTitles daCrowd daOriginal daFormatOriginal daFormatCustom daEmoji daUntranslated daAvatar
   daNoAB daHide daCasual daCasualThumb daCasualFormat daRemember daHover daAlways
   lang theme quality fpsPref speed capLang capSize capBg audioLang sponsorCats
@@ -22,7 +24,13 @@ export function sharedSettings(s) {
 
 export function preferenceRequest(account, snapshot, baseline) {
   const changes = baseline ? Object.fromEntries(Object.entries(snapshot).filter(([k, v]) => !same(v, baseline[k]))) : {};
-  return baseline ? { account, changes } : { account, seed: snapshot };
+  // New options must not overwrite an existing account value when an older device upgrades.
+  if (!baseline) return { account, seed: snapshot };
+  const seed = {};
+  for (const k of Object.keys(changes)) {
+    if (!Object.hasOwn(baseline, k)) { seed[k] = changes[k]; delete changes[k]; }
+  }
+  return Object.keys(seed).length ? { account, seed, changes } : { account, changes };
 }
 
 export function mergePreferences(settings, sent, received) {

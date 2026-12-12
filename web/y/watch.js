@@ -2,8 +2,8 @@ import { trackHints } from "./personal.js";
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
 import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
-import { WATCHED_RATIO } from "./watched.js";
-import { loadPlaylist, plFill, plTotal } from "./pages.js";
+import { WATCHED_RATIO, nextRelated } from "./watched.js";
+import { loadPlaylist, plFill, plTotal, unseenFilter } from "./pages.js";
 import { capText, TV_DEVICE } from "./player.js";
 import { ShortPreloads, ShortLookahead, MAX_SHORTS_AHEAD } from "./shorts-preload.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
@@ -16,7 +16,7 @@ const W = {
   pl: null, plIndex: 0, plWait: false,  // playlist context (plWait, plLink, plSeq, plEnded: placeInList)
   plLink: 0, plSeq: 0, plEnded: null,
   related: [],
-  lists: [], relMore: null, relSeq: 0,  // mixes, albums and playlists beside the related videos; the token of their next page
+  relSeq: 0,
   sentMeta: false,
   lastSave: 0,
   unwatchedAt: null,
@@ -27,6 +27,12 @@ const W = {
 export const watchState = W;
 
 function applyActiveWatchedGuard(id, on) {
+  if (W.id && id && W.id !== id && W.related.some((v) => v.id === id)) {
+    if (on) W.related = W.related.filter(v => v.id !== id);
+    player.next = nextItem()?.v || null;
+    player.setIcons();
+    if (player.mode === "mini") syncMiniBtns();
+  }
   if (!W.id || (id && W.id !== id)) return;
   W.sentMeta = false;
   W.watchedLocked = on;
@@ -47,7 +53,7 @@ function saveProgress(force) {
   if (!force && now - W.lastSave < 9000) return;
   const len = Math.floor(v.duration || W.v.len || 0);
   // Looping Shorts have no ended event. Do not let the next lap undo completion.
-  const complete = short && len > 0 && v.duration > 0 && v.currentTime / v.duration > WATCHED_RATIO;
+  const complete = short && len > 0 && v.duration > 0 && v.currentTime / v.duration >= WATCHED_RATIO;
   const t = complete ? len : Math.floor(v.currentTime);
   if (W.watchedLocked) return;
   if (W.unwatchedAt != null) {
@@ -127,8 +133,8 @@ function nextItem() {
     const i = q.findIndex((x) => x.id === W.id);
     if (i + 1 < q.length) return { v: normVideo(q[i + 1]), href: `/watch?v=${q[i + 1].id}&list=QUEUE&index=${i + 2}` };
   }
-  if (settings.calm) return null;   // calm mode: nothing queues itself up after a video
-  const v = W.related.find((r) => !r.live && !W.watchedSession.has(r.id) && r.id !== W.id) || W.related[0];
+  if (settings.calm || settings.hideRelated) return null;   // calm mode: nothing queues itself up after a video
+  const v = nextRelated(W.related, W.id, W.watchedSession, isWatched);
   return v ? { v, href: `/watch?v=${v.id}` } : null;
 }
 function prevItem() {
@@ -156,7 +162,7 @@ player.on.ended = () => {
   const inList = !!W.pl || (queue.get().length && queue.get().some((x) => x.id === W.id));
   if (inList) return goWatch(n.href);               // in a playlist: just the next item
   if (!settings.autoplay) return;
-  player.showEnd(n.v, 8, () => goWatch(n.href));
+  player.showEnd(n.v, 8, () => { const next = nextItem(); if (next) goWatch(next.href); });
 };
 player.on.reload = async (id, t) => {
   if (!id) return;
@@ -359,8 +365,8 @@ export async function watch(page, m, alive) {
   $(".watch", page).style.setProperty("--ar", videoAspect(info));   // a wide film: no black bars (#327)
   W.v = remember([normVideo(info)])[0];
   W.v.authorThumb = pickThumb(info.authorThumbnails, 88);
-  W.related = norm(info.recommendedVideos || []);
-  W.lists = info.recommendedLists || []; W.relMore = info.relatedContinuation;
+  W.related = [];
+  W.relSeq++;
   document.title = info.title + " - " + siteName();
 
   // playlist context
@@ -431,6 +437,9 @@ export async function watch(page, m, alive) {
   player.setIcons();
   if (!info.liveNow && !hasPos(id)) ensurePos(id);
 
+  const queued = player.next;
+  if (queued) setTimeout(() => prefetch(queued.id), 5000);
+  renderRelated(page, info, alive);
   // started on the quick answer: the rest when the full one comes
   if (info.partial && full) full.then((f) => {
     if (!alive() || W.id !== id || !f || f.error) return;
@@ -442,16 +451,9 @@ export async function watch(page, m, alive) {
       document.title = f.title + " - " + siteName();
       if (player.info?.videoId === id) { player.info.title = f.title; player.mediaSession(); }
     }
-    W.related = norm(f.recommendedVideos || []);
-    W.lists = f.recommendedLists || []; W.relMore = f.relatedContinuation;
     if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
-    player.next = nextItem()?.v || null;
-    player.setIcons();
-    if (document.documentElement.classList.contains("tv")) return;
-    renderInfo(page, f);
-    renderRelated(page);
-    const nx = nextItem();
-    if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
+    renderRelated(page, f, alive);
+    if (!document.documentElement.classList.contains("tv")) renderInfo(page, f);
   }).catch(() => { });
   // like / dislike as the library has it (it can still be on its way when the app opened on this video)
   await state.libReady;
@@ -459,20 +461,13 @@ export async function watch(page, m, alive) {
   W.vote = libVote(id);
   player.setVote(W.vote);
   // TVs show only the full-page player, so skip description, related videos and comments (less work for a weak TV)
-  if (document.documentElement.classList.contains("tv")) {
-    const nx = nextItem();
-    if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
-    return;
-  }
-  renderInfo(page, info);
+  if (document.documentElement.classList.contains("tv")) return;
+  renderInfo(page, W.info);
   const gl = $(".w-glance", page);
   if (gl) { gl.innerHTML = ""; if (settings.smart !== false && !info.liveNow) import("./glance.js").then((m) => m.glance(gl, info)).catch(() => { }); }
   if (!PUBLIC) import("./party.js").then((m) => m.onWatch(id, sp.get("party"))).catch(() => { });
-  renderRelated(page);
   renderPlaylistPanel(page);
   renderComments(page, info);
-  const nx = nextItem();
-  if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
   const onKey = (e) => {
     if (e.target.closest("input,textarea,select,[contenteditable]")) return;
     if (e.key === "?" ) { keysDialog(); return; }
@@ -600,24 +595,40 @@ function renderInfo(page, info) {
   }
 }
 
-function renderRelated(page) {
+async function renderRelated(page, info, alive) {
   const box = $(".w-related", page);
-  if (settings.calm) { box.innerHTML = ""; return; }
-  const chips = [...new Set([$t("전체"), W.info.author, $t("관련 콘텐츠")])];
+  const seq = ++W.relSeq, id = W.id;
+  const stale = () => seq !== W.relSeq || W.id !== id;
+  if (settings.calm || settings.hideRelated) { box.innerHTML = ""; return; }
+  const filter = unseenFilter("related");
+  const videos = norm(info.recommendedVideos || []);
+  const visible = await filter(videos);
+  if (stale()) return;
+  W.related = visible.filter((v) => v.id !== id);
+  player.next = nextItem()?.v || null;
+  player.setIcons();
+  if (player.mode === "mini") syncMiniBtns();
+  const nx = player.next;
+  if (nx && W.related.includes(nx)) setTimeout(() => {
+    if (!stale() && player.next?.id === nx.id) prefetch(nx.id);
+  }, 5000);
+  if (!alive() || document.documentElement.classList.contains("tv")) return;
   box.innerHTML = `<div class="rel-auto"><b>${$t("다음 동영상")}</b><label class="autosw">${$t("자동재생")} <input type="checkbox" class="sw" ${settings.autoplay ? "checked" : ""}></label></div>` +
-    relatedCards(W.related, W.lists);
+    relatedCards(videos, info.recommendedLists || [], W.related);
   box.querySelector(".autosw input").onchange = (e) => { settings.autoplay = e.target.checked; player.setIcons(); };
   fillProgress(box);
   // the next pages as the list scrolls into view (most mixes and playlists come there); autoplay keeps to the first
-  const seq = ++W.relSeq, id = W.id;
-  let tok = W.relMore;
+  let tok = info.relatedContinuation;
   box.parentElement.querySelectorAll(":scope > .sentinel").forEach((s) => s.remove());
   if (tok) infinite(box, async () => {
-    if (seq !== W.relSeq) return false;
+    if (stale() || !alive()) return false;
     const r = await api(`/api/v1/videos/${id}/related?continuation=${encodeURIComponent(tok)}`, { ttl: 600000 });
-    if (seq !== W.relSeq) return false;
+    if (stale() || !alive()) return false;
+    const more = norm(r.recommendedVideos || []);
+    const allowed = await filter(more);
+    if (stale() || !alive()) return false;
     const seen = new Set($$("[data-vid], [data-list]", box).map((x) => x.dataset.vid || x.dataset.list));
-    box.insertAdjacentHTML("beforeend", relatedCards(norm(r.recommendedVideos || []), r.recommendedLists || [], seen));
+    box.insertAdjacentHTML("beforeend", relatedCards(more, r.recommendedLists || [], allowed, seen));
     fillProgress(box);
     tok = r.continuation;
     return !!tok;
@@ -625,12 +636,14 @@ function renderRelated(page) {
 }
 
 // the related videos with the mixes, albums and playlists where YouTube puts them (index: after that many videos)
-function relatedCards(videos, lists, seen = new Set()) {
+function relatedCards(videos, lists, visible, seen = new Set()) {
+  // Keep the original indices for playlists interleaved with hidden videos.
+  const allowed = new Set(visible);
   let out = "", i = 0;
   const one = (key, html) => { if (seen.has(key)) return; seen.add(key); out += html; };
   videos.forEach((v, n) => {
     for (; i < lists.length && lists[i].index <= n; i++) one(lists[i].playlistId, listCard(lists[i]));
-    one(v.id, card(v, "compact"));
+    if (allowed.has(v) && v.id !== W.id) one(v.id, card(v, "compact"));
   });
   for (; i < lists.length; i++) one(lists[i].playlistId, listCard(lists[i]));
   return out;
@@ -810,6 +823,7 @@ async function openPanel(kind) {
 // ---------------------------------------------------------------- comments
 async function renderComments(page, info, sortBy = "top", target) {
   const box = target || $(".w-comments", page);
+  if (settings.hideComments) { box.replaceChildren(); return; }
   if (info.liveNow) { box.innerHTML = `<div class="cm-h"><b>${$t("실시간 채팅은 지원하지 않아요")}</b></div>`; return; }
   if (settings.calm && !target && !box.dataset.open) {
     // calm mode: comments stay folded until you ask for them
@@ -969,7 +983,7 @@ export async function shorts(page, m, alive) {
   const onTime = () => {
     syncDepth();
     const t = player.video.currentTime, dt = t - lastT;
-    if (cur && cur.id === W.id && !W.watchedLocked && t / player.video.duration > WATCHED_RATIO) saveProgress(true);
+    if (cur && cur.id === W.id && !W.watchedLocked && t / player.video.duration >= WATCHED_RATIO) saveProgress(true);
     if (dt > 0 && dt < 1.5) watched += dt;
     lastT = t;
   };
@@ -1173,6 +1187,7 @@ export async function shorts(page, m, alive) {
       fill(f);
     }, () => { });
     s.querySelector(".like").classList.toggle("on", inList("likes", id));
+    s.querySelector(".cmt").hidden = settings.hideComments;
     s.querySelector(".cmt span").textContent = $t("댓글");
     s.querySelector(".like").onclick = (e) => { const on = !e.currentTarget.classList.contains("on"); e.currentTarget.classList.toggle("on", on); setList("likes", W.v, on); };
     s.querySelector(".dis").onclick = (e) => { const on = !e.currentTarget.classList.contains("on"); e.currentTarget.classList.toggle("on", on); setList("dislikes", W.v, on, true); };
