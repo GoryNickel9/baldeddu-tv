@@ -21,7 +21,7 @@ globalThis.Image = class {
   async decode() {
     requests.push(this.src);
     if (hold) await hold;
-    if (miss && this.src.includes("/dapreview?")) throw Error("not cached");
+    if (miss && (this.src.includes("/dapreview?") || this.src.startsWith("https:"))) throw Error("not cached");
   }
   remove() { frame = null; }
 };
@@ -30,10 +30,16 @@ const card = {
   matches: () => false, querySelector: s => s === ".t" ? title : s.includes("img") ? image : null,
 };
 card.classList.contains = () => false;
+card.classList.remove = (...names) => names.forEach(name => card.classList.delete(name));
 const body = { querySelectorAll: () => [card] };
-globalThis.document = { documentElement: {}, body, ...body };
+globalThis.document = Object.assign(new EventTarget(), { documentElement: {}, body, ...body });
 let calls = 0, data = {};
-globalThis.fetch = async url => {
+const counts = [];
+globalThis.fetch = async (url, opts) => {
+  if (url.startsWith("/api/p/yt/stats")) {
+    if (opts.body) counts.push(...JSON.parse(opts.body).events);
+    return Response.json({ account: "test", enabled: true });
+  }
   if (url.startsWith("/api/")) return Response.json({});
   assert.equal(url, "https://sponsor.ajay.app/api/branding/5f6b");
   if (++calls === 1) return new Response("", { status: 503 });
@@ -41,15 +47,27 @@ globalThis.fetch = async url => {
 };
 const { branding, initDeArrow, pickBranding, thumbSlot, toggleOriginal, refreshDeArrow } = await import("../web/y/dearrow.js");
 const { settings } = await import("../web/y/util.js");
+const { initAccountStats, flushStats } = await import("../web/y/stats-events.js");
+const interval = globalThis.setInterval;
+globalThis.setInterval = () => {};
+initAccountStats("test", { on: false });
+globalThis.setInterval = interval;
+await tick();
 const id = card.dataset.vid;
 assert.deepEqual(await Promise.all([branding(id), branding(id)]), [null, null]);
 assert.equal(calls, 2);
 assert.equal(pickBranding({ titles: [{ original: true, votes: 1 }, { title: "Ignored", votes: 0 }] }), null);
+assert.equal(settings.dearrow, true);
+assert.equal(settings.hideThumbs, true);
+settings.hideThumbs = false;
+assert.equal(settings.hideThumbs, true);
 settings.daFallback = "original";
 initDeArrow();
 await tick();
 assert.equal(title.textContent, "Original");
-assert.equal(image.src, "/original.jpg");
+assert.equal(image.getAttribute("src"), null);
+await flushStats();
+assert.deepEqual(counts, [], "unchanged titles and original thumbnails are not replacements");
 
 const now = Date.now();
 Date.now = () => now + 16 * 60 * 1000;
@@ -63,34 +81,46 @@ const preview = "/api/p/yt/dapreview?remote=1&v=dQw4w9WgXcQ&t=0";
 const extraction = "/api/p/yt/daframe?v=dQw4w9WgXcQ&t=0";
 assert.deepEqual(requests, [preview]);
 assert.equal(frame.src, preview);
-assert.equal(image.src, "/original.jpg");
+await flushStats();
+assert.deepEqual(counts.splice(0), [
+  {kind:"features", attempts:1}, {kind:"features", titles:1}, {kind:"features", images:1},
+]);
+assert.equal(image.getAttribute("src"), null);
 settings.dearrowThumbs = false;
 await tick();
 assert.equal(frame, null);
 assert.equal(title.textContent, "The iPhone");
-assert.equal(image.src, "/original.jpg");
+assert.equal(image.getAttribute("src"), null);
 settings.daThumbServer = "https://cdn.example";
 settings.dearrowThumbs = true;
 await tick();
-assert.equal(image.src, "https://cdn.example/api/v1/getThumbnail?videoID=dQw4w9WgXcQ&time=0");
-image.onerror();
-assert.equal(image.src, "/original.jpg");
+assert.equal(frame.src, "https://cdn.example/api/v1/getThumbnail?videoID=dQw4w9WgXcQ&time=0");
+miss = true;
+settings.daThumbServer = "https://cdn.example";
+await tick();
+assert.equal(frame.src, extraction);
+miss = false;
+assert.equal(image.getAttribute("src"), null);
 settings.dearrow = true;
 settings.dearrow = false;
 await tick();
 assert.equal(title.textContent, "Original");
 assert.equal(title.title, "Original");
-assert.equal(image.src, "/original.jpg");
+assert.equal(image.getAttribute("src"), null);
 
-// A rejected thumbnail must leave the original in place until the 720p frame is ready.
+// A rejected thumbnail must keep the original hidden until the 720p frame is ready.
 settings.daThumbServer = "https://dearrow-thumb.ajay.app";
 size = 160;
 card.dataset.daLength = "120";
 settings.daFallback = "random";
+await flushStats();
+counts.length = 0;
 settings.dearrow = true;
 await tick();
 assert.deepEqual(requests.slice(-2), [preview, extraction]);
-assert.equal(image.src, "/original.jpg");
+await flushStats();
+assert.deepEqual(counts.splice(0), [{kind:"features", attempts:1}, {kind:"features", titles:1}]);
+assert.equal(image.getAttribute("src"), null);
 assert.equal(frame, null);
 size = 1280;
 requests.length = 0;
@@ -100,7 +130,7 @@ assert.deepEqual(requests, [extraction]);
 assert.equal(frame.src, extraction);
 settings.dearrow = false;
 assert.equal(frame, null);
-assert.equal(image.src, "/original.jpg");
+assert.equal(image.getAttribute("src"), null);
 settings.daService = "all";
 miss = true;
 settings.dearrow = true;
@@ -164,6 +194,13 @@ assert.equal(slot.hidden, true);
 settings.hideThumbs = false;
 assert.equal(image.src, "/original.jpg");
 assert.equal(slot.hidden, false);
+settings.hideThumbs = true;
+assert.equal(settings.dearrow, false);
+assert.equal(slot.hidden, true);
+settings.hideThumbs = false;
+settings.dearrow = true;
+assert.equal(settings.hideThumbs, true);
+assert.equal(slot.hidden, true);
 
 const { remoteThumb, preferences } = await import("../web/y/dearrow.js");
 assert.equal(remoteThumb(id, 1, { daService:"off" }, false), null);

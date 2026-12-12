@@ -1,6 +1,7 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
-import { $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
+import { ACCOUNT, $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
 import { dialog } from "./core.js";
+import { initAccountStats, trackMedia } from "./stats-events.js";
 import { startViewingClock } from "./content-options.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
@@ -367,6 +368,13 @@ function step(name, fn) {
   try { fn(); } catch (e) { console.error(name, e); window.__beacon?.({ ev: "initfail", step: name, msg: e && (e.stack || e.message || e) }); }
 }
 step("mini", initMini);
+step("statistics", () => {
+  trackMedia(player.video, () => ({
+    id: player.info?.videoId, kind: player.mode === "shorts" ? "shorts" : "video",
+    channel: player.info?.authorId, name: player.info?.author,
+  }));
+  modeReady.then(() => initAccountStats(ACCOUNT, incognito));
+});
 step("viewing", () => startViewingClock(player, settings, local, incognito, daily => toast(
   daily ? (LANG === "it" ? "Hai raggiunto il tempo di visione giornaliero." : "Daily watch time reached.")
     : (LANG === "it" ? "È il momento di fare una pausa." : "Time for a break."), null, null, 10000)));

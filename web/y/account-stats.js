@@ -1,0 +1,180 @@
+import { ACCOUNT, api, esc, icon, incognito, modeReady } from "./util.js";
+import { LANG, LOCALE } from "./i18n.js";
+import { flushStats, setStatsConsent } from "./stats-events.js";
+
+const l = (it, en) => LANG === "it" ? it : en;
+const tabs = [l("Panoramica", "Overview"), l("Abitudini", "Habits"), l("Canali", "Channels"),
+  l("Algoritmo", "Recommendations"), l("Funzionalità", "Features")];
+const periods = { today: l("Oggi", "Today"), "7d": l("7 giorni", "7 days"), "30d": l("30 giorni", "30 days"),
+  "12m": l("12 mesi", "12 months"), all: l("Sempre", "All time") };
+const endpoint = "/api/p/yt/stats";
+const number = n => Number(n || 0).toLocaleString(LOCALE);
+const percent = (part, total) => total ? number(Math.round(1000 * (part || 0) / total) / 10) + "%" : "—";
+
+function duration(seconds) {
+  const s = Math.round(seconds || 0), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  if (h) return number(h) + " h " + m + " min";
+  return (m ? m + " min " : "") + (s % 60) + " s";
+}
+
+function note(text) { return '<p class="stat-note">' + esc(text) + '</p>'; }
+function row(label, value, hint = "") {
+  return '<div class="stat-row"><span>' + esc(label) + (hint ? '<small>' + esc(hint) + '</small>' : "")
+    + '</span><b>' + esc(value) + '</b></div>';
+}
+function bars(values, labels) {
+  const max = Math.max(1, ...values);
+  return values.map((value, i) => '<div class="stat-bar"><span>' + esc(labels[i])
+    + '</span><meter min="0" max="' + max + '" value="' + Number(value) + '"></meter><b>' + duration(value) + '</b></div>').join("");
+}
+
+function report(data, tab) {
+  const t = data.totals, p = data.previous, recent = data.recent;
+  const before = (key, fmt = number) => p && l("Periodo precedente · ", "Previous period · ") + fmt(p[key]);
+  switch (tab) {
+    case 0:
+      return row(l("Tempo di visione e ascolto", "Watch and listening time"), duration(t.seconds), before("seconds", duration))
+        + row(l("Media giornaliera", "Daily average"), duration(t.seconds / Math.max(1, data.days)))
+        + row(l("Riproduzioni", "Plays"), number(t.views), before("views"))
+        + row("Video", duration(t.video)) + row("Shorts", duration(t.shorts)) + row(l("Musica", "Music"), duration(t.music))
+        + note(l("Il tempo conta solo durante la riproduzione. Le pause e i minuti saltati sono esclusi.",
+          "Time includes active playback only. Pauses and skipped minutes are excluded."));
+    case 1: {
+      const blocks = Array.from({ length: 6 }, (_, i) => data.hours.slice(4 * i, 4 * i + 4).reduce((a, b) => a + b, 0));
+      return row(l("Sessioni", "Sessions"), number(t.sessions), l("Una nuova sessione inizia dopo 30 minuti di pausa.", "After 30 minutes idle a new session starts."))
+        + row(l("Durata media", "Average length"), t.sessions ? duration(t.seconds / t.sessions) : "—")
+        + row(l("Riproduzioni completate", "Completed plays"), number(t.finished), l("Raggiunto almeno l’80%.", "Reached at least 80%."))
+        + row(l("Shorts saltati prima del 20%", "Shorts skipped before 20%"), number(t.skipped))
+        + '<h4>' + l("Fasce orarie", "Time of day") + '</h4>' + bars(blocks, ["00–04", "04–08", "08–12", "12–16", "16–20", "20–24"])
+        + '<h4>' + l("Giorni della settimana", "Weekdays") + '</h4>' + bars(data.weekdays, l("Lun Mar Mer Gio Ven Sab Dom", "Mon Tue Wed Thu Fri Sat Sun").split(" "));
+    }
+    case 2:
+      return row(l("Canali guardati", "Channels watched"), number(t.channels))
+        + row(l("Nuovi canali", "New channels"), number(t.newChannels), l("Prima registrazione nel periodo.", "First recorded during this period."))
+        + row(l("Canali a cui sei iscritto", "Current subscriptions"), duration(t.subscribedSeconds))
+        + row(l("Altri canali", "Other channels"), duration(t.otherSeconds))
+        + (data.channels.length ? '<h4>' + l("Più guardati", "Most watched") + '</h4>' : "")
+        + data.channels.map(c => row(c.name, duration(c.seconds), number(c.views) + l(" riproduzioni", " plays")
+          + (c.subscribed ? l(" · Iscritto", " · Subscribed") : ""))).join("");
+    case 3:
+      return row(l("Consigli aperti in Home", "Home open rate"), percent(t.opened, t.shown),
+        number(t.opened) + l(" su ", " of ") + number(t.shown))
+        + row(l("Consigli senza apertura", "Unopened recommendations"), number(t.ignored), l("Stima basata sulla differenza tra apparizioni e aperture.", "Estimated as impressions minus opens."))
+        + row(l("Ripetizioni", "Repeats"), number(t.repeat))
+        + '<h4>' + l("Origine dei consigli", "Recommendation sources") + '</h4>'
+        + row(l("Iscrizioni", "Subscriptions"), number(t.subscriptions)) + row(l("Correlati", "Related"), number(t.related))
+        + row(l("Interessi", "Interests"), number(t.interests)) + row(l("Scoperta", "Discovery"), number(t.discovery))
+        + row(l("Esplorazione", "Exploration"), number(t.explore))
+        + note(l("La fonte compare solo quando è nota.", "Only known sources are included."))
+        + (recent ? '<details><summary>' + l("Personalizzazione · ultime 48 ore", "Personalization · last 48 hours") + '</summary>'
+          + row(l("Canali diversi", "Distinct channels"), number(recent.channels))
+          + row(l("Consigli mostrati", "Impressions"), number(recent.shown))
+          + row(l("Probabile italiano in Home", "Likely Italian on Home"), percent(recent.italian, recent.shown))
+          + row(l("Aperture", "Opens"), percent(recent.opened, recent.shown))
+          + row(l("Ripetizioni", "Repeats"), percent(recent.repeat, recent.shown))
+          + row(l("Video avviati", "Videos started"), number(recent.longViews))
+          + row(l("Quota media vista", "Mean watched"), percent(recent.longPercent, 100 * recent.longViews))
+          + row(l("Video completati", "Videos completed"), percent(recent.longComplete, recent.longViews))
+          + row(l("Shorts avviati", "Shorts started"), number(recent.shortViews))
+          + row(l("Shorts completati", "Shorts completed"), percent(recent.shortComplete, recent.shortViews))
+          + row(l("Shorts saltati", "Shorts skipped"), percent(recent.swipes, recent.shortViews)) + row(l("Ripetizioni Shorts", "Shorts loops"), number(recent.loops))
+          + '</details>' : "");
+    case 4:
+      return row(l("Tempo saltato con SponsorBlock", "Time skipped with SponsorBlock"), duration(t.sponsor))
+        + row(l("Titoli sostituiti da DeArrow", "DeArrow titles replaced"), number(t.titles))
+        + row(l("Miniature DeArrow mostrate", "DeArrow thumbnails shown"), number(t.images))
+        + row(l("Miniature caricate con successo", "Thumbnail success rate"), percent(t.images, t.attempts),
+          number(t.images) + l(" su ", " of ") + number(t.attempts));
+  }
+}
+
+export function mountAccountStats(root, cleanup) {
+  if (!root) return;
+  const card = root.closest("[data-sx]"), control = root.closest(".sx").querySelector("[data-stats-control]");
+  const controller = new AbortController(), { signal } = controller;
+  let request = 0, tab = 0, period = "7d", data;
+  function show() {
+    const body = root.querySelector("[data-stat-report]");
+    if (!body || !data) return;
+    const date = data.since && new Date(data.since + "T12:00:00Z").toLocaleDateString(LOCALE, { timeZone: "UTC" });
+    body.innerHTML = (data.enabled ? "" : note(l("Raccolta sospesa. Puoi riattivarla in I tuoi dati → Privacy.", "Collection paused. Resume it in Your data → Privacy.")))
+      + (date ? "" : note(l("Nessuna attività registrata. I vecchi totali dei dispositivi restano esclusi.", "No activity recorded. Previous device totals are excluded.")))
+      + report(data, tab)
+      + note(ACCOUNT + (date ? l(" · Dati dal ", " · Since ") + date : "") + " · Europe/Rome");
+  }
+  function failed(node) {
+    node.innerHTML = note(l("Statistiche non disponibili.", "Statistics unavailable."))
+      + '<button class="pill ghost">' + l("Riprova", "Retry") + '</button>';
+    node.querySelector("button").onclick = load;
+  }
+  function privacy(enabled) {
+    control.innerHTML = '<label class="sx-row"><span class="sx-tx"><b>' + l("Raccogli statistiche dell’account", "Collect account statistics")
+      + '</b><small>' + l("Vale su tutti i dispositivi. Se sospendi la raccolta, puoi ancora consultare lo storico.",
+        "Applies to all devices. Past statistics remain available when paused.") + '</small></span><input type="checkbox" class="sw" data-stats-toggle></label>';
+    const input = control.querySelector("input");
+    input.checked = enabled;
+    input.onchange = async () => {
+      input.disabled = true;
+      ++request;
+      if (!input.checked) setStatsConsent(ACCOUNT, false);
+      try {
+        const response = await api(endpoint, { method: "POST", quiet: true, body: { account: ACCOUNT, enabled: input.checked } });
+        if (response.account !== ACCOUNT || response.enabled !== input.checked) throw new Error();
+        setStatsConsent(ACCOUNT, response.enabled);
+        if (!signal.aborted && !incognito.on) {
+          input.disabled = false;
+          if (!card.hidden) void load();
+        }
+      } catch {
+        if (!signal.aborted && !incognito.on) failed(control);
+      }
+    };
+  }
+  async function load() {
+    const id = ++request;
+    await modeReady;
+    if (signal.aborted || id !== request) return;
+    data = null;
+    if (!ACCOUNT || incognito.on) {
+      control.replaceChildren();
+      root.innerHTML = note(incognito.on ? l("Statistiche sospese in incognito.", "Statistics paused in incognito mode.")
+        : l("Accedi per consultare le statistiche dell’account.", "Sign in to view account statistics."));
+      return;
+    }
+    const reportVisible = !card.hidden;
+    if (reportVisible && !root.querySelector("[data-stat-report]")) {
+      root.innerHTML = '<div class="sx-subnav">' + tabs.map((text, i) =>
+        '<button aria-pressed="' + (i === tab) + '">' + text + '</button>').join("") + '</div>'
+        + '<label class="sx-row"><b>' + l("Periodo", "Period") + '</b><span class="sx-sel"><select data-stat-period>'
+        + Object.entries(periods).map(([key, text]) => '<option value="' + key + '">' + text + '</option>').join("")
+        + '</select>' + icon("down", "sm") + '</span></label><div data-stat-report aria-live="polite"></div>';
+      const buttons = root.querySelectorAll(".sx-subnav button");
+      buttons.forEach((button, i) => button.onclick = () => {
+        tab = i;
+        buttons.forEach((b, j) => b.setAttribute("aria-pressed", String(j === tab)));
+        show();
+      });
+      const select = root.querySelector("select");
+      select.value = period;
+      select.onchange = () => { period = select.value; void load(); };
+    }
+    const target = reportVisible ? root.querySelector("[data-stat-report]") : control;
+    if (reportVisible) target.innerHTML = note(l("Caricamento…", "Loading…"));
+    try {
+      if (reportVisible) await flushStats();
+      const result = await api(endpoint + (reportVisible ? "?period=" + period : "?control=1"), { quiet: true, signal });
+      if (signal.aborted || id !== request) return;
+      if (result?.account !== ACCOUNT || typeof result.enabled !== "boolean" || (reportVisible && result.period !== period)) throw new Error();
+      setStatsConsent(ACCOUNT, result.enabled);
+      privacy(result.enabled);
+      if (reportVisible) { data = result; show(); }
+    } catch {
+      if (!signal.aborted && id === request) failed(target);
+    }
+  }
+  const observer = new MutationObserver(() => { if (!card.hidden) void load(); });
+  observer.observe(card, { attributes: true, attributeFilter: ["hidden"] });
+  addEventListener("incognito-change", load, { signal });
+  cleanup.push(() => { controller.abort(); observer.disconnect(); });
+  void load();
+}

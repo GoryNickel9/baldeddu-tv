@@ -5,8 +5,17 @@ import { label as l } from "./dearrow.js";
 export const categoryName = id => ({ funny: l("Divertente","Funny"), creative: l("Creativo","Creative"),
   clever: l("Ingegnoso","Clever"), descriptive: l("Descrittivo","Descriptive"), other: l("Altro","Other") })[id];
 
-export function daControls({ tog, row, sel }) {
-  const html = options.map(([key, value, it, en, subIt, subEn, choices]) => {
+const parts = [
+  ["titles", ["daTitles", "daCrowd", "daFormat", "daFormatOriginal", "daFormatCustom", "daEmoji", "daUntranslated", "daLines"]],
+  ["thumbs", ["dearrowThumbs", "daFallback", "daAvatar", "daNoAB", "daSaturation", "daService"]],
+  ["community", ["daCasual", "daCasualThumb", "daCasualFormat", "daRemember", "daPrivateVotes"]],
+  ["advanced", ["daOriginal", "daHide", "daHover", "daAlways", "daDataServer", "daThumbServer"]],
+];
+
+export function daControls({ tog, row, sel, thumbnailSwitch }) {
+  function control(id) {
+    if (id === "dearrowThumbs") return thumbnailSwitch;
+    const [key, , it, en, subIt, subEn, choices] = options.find(([name]) => name === id);
     const title = l(it, en), sub = l(subIt, subEn) || "";
     if (choices) return row(title, sel(key, choices.map(([k,a,b]) => [k,l(a,b)])), sub, "wide da-choice");
     if (key === "daSaturation") return row(title,
@@ -18,19 +27,31 @@ export function daControls({ tog, row, sel }) {
       categories.map(c => row(categoryName(c), '<input type="number" min="1" max="100" data-da-category="' + c + '" value="' +
         +(s.daThresholds?.[c] ?? 1) + '">')).join("") + '</details>';
     return tog(key, title, sub);
-  }).join("");
-  return '<fieldset class="da-options">' + html + '</fieldset>';
+  }
+  return parts.map(([id, keys]) =>
+    `<fieldset class="da-options sx-panel" id="sx-dearrow-${id}" hidden${s.dearrow ? "" : " disabled"}>${keys.map(control).join("")}</fieldset>`
+  ).join("");
 }
 
-export function setupDeArrow(page) {
-  const group = page.querySelector(".da-options");
+export function setupDeArrow(page, signal) {
+  const group = page.querySelector("#sx-dearrow");
+  const master = group.querySelector('[data-k="dearrow"]');
+  const hide = group.querySelector('[data-k="hideThumbs"]');
+  const general = group.querySelector('[data-part="general"]');
   function sync() {
-    group.disabled = !s.dearrow;
-    page.querySelector('[data-k="dearrowThumbs"]').disabled = !s.dearrow;
+    master.checked = s.dearrow;
+    hide.checked = s.hideThumbs;
+    hide.disabled = s.dearrow;
+    for (const field of group.querySelectorAll(".da-options")) field.disabled = !s.dearrow;
+    for (const b of group.querySelectorAll("[data-part]")) b.disabled = b !== general && !s.dearrow;
+    if (!s.dearrow && general.getAttribute("aria-pressed") === "false") general.click();
   }
   sync();
-  page.querySelector('[data-k="dearrow"]').addEventListener("change", () => queueMicrotask(sync));
+  addEventListener("settings", ({detail}) => {
+    if (detail === "dearrow" || detail === "hideThumbs") sync();
+  }, {signal});
   group.addEventListener("click", e => {
+    if (!s.dearrow) return;
     const { saveDa, resetDa } = e.target.dataset;
     const k = saveDa || resetDa;
     if (!k) return;
@@ -41,6 +62,7 @@ export function setupDeArrow(page) {
     toast(l("Salvato", "Saved"));
   });
   group.addEventListener("change", e => {
+    if (!s.dearrow) return;
     const t = e.target, c = t.dataset.daCategory;
     if (t.type !== "number") return;
     t.value = Math.max(+t.min, Math.min(+t.max, Math.round(+t.value)));

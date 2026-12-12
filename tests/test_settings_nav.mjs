@@ -61,3 +61,15 @@ for (const group of tabs) {
   assert.deepEqual(active, [group.buttons.at(-1)]);
   assert.deepEqual(group.buttons.filter(b => !panels["#"+b.dataset.part].hidden), active);
 }
+
+const locked = tabs[0].buttons[2];
+locked.disabled = true;
+setupSubnav(groups);
+assert.equal(tabs[0].buttons[0]["aria-pressed"], "true");
+locked.onclick();
+assert.equal(locked["aria-pressed"], "false");
+assert.equal(panels["#personal"].hidden, true);
+history.state = null;
+window.location.hash = "#sx-dearrow-advanced";
+setupSettingsNav(page);
+assertOnly("dearrow");

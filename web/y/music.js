@@ -1,6 +1,7 @@
 // Music: the apps' Music tab on the web. Albums and artists from YouTube Music, songs from YouTube,
 // lyrics from LRCLIB, all through this server (/api/p/yt/music/*). Sound only: an <audio> element with
 // Shaka leaving the video streams out, so a song plays like in a music app and keeps going on a locked phone.
+import { trackMedia } from "./stats-events.js";
 import { $, $$, esc, icon, api, local, toast, thumb, fmtTime, el, IPHONE, siteName, modeReady, settings, incognito } from "./util.js";
 import { player, navigate, popup, mi, videoInfoFast } from "./core.js";
 import { sound } from "./sound.js";
@@ -58,6 +59,7 @@ audio.preload = "auto";
 const MP = { queue: [], i: -1, orig: null, shuffle: false, repeat: local.get("music.repeat", "off"), sp: null, from: "",
   radioFor: "", lyrics: null, lyricsFor: "", tab: local.get("music.tab", "queue"), open: false };
 const cur = () => MP.queue[MP.i];
+trackMedia(audio, () => ({ id: cur()?.id, kind: "music", channel: cur()?.artistId, name: cur()?.artist }));
 let seq = 0;
 // the sound: this song's loudness, the effects, and a level for fading (between songs, the sleep timer)
 const snd = sound(audio, "music");

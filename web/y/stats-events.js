@@ -1,0 +1,150 @@
+// The queue belongs to one signed-in page. Never persist it in shared browser storage.
+const endpoint = "/api/p/yt/stats";
+const pending = [], trackers = [];
+let account = "", allowed = false, incognito, activeBatch, sending, generation = 0;
+
+export function statsEnabled() {
+  return !!account && allowed && !incognito.on;
+}
+
+export function recordStat(event) {
+  if (!statsEnabled() || pending.length >= 300) return false;
+  pending.push(event);
+  if (pending.length === 100) void flushStats();
+  return true;
+}
+
+export function setStatsConsent(user, enabled) {
+  if (user !== account || !user) return;
+  generation++;
+  allowed = enabled === true && !incognito.on;
+  if (!allowed) {
+    pending.length = 0;
+    activeBatch = null;
+    trackers.forEach(t => t.reset());
+  }
+}
+
+async function checkConsent() {
+  const request = ++generation;
+  if (!account || incognito.on) return;
+  try {
+    const response = await fetch(endpoint + "?control=1", { cache: "no-store" });
+    const data = response.ok && await response.json();
+    if (request === generation) setStatsConsent(account, data && data.account === account && data.enabled);
+  } catch { /* No collection until the account has been verified. */ }
+}
+
+async function send() {
+  while (statsEnabled() && (activeBatch || pending.length)) {
+    if (!activeBatch) {
+      const batch = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, "0")).join("");
+      activeBatch = { body: JSON.stringify({ account, batch, events: pending.splice(0, 100) }), attempts: 0 };
+    }
+    const current = activeBatch;
+    current.attempts++;
+    try {
+      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: current.body, keepalive: true });
+      if (current !== activeBatch) return;
+      if ([401, 403].includes(response.status)) return setStatsConsent(account, false);
+      if (!response.ok) throw new Error("Statistics unavailable");
+      const data = await response.json();
+      if (current !== activeBatch) return;
+      activeBatch = null;
+      if (data.account !== account || !data.enabled) return setStatsConsent(account, false);
+    } catch {
+      // Retrying the identical batch prevents counting it twice after an interrupted response.
+      if (current === activeBatch && current.attempts >= 3) activeBatch = null;
+      return;
+    }
+  }
+}
+
+export function flushStats() {
+  trackers.forEach(t => t.sample());
+  if (!sending) sending = send().finally(() => { sending = null; });
+  return sending;
+}
+
+export function initAccountStats(user, privacy) {
+  if (!user || account) return;
+  account = user;
+  incognito = privacy;
+  addEventListener("incognito-change", () => {
+    setStatsConsent(user, false);
+    void checkConsent();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) void flushStats();
+    else void checkConsent();
+  });
+  addEventListener("pagehide", () => { void flushStats(); });
+  setInterval(() => { if (statsEnabled()) void flushStats(); }, 20000);
+  setInterval(() => { if (!document.hidden) void checkConsent(); }, 120000);
+  void checkConsent();
+}
+
+// Only advance while media progresses. Wall time excludes pauses, seeks and buffering.
+// The media id stays in memory and is used only to detect changes of track.
+export function mediaCounter(media, describe, accept, clock = () => performance.now()) {
+  let track, last, position, remainder = 0, complete = false, started = false, watched = 0, fraction = 0;
+  function reset() {
+    track = last = position = null;
+    remainder = watched = fraction = 0;
+    started = complete = false;
+  }
+  function sample(event) {
+    const next = describe();
+    const now = clock();
+    const type = event?.type;
+    if (track && (track.id !== next?.id || track.kind !== next?.kind)) {
+      if (started && track.kind === "shorts" && fraction < .2) accept({ kind: "shorts", skipped: 1 });
+      reset();
+    }
+    if (!next?.id) return;
+    track = next;
+    const pos = media.currentTime;
+    const stopped = ["waiting", "pause", "ended"].includes(type) || media.paused || media.ended;
+    if (media.seeking || type === "seeking" || type === "emptied" || !Number.isFinite(pos)) {
+      last = null;
+      return;
+    }
+    const moved = last !== null && last !== undefined && pos > position;
+    if (moved) {
+      // A stalled background tab cannot claim more than the time the track actually played.
+      const rate = media.playbackRate || 1;
+      const elapsed = Math.min(300, (now - last) / 1000, (pos - position) / rate);
+      remainder += elapsed;
+      watched += elapsed * rate;
+      const seconds = Math.floor(remainder);
+      const event = { kind: track.kind };
+      if (seconds > 0) { event.seconds = seconds; remainder -= seconds; }
+      if (!started) event.views = 1;
+      if (Number.isFinite(media.duration) && media.duration > 0) {
+        fraction = watched / media.duration;
+        if (!complete && fraction >= .8) event.finished = 1;
+      }
+      if (event.views || event.seconds || event.finished) {
+        if (/^UC[\w-]{22}$/.test(track.channel || "")) {
+          event.channel = track.channel;
+          event.name = Array.from(String(track.name || "").replace(/[\x00-\x1f\ud800-\udfff]/gu, " ")).slice(0, 120).join("");
+        }
+        if (accept(event)) { started = true; complete ||= !!event.finished; }
+      }
+    }
+    position = pos;
+    last = stopped || media.readyState < 2 ? null : now;
+    if (type === "ended") reset();
+  }
+  return { sample, reset };
+}
+
+export function trackMedia(media, describe) {
+  const counter = mediaCounter(media, describe, recordStat);
+  const sample = event => statsEnabled() ? counter.sample(event) : counter.reset();
+  trackers.push({ sample, reset: counter.reset });
+  for (const type of ["playing", "pause", "ended", "seeking", "seeked", "waiting", "emptied", "timeupdate"]) {
+    media.addEventListener(type, sample);
+  }
+}

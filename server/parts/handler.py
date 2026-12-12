@@ -453,6 +453,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, shorts_next(self.qs()))
         if p.endswith("/yt/home"):                   # Home ordered by the account's own scores (opt-in, home_rec)
             return self.send(*home_next(self.qs()))
+        if p == "/api/p/yt/stats":
+            return self.send(*account_stats_get(self.qs()))
         if p.endswith("/yt/rec"):
             return self.send(*rec_get())
         if p.endswith("/yt/heat"):
@@ -683,6 +685,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "Not available on public instances"})
         if p == "/api/p/yt/preferences":
             return self.send(*sync_preferences(body))
+        if p == "/api/p/yt/stats":
+            return self.send(*account_stats_post(body))
         if p.endswith("/yt/export"):
             name, ctype, data = ytlib_export(str(body.get("format", "")), (body.get("lib") if isinstance(body.get("lib"), dict) else {})
                                              if PUBLIC_MODE or guest() or isinstance(body.get("lib"), dict) else None)

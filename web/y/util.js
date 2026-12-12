@@ -61,7 +61,7 @@ export const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
 export const IPAD = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 import { defaults as daDefaults } from "./dearrow-policy.js";
-import { startPreferenceSync } from "./preferences.js";
+import { enforceHiddenOriginals, startPreferenceSync } from "./preferences.js";
 const DEFAULTS = {
   ...daDefaults,
   lang: "auto",           // interface language: auto = the browser's
@@ -127,9 +127,14 @@ if (SET.theme === "system" || SET.theme === "spatial-light" || SET.look != null 
 // nothing set in this browser yet: the server's defaults for new devices apply once they arrive (#245)
 let FIRST = true;
 try { FIRST = localStorage.getItem("yt.settings") == null; } catch { }
-export const settings = new Proxy({ ...DEFAULTS, ...SET }, {
+const initialSettings = enforceHiddenOriginals({ ...DEFAULTS, ...SET });
+if (!FIRST && initialSettings.hideThumbs !== SET.hideThumbs) {
+  try { localStorage.setItem("yt.settings", JSON.stringify({ ...SET, hideThumbs: initialSettings.hideThumbs })); } catch { }
+}
+export const settings = new Proxy(initialSettings, {
   set(o, k, v) {
     o[k] = v;
+    enforceHiddenOriginals(o);
     try { localStorage.setItem("yt.settings", JSON.stringify(o)); } catch { }
     dispatchEvent(new CustomEvent("settings", { detail: k }));
     return true;
@@ -202,6 +207,7 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
 // Public instances (server started with HT_PUBLIC_MODE=1) keep each visitor's library in their own
 // browser (locallib.js); the server only fetches feeds and parses imports for them.
 export let PUBLIC = false;
+export let ACCOUNT = "";
 // watching without an account on a server with accounts (HT_GUESTS): the library stays in this browser too
 export let GUEST = false;
 export let SERVER_MAX_H = Infinity;     // the operator's quality cap (HT_MAX_HEIGHT), to save bandwidth
@@ -230,6 +236,8 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
     LINKS = Array.isArray(h.links) ? h.links : [];
     LOGO = typeof h.logo === "string" ? h.logo : "";
     if (FIRST && h.defaults && typeof h.defaults === "object") {
+      // Apply the master switch first, regardless of the order of the JSON keys.
+      if (typeof h.defaults.dearrow === "boolean") settings.dearrow = h.defaults.dearrow;
       for (const [k, v] of Object.entries(h.defaults)) {
         if (k === "theme" && !["light", "dark", "spatial"].includes(v)) continue;
         if (k in DEFAULTS && settings[k] !== v) settings[k] = v;
@@ -247,7 +255,10 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
         PUBLIC = PUBLIC || GUEST;
       }
       SERVER_SETTINGS = m.settings === "ok" || m.settings === "password";
-      if (m.accounts && m.user && !PUBLIC) startPreferenceSync(m.user, settings, local, api);
+      if (m.accounts && m.user && !PUBLIC) {
+        ACCOUNT = m.user;
+        startPreferenceSync(ACCOUNT, settings, local, api);
+      }
     }, () => { });
   })
   .then(() => {
@@ -583,6 +594,7 @@ export const incognito = {
     try { on ? sessionStorage.setItem("yt.incognito", "1") : sessionStorage.removeItem("yt.incognito"); } catch { }
     document.documentElement.classList.toggle("incognito", !!on);
     document.getElementById("incog")?.toggleAttribute("hidden", !on);
+    dispatchEvent(new Event("incognito-change"));
   },
 };
 export const icon = (n, cls = "") => {

@@ -27,7 +27,7 @@ class SharedPreferences(unittest.TestCase):
         self.exchange(seed={"autoplay": True, "dearrow": True})
         self.exchange(changes={"dearrow": False})
         self.assertEqual(self.exchange(changes={"quality": "1080"}), {
-            "autoplay": False, "dearrow": False, "quality": "1080"})
+            "autoplay": False, "dearrow": False, "hideThumbs": True, "quality": "1080"})
         ts._req.user = "bob"
         self.assertEqual(self.exchange(), {})
         self.assertEqual(ts.sync_preferences({"account": "alice"})[0], 403)
@@ -38,6 +38,12 @@ class SharedPreferences(unittest.TestCase):
                                changes={"breakMinutes": 45, "dailyMinutes": 90, "hideComments": True})
         self.assertEqual(values, {"homeMusic": False, "homeStart": "recent", "homeFocused": True,
                                   "breakMinutes": 45, "dailyMinutes": 90, "hideComments": True})
+
+    def test_dearrow_locks_originals_in_legacy_writes(self):
+        self.assertTrue(self.exchange(seed={"dearrow": True, "hideThumbs": False})["hideThumbs"])
+        self.assertTrue(self.exchange(changes={"hideThumbs": False})["hideThumbs"])
+        self.assertTrue(self.exchange(changes={"dearrow": False})["hideThumbs"])
+        self.assertFalse(self.exchange(changes={"hideThumbs": False})["hideThumbs"])
 
     def test_glass_theme_and_legacy_preferences(self):
         self.assertEqual(self.exchange(seed={"theme": "spatial", "ambient": False}), {"theme": "spatial"})

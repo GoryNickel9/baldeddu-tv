@@ -25,3 +25,19 @@ assert.equal(s.theme, "dark");
 assert.equal(s.serverPass, "secret");
 assert.deepEqual(changed.sort(), ["dearrow", "quality", "theme"]);
 assert.deepEqual(preferenceRequest("alice", sharedSettings(s), baseline).changes, { speed: 2 });
+
+// An older client can upload an inconsistent pair. Keep the original hidden
+// and repair the server snapshot without overwriting an unrelated change.
+const legacy = { dearrow: false, hideThumbs: false };
+const before = sharedSettings(legacy);
+const migrated = mergePreferences(legacy, before, { dearrow: true, hideThumbs: false });
+assert.deepEqual(legacy, { dearrow: true, hideThumbs: true });
+assert.deepEqual(preferenceRequest("alice", sharedSettings(legacy), migrated.baseline).changes, { hideThumbs: true });
+mergePreferences(legacy, sharedSettings(legacy), { dearrow: false, hideThumbs: false });
+assert.deepEqual(legacy, { dearrow: false, hideThumbs: false });
+mergePreferences(legacy, sharedSettings(legacy), { hideThumbs: true });
+assert.deepEqual(legacy, { dearrow: false, hideThumbs: true });
+const inFlight = sharedSettings(legacy);
+legacy.dearrow = true;
+mergePreferences(legacy, inFlight, { dearrow: false, hideThumbs: false });
+assert.deepEqual(legacy, { dearrow: true, hideThumbs: true });

@@ -2,6 +2,7 @@ import { settings, thumb, api, local, incognito, PUBLIC, esc } from "./util.js";
 import { $t, LANG } from "./i18n.js";
 import { sha256Prefix } from "./sha256.js";
 import { serverAddress, defaults, presentation, pickBranding } from "./dearrow-policy.js";
+import { recordStat } from "./stats-events.js";
 export { pickBranding };
 
 const prefixes = new Map(), applied = new WeakMap(), original = new Set();
@@ -142,6 +143,9 @@ export function remoteThumb(id, sec, s = settings, watch = location.pathname ===
 // least 720p. Avatars and the three fixed YouTube frames have their own sizes.
 async function serverFrame(node, state, url, kind = "frame") {
   if (!current(node, state)) return;
+  // A cache miss followed by a local extraction is one replacement attempt.
+  if (state.countedAttempt === undefined)
+    state.countedAttempt = recordStat({ kind: "features", attempts: 1 });
   const frame = new Image();
   frame.className = "da-frame";
   frame.alt = "";
@@ -158,6 +162,7 @@ async function serverFrame(node, state, url, kind = "frame") {
   state.img.after(frame);
   hideSlot(node, state.img, false);
   node.classList.remove?.("da-frame-pending");
+  if (state.countedAttempt) recordStat({ kind: "features", images: 1 });
   return true;
 }
 
@@ -245,9 +250,10 @@ async function want(node) {
     node.classList.add?.("da-active");
     node.style?.setProperty("--da-lines", Math.min(6, Math.max(1, s.daLines)));
     node.style?.setProperty("--da-sat", (s.dearrowThumbs ? s.daSaturation : 100) + "%");
-    if (t && result.text !== v.title) {
+    if (t && result.text !== v.title && result.text !== t.textContent) {
       t.textContent = result.text;
       t.title = $t("원래 제목: {0}", v.title);
+      recordStat({ kind: "features", titles: 1 });
     }
     if (s.daAlways || original.has(id) || s.daOriginal || result.text !== v.title || (img && (result.kind !== "original" || s.daSaturation !== 100))) compare(node, state, id);
   } catch { if (current(node, state)) restore(node); }

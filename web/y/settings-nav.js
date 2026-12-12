@@ -23,7 +23,8 @@ export function setupSettingsNav(page) {
     window.scrollTo(0, 0);
   };
   const linked = location.hash.startsWith("#sx-") ? location.hash.slice(4) : null;
-  selectCategory(history.state?.settingsCategory || linked);
+  const category = cards.find(card => linked === card.dataset.sx || linked?.startsWith(card.dataset.sx + "-"));
+  selectCategory(history.state?.settingsCategory || category?.dataset.sx);
 }
 
 export function setupSubnav(page) {
@@ -39,8 +40,11 @@ export function setupSubnav(page) {
       }
     };
     const saved = history.state?.settingsParts?.[category];
-    select(buttons.find(button => button.dataset.part === saved) || buttons[0]);
+    const initial = buttons.find(button => saved ? button.dataset.part === saved :
+      "#" + button.getAttribute("aria-controls") === window.location.hash);
+    select(initial && !initial.disabled ? initial : buttons[0]);
     for (const button of buttons) button.onclick = () => {
+      if (button.disabled) return;
       select(button);
       const parts = { ...history.state?.settingsParts, [category]: button.dataset.part };
       history.replaceState({ ...history.state, settingsParts: parts }, "");

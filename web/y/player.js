@@ -10,6 +10,7 @@ import { sha256Prefix } from "./sha256.js";
 import { installDashCapabilities } from "./dash-capabilities.js";
 import { SPEEDS, startRate, isPick } from "./speed.js";
 import { thumbSlot } from "./dearrow.js";
+import { recordStat } from "./stats-events.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const SB_CATS = {
@@ -24,6 +25,19 @@ export { SB_CATS };
 // poll() is asked again every few seconds until done, so the cues can grow while they are being made.
 export const captionSources = ((window.tubehaus ||= {}).captionSources ||= []);
 const HIGHLIGHT = "poi_highlight", HIGHLIGHT_COLOR = "#ff1684";
+
+// Only the remaining part of the segment that the player actually skipped.
+// A point-of-interest jump is a navigation action, not saved sponsor time.
+export function sponsorSeconds(segment, before, after) {
+  if (segment.cat === HIGHLIGHT || before < segment.start) return 0;
+  const delta = Math.round(Math.min(segment.end, after) - before);
+  return Number.isFinite(delta) ? Math.min(36000, Math.max(0, delta)) : 0;
+}
+
+function recordSkip(segment, before, after) {
+  const sponsor = sponsorSeconds(segment, before, after);
+  if (sponsor) recordStat({ kind: "features", sponsor });
+}
 
 // ---------------------------------------------------------------- captions (WebVTT)
 function vttTime(s) {
@@ -1043,7 +1057,14 @@ export class Player {
     on(".ytp-unmute", () => this.unmute());
     on(".ytp-livebadge", () => this.seek(this.range()[1]));
     on(".ytp-chap", () => this.on.chapters?.());
-    on(".ytp-skipbtn", () => { const s = this.pendingSkip; if (s) { this.seek(s.cat === HIGHLIGHT ? s.start : s.end); this.skipped.add(s); } });
+    on(".ytp-skipbtn", () => {
+      const s = this.pendingSkip;
+      if (!s) return;
+      const before = v.currentTime;
+      this.seek(s.cat === HIGHLIGHT ? s.start : s.end);
+      this.skipped.add(s);
+      recordSkip(s, before, v.currentTime);
+    });
     const sl = this.q(".ytp-volbar input");
     sl.addEventListener("input", () => { v.volume = +sl.value; v.muted = +sl.value === 0; });
     sl.addEventListener("click", (e) => e.stopPropagation());
@@ -1565,6 +1586,7 @@ export class Player {
     if (auto && !this.skipped.has(s) && !v.paused) {
       this.skipped.add(s);
       v.currentTime = s.end;
+      recordSkip(s, t, v.currentTime);
       toast(`${$t("{0} 건너뜀", SB_CATS[s.cat]?.[0] || $t("구간"))}`, $t("실행취소"), () => { v.currentTime = s.start; });
       btn.classList.remove("show");
       return;

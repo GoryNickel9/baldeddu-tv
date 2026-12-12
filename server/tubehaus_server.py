@@ -23,7 +23,7 @@ import os as _os
 PARTS = (
     "base", "video_cache", "hls", "logs_caches", "translate", "captions_ytdlp",
     "live_pull", "warp", "library", "preferences", "import_export", "rec_words", "shorts_rec", "home_rec",
-    "rec_profile", "rec_personal", "rec_mix", "topics",
+    "rec_profile", "rec_personal", "rec_mix", "account_stats", "topics",
     "engine", "engine_text", "engine_video", "engine_tv", "engine_search_channels", "engine_playlists_comments",
     "engine_trending_cache", "googlevideo", "images", "music", "lyrics", "replayed_dearrow", "dearrow_frames",
     "feed", "offline_save", "saved", "tv_party", "live_captions", "doctor",

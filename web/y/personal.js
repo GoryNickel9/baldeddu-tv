@@ -5,9 +5,8 @@ const on = (el, selector, fn) => {
   by(el, selector).onclick = fn;
 };
 const pretty = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
-const ratio = (x, y) => (y ? Math.round(((x || 0) * 100) / y) + "%" : "—");
 
-export function mountPersonal(parent, initial, { stats, lang, save, notify, escape, confirm }) {
+export function mountPersonal(parent, initial, { clear, lang, save, notify, escape, confirm }) {
   if (!initial.personal || by(parent, "[data-personal]")) return;
   const tr = text(lang);
   const card = document.createElement("section");
@@ -54,18 +53,6 @@ export function mountPersonal(parent, initial, { stats, lang, save, notify, esca
      <div data-topics></div><div style="${css};justify-content:space-between;margin-top:12px">${btn("back", tr("Indietro", "Back"))}<span data-pages></span>${btn("next", tr("Avanti", "Next"))}</div>`,
     ) +
     '<div role="status" data-pref-message style="font-size:13px"></div>';
-  const activity = document.createElement("section");
-  activity.innerHTML =
-    block(
-      "activity",
-      tr("Statistiche locali · 48 ore", "Local statistics · 48 hours"),
-      tr(
-        "Ore mobili, compresa quella corrente. Una scheda conta dopo 1,5 secondi visibile almeno al 60% o quando la apri. La navigazione in incognito è esclusa.",
-        "Rolling hourly totals including this hour. Cards count after 1.5 seconds at least 60% visible, or when opened. Incognito browsing is excluded.",
-      ),
-      `<div data-metrics></div><div style="${css};justify-content:flex-end">${btn("clear", tr("Azzera statistiche ed esposizioni", "Clear statistics and impressions"))}</div>`,
-    );
-  by(activity, "details").open = true;
   const kind = by(card, "[data-kind]"),
     term = by(card, "[data-term]");
   const controls = [...card.querySelectorAll("[data-pref]")];
@@ -86,32 +73,11 @@ export function mountPersonal(parent, initial, { stats, lang, save, notify, esca
       }
     }
   }
-  function metrics() {
-    const s = model.stats;
-    const rows = [
-      [tr("Video mostrati in Home", "Home impressions"), s.shown || 0],
-      [tr("Aperti dalla Home", "Opened from Home"), ratio(s.opened, s.shown)],
-      [tr("Già proposti", "Repeated suggestions"), ratio(s.repeat, s.shown)],
-      [tr("Probabile italiano in Home", "Likely Italian on Home"), ratio(s.italian, s.shown)],
-      [tr("Canali distinti in Home", "Distinct Home channels"), s.channels],
-      [tr("Video lunghi · quota media vista", "Long videos · mean watched"), ratio(s.longPercent, (s.longViews || 0) * 100)],
-      [tr("Video lunghi visti almeno all’80%", "Long videos watched at least 80%"), ratio(s.longComplete, s.longViews)],
-      [tr("Shorts visti almeno all’80%", "Shorts watched at least 80%"), ratio(s.shortComplete, s.shortViews)],
-      [tr("Shorts saltati", "Shorts skipped"), ratio(s.swipes, s.shortViews)],
-      [tr("Shorts visti almeno due volte di seguito", "Shorts looped at least twice"), s.loops || 0],
-    ];
-    by(activity, "[data-metrics]").innerHTML = rows
-      .map(
-        ([k, v]) =>
-          `<div class="sx-row" style="padding:7px 0;min-height:38px"><span>${k}</span><b>${escape(String(v))}</b></div>`,
-      )
-      .join("");
-  }
   const action = async (payload) => {
     if (busy) return;
     busy = true;
-    for (const section of [card, activity]) section.setAttribute("aria-busy", "true");
-    by(activity, "[data-do=clear]").disabled = true;
+    card.setAttribute("aria-busy", "true");
+    clear.disabled = true;
     for (const el of card.querySelectorAll("button,input,select")) el.disabled = true;
     try {
       const result = await save({ personal: payload });
@@ -122,7 +88,6 @@ export function mountPersonal(parent, initial, { stats, lang, save, notify, esca
         term.value = "";
         offset = 0;
       }
-      metrics();
       notify(tr("Preferenze aggiornate", "Preferences updated"));
       setText("[data-pref-message]", "");
     } catch (e) {
@@ -130,8 +95,8 @@ export function mountPersonal(parent, initial, { stats, lang, save, notify, esca
       setText("[data-pref-message]", e.message);
     } finally {
       busy = false;
-      for (const section of [card, activity]) section.removeAttribute("aria-busy");
-      by(activity, "[data-do=clear]").disabled = false;
+      card.removeAttribute("aria-busy");
+      clear.disabled = false;
       for (const el of card.querySelectorAll("button,input,select")) el.disabled = false;
       topics();
     }
@@ -201,15 +166,14 @@ export function mountPersonal(parent, initial, { stats, lang, save, notify, esca
       ),
     }),
   );
-  on(activity, "[data-do=clear]", async () => {
-    if (await confirm(tr("Azzerare le statistiche e le esposizioni?", "Clear statistics and impressions?")))
+  clear.hidden = false;
+  clear.onclick = async () => {
+    if (await confirm(tr("Azzerare le esposizioni e le metriche dei consigli delle ultime 48 ore?", "Clear impressions and recommendation metrics for the last 48 hours?")))
       action({ action: "clear" });
-  });
+  };
   renderControls();
   topics();
-  metrics();
   parent.append(card);
-  stats.append(activity);
 }
 
 // Attach to the Home grid only. Offscreen render, preloading and a hidden tab do not count.

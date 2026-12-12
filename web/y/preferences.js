@@ -12,6 +12,13 @@ const keys = `
 `.trim().split(/\s+/);
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// DeArrow only substitutes for a hidden original. Turning it off leaves the
+// independent "hide thumbnails" choice editable and never enables DeArrow.
+export function enforceHiddenOriginals(values) {
+  if (values.dearrow && !values.hideThumbs) values.hideThumbs = true;
+  return values;
+}
+
 export function sharedSettings(s) {
   const values = Object.fromEntries(keys.filter(k => s[k] !== undefined).map(k => [k, s[k]]));
   if (s.lang === "auto") delete values.lang;
@@ -19,7 +26,7 @@ export function sharedSettings(s) {
   values.daThresholds = s.daThresholds || {};
   const { eq = false, gains = Array(10).fill(0), width = 100, balance = 0, night = false } = s.fx || {};
   values.fx = { eq, gains, width, balance, night };
-  return values;
+  return enforceHiddenOriginals(values);
 }
 
 export function preferenceRequest(account, snapshot, baseline) {
@@ -39,14 +46,17 @@ export function mergePreferences(settings, sent, received) {
   const changed = [];
   for (const key of Object.keys(sent)) {
     if (!Object.hasOwn(received, key)) continue;
-    const value = received[key];
-    baseline[key] = value;
+    baseline[key] = received[key];
+    // dearrow is merged before hideThumbs. Preserve the actual server baseline
+    // so that a legacy inconsistent pair is corrected on the next exchange.
+    const value = key === "hideThumbs" && settings.dearrow ? true : received[key];
     // Keep edits made while the request was in flight for the next upload.
     if (same(now[key], sent[key]) && !same(now[key], value)) {
       settings[key] = key === "fx" ? { ...value, preset: "custom" } : value;
       changed.push(key);
     }
   }
+  enforceHiddenOriginals(settings);
   return { baseline, changed };
 }
 

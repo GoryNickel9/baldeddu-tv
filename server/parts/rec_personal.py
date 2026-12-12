@@ -226,10 +226,7 @@ def _personal_watch(state, x, now):
             del p["channels"][next(iter(p["channels"]))]
 
 
-def _personal_state(d):
-    result = _rec_state(d)
-    if FORMAT_KEY not in d:
-        return result
+def _personal_metrics(d):
     p = d.get(PERSONAL_SCOPE, {})
     stats, authors = {}, set()
     for hour, values in p.get("daily", {}).items():
@@ -241,6 +238,15 @@ def _personal_state(d):
             else:
                 _personal_bump(stats, key, value)
     stats["channels"] = len(authors)
+    return stats
+
+
+def _personal_state(d):
+    result = _rec_state(d)
+    if FORMAT_KEY not in d:
+        return result
+    p = d.get(PERSONAL_SCOPE, {})
+    stats = _personal_metrics(d)
     choices = {}
     for kind in ("long", "short"):
         kw = _format_for(d, kind)["kw"]
