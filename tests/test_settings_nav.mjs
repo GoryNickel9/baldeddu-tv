@@ -73,3 +73,11 @@ history.state = null;
 window.location.hash = "#sx-dearrow-advanced";
 setupSettingsNav(page);
 assertOnly("dearrow");
+
+// An admin link or saved state must not expose a panel absent for this account.
+window.location.hash = "#sx-admin";
+setupSettingsNav(page);
+assertOnly("look");
+history.state = { settingsCategory: "admin" };
+setupSettingsNav(page);
+assertOnly("look");

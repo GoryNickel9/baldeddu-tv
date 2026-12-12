@@ -2062,9 +2062,7 @@ html[dir="rtl"].tv body[data-route="watch"] { padding-right: 0; }
 /* DeArrow controls and local storyboard crop */
 /* Home and content settings */
 .sx .sx-heading { margin: 0; padding-block: 18px 10px; font-size: 15px; color: var(--fg); }
-.sx .sx-advanced summary { cursor: pointer; font-weight: 650; padding-block: 18px; }
-.sx .sx-advanced > summary::marker { color: var(--fg2); }
-.sx [data-profile-slot]:empty, .sx .sx-advanced[hidden] { display: none; }
+.sx [data-profile-slot]:empty { display: none; }
 :is(#sx-home, #sx-content) .sx-tx { max-width: 100%; overflow-wrap: anywhere; }
 :is(#sx-home, #sx-content) .sx-sel select { max-width: 100%; }
 :is(#sx-home, #sx-content) .sx-sel { max-width: 100%; }
@@ -2072,7 +2070,7 @@ html[dir="rtl"].tv body[data-route="watch"] { padding-right: 0; }
 .sx [data-advanced-slot] :is(button,input,select) { max-width: 100%; }
 .sx [data-advanced-slot] .sx-range { max-width: 100%; }
 .sx [data-advanced-slot] .sx-range input { min-width: 0; }
-.sx [data-advanced-slot] .sx-row { flex-wrap: wrap; }
+.sx [data-advanced-slot] .sx-row:has(.sx-range) { flex-wrap: wrap; }
 @media (min-width: 641px) {
   :is(#sx-home, #sx-content) .sx-row.wide > .sx-tx { flex: 1 1 260px; }
 }
@@ -2129,7 +2127,22 @@ html[dir="rtl"].tv body[data-route="watch"] { padding-right: 0; }
 .sx .sx-panel[hidden] { display: none; }
 .sx-rows > .sx-panel { border: 0; }
 .sx-panel > * + * { border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
-.sx .sx-advanced [data-advanced-slot] { padding-block-end: 14px; }
+#sx-data-personal [data-panel] > summary { cursor: pointer; padding: 16px 0; font-size: 15px; font-weight: 650; }
+#sx-data-personal [data-panel] > summary::marker { color: var(--fg2); }
+#sx-data-personal [data-panel] + :is([data-panel], [data-personal]) { border-top: 1px solid var(--line); }
+#sx-data-personal [data-advanced-slot][hidden] + details { border-top: 0; }
+#sx-data-personal .sx-heading + .sx-row { padding-top: 0; }
+:is(#sx-admin, #sx-data-personal) .sx-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+:is(#sx-admin, #sx-data-personal) .sx-tile { overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  #sx-data-personal .sx-row { gap: 8px; }
+  #sx-data-personal .sx-range { width: 100%; }
+  #sx-data-personal .sx-range input { flex: 1; }
+  :is(#sx-admin, #sx-data-personal) .sx-tile { flex-direction: row; align-items: center; min-height: 64px; }
+}
+@media (max-width: 380px) {
+  #sx-data-personal [data-do="add"] { width: 100%; }
+}
 .card .ai-notice { color: var(--fg2); }
 .card .tx > .watched-badge { position: static; margin-top: 6px; }
 @media (max-width: 560px) {

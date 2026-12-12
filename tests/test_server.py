@@ -936,7 +936,9 @@ class RecProfile(unittest.TestCase):
             self.assertNotIn(ts.SHORTS, ts.home_tired, kw)
 
     def test_learned_counts(self):
-        ts.jsave(ts.SHORTS, {"ch": {self.CAT: 1.0, self.DOG: -1.0}, "kw": {"a": 1.0, "b": 2.0, "c": -1.0}})
+        # Only positive topics count. The preposition "a" is filtered, even on old profiles.
+        ts.jsave(ts.SHORTS, {"ch": {self.CAT: 1.0, self.DOG: -1.0},
+                              "kw": {"pasta": 1.0, "calcio": 2.0, "borsa": -1.0, "a": 1.0}})
         self.assertEqual(ts.rec_get(), (200, {"learn": True, "home": False, "learned": {"channels": 1, "keywords": 2}}))
 
     def test_never_for_guests_or_public_visitors(self):

@@ -41,7 +41,6 @@ export function setupDeArrow(page, signal) {
   function sync() {
     master.checked = s.dearrow;
     hide.checked = s.hideThumbs;
-    hide.disabled = s.dearrow;
     for (const field of group.querySelectorAll(".da-options")) field.disabled = !s.dearrow;
     for (const b of group.querySelectorAll("[data-part]")) b.disabled = b !== general && !s.dearrow;
     if (!s.dearrow && general.getAttribute("aria-pressed") === "false") general.click();

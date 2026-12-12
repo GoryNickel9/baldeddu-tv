@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mergePreferences, preferenceRequest, sharedSettings } from "../web/y/preferences.js";
+import { enforceHiddenOriginals, mergePreferences, preferenceRequest, sharedSettings } from "../web/y/preferences.js";
 
 const s = {
   lang: "auto", ambient: false, theme: "spatial", quality: "auto", speed: 1, dearrow: true, daService: "off",
@@ -41,3 +41,16 @@ const inFlight = sharedSettings(legacy);
 legacy.dearrow = true;
 mergePreferences(legacy, inFlight, { dearrow: false, hideThumbs: false });
 assert.deepEqual(legacy, { dearrow: true, hideThumbs: true });
+
+const enabled = sharedSettings(legacy);
+legacy.hideThumbs = false;
+enforceHiddenOriginals(legacy, "hideThumbs");
+assert.deepEqual(legacy, { dearrow: false, hideThumbs: false });
+assert.deepEqual(preferenceRequest("alice", sharedSettings(legacy), enabled).changes, legacy);
+
+// An older response enabling DeArrow must not cancel a newer request for originals.
+const hidingOnly = { dearrow: false, hideThumbs: true };
+const prior = sharedSettings(hidingOnly);
+hidingOnly.hideThumbs = false;
+mergePreferences(hidingOnly, prior, { dearrow: true, hideThumbs: true });
+assert.deepEqual(hidingOnly, { dearrow: false, hideThumbs: false });

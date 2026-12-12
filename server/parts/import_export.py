@@ -43,6 +43,7 @@ def ytlib_export(fmt, d=None):
         with sh_lock:
             sh = jload(_shorts_file(), {})
         sh = {k: v for k, v in sh.items() if k != "ev"} if isinstance(sh, dict) else {}   # (ev: only against counting twice)
+        _rec_filter_automatic(sh)
     body = {"format": "tubehaus-backup", "version": 1, "exported": int(time.time()), **d, "shorts": sh}
     return f"tubehaus-backup-{day}.json", "application/json", json.dumps(body, ensure_ascii=False).encode()
 
@@ -401,7 +402,7 @@ def _shorts_import(s):
     def table(k):
         return s.get(k) if isinstance(s.get(k), dict) else {}
     ch = {k: max(-SH_CAP, min(SH_CAP, float(v))) for k, v in table("ch").items() if UCID.fullmatch(k) and num(v)}
-    kw = {k: max(-SH_CAP, min(SH_CAP, float(v))) for k, v in table("kw").items() if 1 <= len(k) <= 60 and num(v)}
+    kw = {k: max(-SH_CAP, min(SH_CAP, float(v))) for k, v in table("kw").items() if 1 <= len(k) <= 60 and num(v) and not _rec_it_stop(k, stored=True)}
     seen = {k: int(v) for k, v in table("seen").items() if VID.fullmatch(k) and num(v)}
     out = {"ch": dict(sorted(ch.items(), key=lambda kv: -abs(kv[1]))[:300]),
            "kw": dict(sorted(kw.items(), key=lambda kv: -abs(kv[1]))[:500]),

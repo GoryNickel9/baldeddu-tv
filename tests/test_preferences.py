@@ -41,7 +41,9 @@ class SharedPreferences(unittest.TestCase):
 
     def test_dearrow_locks_originals_in_legacy_writes(self):
         self.assertTrue(self.exchange(seed={"dearrow": True, "hideThumbs": False})["hideThumbs"])
-        self.assertTrue(self.exchange(changes={"hideThumbs": False})["hideThumbs"])
+        self.assertEqual(self.exchange(changes={"hideThumbs": False}), {"dearrow": False, "hideThumbs": False})
+        self.assertEqual(self.exchange(changes={"hideThumbs": True}), {"dearrow": False, "hideThumbs": True})
+        self.assertTrue(self.exchange(changes={"dearrow": True})["hideThumbs"])
         self.assertTrue(self.exchange(changes={"dearrow": False})["hideThumbs"])
         self.assertFalse(self.exchange(changes={"hideThumbs": False})["hideThumbs"])
 

@@ -344,6 +344,7 @@ def rec_merge(b):
     for t, name in ((ch, "ch"), (kw, "kw"), (names, "names")):
         if t is None:
             return 400, {"error": "bad " + name}
+    kw = {k: v for k, v in kw.items() if not _rec_it_stop(k, stored=True)}
     with sh_lock:
         d = _sh_load()
         if not (d["learn"] and d["home"]):

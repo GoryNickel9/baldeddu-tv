@@ -134,7 +134,7 @@ if (!FIRST && initialSettings.hideThumbs !== SET.hideThumbs) {
 export const settings = new Proxy(initialSettings, {
   set(o, k, v) {
     o[k] = v;
-    enforceHiddenOriginals(o);
+    enforceHiddenOriginals(o, k);
     try { localStorage.setItem("yt.settings", JSON.stringify(o)); } catch { }
     dispatchEvent(new CustomEvent("settings", { detail: k }));
     return true;
@@ -223,8 +223,8 @@ export let SERVER_VERSION = "";
 export const releaseUrl = () => "https://github.com/GoryNickel9/baldeddu-tv/tree/main";
 // the server keeps videos for everyone on it (#126): the download dialog offers it, kept ones play from the server
 export let KEEP = false;
-// this person may open the server's settings page (/y/server.html): its owner, or anyone on a server without sign-in
-export let SERVER_SETTINGS = false;
+// "password" only grants access to the settings password prompt on /y/server.html.
+export let SERVER_SETTINGS = null;
 // a name may come in several languages, {"ko": "홈튜브", "en": "HomeTube"}: the interface language, else English, else the first
 export const pickName = (v) => !v || typeof v === "string" ? v || "" : String(v[LANG] ?? v.en ?? Object.values(v)[0] ?? "");
 export const siteName = () => pickName(NAME) || $t("튜브하우스");
@@ -239,6 +239,7 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
       // Apply the master switch first, regardless of the order of the JSON keys.
       if (typeof h.defaults.dearrow === "boolean") settings.dearrow = h.defaults.dearrow;
       for (const [k, v] of Object.entries(h.defaults)) {
+        if (k === "hideThumbs" && settings.dearrow) continue;
         if (k === "theme" && !["light", "dark", "spatial"].includes(v)) continue;
         if (k in DEFAULTS && settings[k] !== v) settings[k] = v;
       }
@@ -254,7 +255,7 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
         GUEST = !m.user;
         PUBLIC = PUBLIC || GUEST;
       }
-      SERVER_SETTINGS = m.settings === "ok" || m.settings === "password";
+      SERVER_SETTINGS = m.settings === "ok" || m.settings === "password" ? m.settings : null;
       if (m.accounts && m.user && !PUBLIC) {
         ACCOUNT = m.user;
         startPreferenceSync(ACCOUNT, settings, local, api);

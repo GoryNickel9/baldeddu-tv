@@ -15,7 +15,7 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
     busy = false,
     offset = 0;
   const block = (key, title, note, html) => `<details data-panel="${key}">
-    <summary style="cursor:pointer;padding:16px 0;font-weight:650;font-size:15px">${title}</summary>
+    <summary>${title}</summary>
     <div style="padding:0 0 16px"><p class="sx-note" style="margin:0 0 10px">${note}</p>${html}</div></details>`;
   const btn = (key, label) => `<button type="button" class="pill" data-do="${key}">${label}</button>`;
   const slider = (key, title) => `<label class="sx-row"><span class="sx-tx"><b>${title}</b></span>

@@ -80,8 +80,13 @@ def sync_preferences(body):
         # A new device fills missing options only. Subsequent writes replace just the edited keys.
         retained = {k: v for k, v in previous.items() if _pref_valid(k, v)}
         current = {**seed, **retained, **changes}
+        # An explicit request to show originals switches DeArrow off. Older
+        # devices can seed inconsistent values, which must not reveal originals.
         if current.get("dearrow"):
-            current["hideThumbs"] = True
+            if changes.get("hideThumbs") is False and changes.get("dearrow") is not True:
+                current["dearrow"] = False
+            else:
+                current["hideThumbs"] = True
         if current != previous:
             jsave(path, current)
     return 200, {"account": user, "values": current}

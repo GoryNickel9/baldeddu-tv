@@ -1046,9 +1046,10 @@ function recSettings(page) {
       ${sw("home", $t("맞춤 추천"), $t("일반 영상에서도 배우고 홈 화면을 취향에 맞게 정렬해요. 이 라이브러리를 쓰는 모든 기기에 적용돼요"))}
       <div data-profile-slot></div>`;
     dataRows.insertAdjacentHTML("beforeend", `
-      <details class="sx-advanced"><summary>${l("Personalizzazione avanzata","Advanced personalization")}</summary><div data-advanced-slot></div></details>
+      <section>
       <h4 class="sx-heading">${l("Gestione dati","Manage data")}</h4>
       <div class="sx-row wide"><span class="sx-tx"><b data-recn hidden></b></span><button class="pill ghost" data-recreset>${$t("추천 초기화")}</button></div>
+      </section>
       `);
     const learn = $('[data-rec="learn"]', box), home = $('[data-rec="home"]', box), n = $("[data-recn]", dataRows);
     const paint = () => {
@@ -1074,15 +1075,16 @@ function recSettings(page) {
       const profiles = $("[data-profiles]", box);
       if (profiles) $("[data-profile-slot]",box).append(profiles);
       $("[data-profile-slot]",box).hidden = !profiles;
-      const advanced = $(".sx-advanced", dataRows);
-      const slot = $("[data-advanced-slot]", advanced);
+      const slot = $("[data-advanced-slot]", dataRows);
       const clear = $("[data-clear-recs]", page);
       slot.replaceChildren();
+      slot.hidden = false;
+      slot.classList.toggle("sx-note", !(data.learn && data.home && data.personal));
       clear.hidden = true;
       clear.onclick = null;
       if (data.learn && data.home && data.personal) {
-        mountPersonal(slot, data, { ...options, clear });
         mountHomeMix(slot, data, options);
+        mountPersonal(slot, data, { ...options, clear });
       } else {
         slot.textContent = l("Attiva i consigli personali e i profili separati in Home per configurare lingue e composizione.",
           "Enable personal recommendations and separate profiles in Home to configure languages and the Home mix.");
@@ -1116,7 +1118,10 @@ function recSettings(page) {
   });
 }
 
-export function settingsPage(page) {
+export async function settingsPage(page, _match, alive = () => true) {
+  // Resolve access before building the menu, including direct #sx-admin links.
+  await modeReady;
+  if (!alive()) return;
   const S = settings;
   const sub = (t) => (t ? `<small>${t}</small>` : "");
   const sel = (k, opts) => `<span class="sx-sel"><select data-k="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(S[k]) === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select>${icon("down", "sm")}</span>`;
@@ -1222,8 +1227,8 @@ export function settingsPage(page) {
       <div id="sx-dearrow-general" class="sx-panel">
       ${tog("dearrow", "DeArrow", $t("낚시성 제목과 썸네일을 사람들이 고친 것으로 바꿔요 (dearrow.ajay.app, 영상 ID 앞 4글자만 보내요)"))}
       ${tog("hideThumbs",l("Nascondi miniature","Hide thumbnails"),
-        l("Con DeArrow attivo, le miniature originali restano nascoste. Appaiono solo le alternative disponibili.",
-          "While DeArrow is on, original thumbnails stay hidden. Only available replacements appear."))}
+        l("Con DeArrow attivo vedi solo le miniature alternative disponibili. Se disattivi questa opzione, disattivi anche DeArrow.",
+          "With DeArrow on, only available replacements appear. Turning this option off also turns off DeArrow."))}
       </div>
       ${daControls({ tog, row, sel, thumbnailSwitch: tog("dearrowThumbs", $t("DeArrow 썸네일"), $t("사람들이 고른 장면을 썸네일로 써요 (이 서버를 거쳐 받아요)")) })}`],
     ["stats", "history", l("Statistiche","Statistics"), `<div data-account-stats></div>`],
@@ -1235,10 +1240,6 @@ export function settingsPage(page) {
       ])}
       <div id="sx-data-account" class="sx-panel">
       ${PUBLIC ? `<p class="sx-note">${$t(GUEST ? "로그인하지 않았어요. 구독과 기록은 이 브라우저에만 저장돼요. 로그인하면 계정에 저장돼서 다른 기기에서도 이어져요." : "공개 서버예요. 구독과 기록은 이 브라우저에만 저장되고 서버에는 남지 않아요. 브라우저 데이터를 지우면 사라지니 가끔 내보내기로 백업해 두세요.")}</p>` : `<p class="sx-note" data-account-info>${l("La sincronizzazione delle impostazioni richiede un account.","Sign in to sync settings.")}</p>`}
-        <div class="sx-tiles">
-          <a class="sx-tile sx-server" href="/y/server.html" hidden><span class="sx-ic">${icon("gear")}</span><b>${$t("서버 설정")}</b></a>
-          <button class="sx-tile sx-defaults" hidden><span class="sx-ic">${icon("tune")}</span><b>${$t("이 설정을 새 기기의 기본값으로")}</b></button>
-        </div>
       </div>
       <div id="sx-data-history" class="sx-panel" hidden>
         <div class="sx-tiles">
@@ -1246,10 +1247,14 @@ export function settingsPage(page) {
         </div>
       </div>
       <div id="sx-data-personal" class="sx-panel" hidden>
-        <div class="sx-tiles">
-          ${tile("unhide", "replay", $t("'관심 없음' {0}개 되돌리기", state.hidden.size))}
-          ${tile("unblock", "replay", $t("숨긴 채널 {0}개 되돌리기", Object.keys(state.blockedCh).length))}
-        </div>
+        <div data-advanced-slot hidden></div>
+        <details data-panel="reset">
+          <summary>${l("Ripristina preferenze","Reset preferences")}</summary>
+          <div class="sx-tiles">
+            ${tile("unhide", "replay", $t("'관심 없음' {0}개 되돌리기", state.hidden.size))}
+            ${tile("unblock", "replay", $t("숨긴 채널 {0}개 되돌리기", Object.keys(state.blockedCh).length))}
+          </div>
+        </details>
       </div>
       <div id="sx-data-transfer" class="sx-panel" hidden>
         <div class="sx-tiles">
@@ -1267,27 +1272,24 @@ export function settingsPage(page) {
         <button class="pill ghost" data-clear-recs hidden>${l("Azzera esposizioni e metriche dei consigli (48 ore)","Clear recommendation impressions and metrics (48 hours)")}</button>
       </div>`],
   ];
+  if (SERVER_SETTINGS) sections.push(["admin", "gear", "Admin", `
+    <div class="sx-tiles">
+      <a class="sx-tile sx-server" href="/y/server.html"><span class="sx-ic">${icon("gear")}</span><b>${$t("서버 설정")}</b></a>
+      ${SERVER_SETTINGS === "ok" && !PUBLIC ? tile("sx-defaults", "tune", $t("이 설정을 새 기기의 기본값으로")) : ""}
+    </div>`]);
   page.innerHTML = `<div class="settings sx">
     <aside class="sx-nav"><h2>${$t("설정")}</h2><nav>${sections.map(([id, ic, t]) => `<button data-go="${id}" aria-controls="sx-${id}">${icon(ic)}<span>${t}</span></button>`).join("")}</nav></aside>
     <div class="sx-main">${sections.map(([id, ic, t, body]) => card(id, ic, t, body)).join("")}</div>
   </div>`;
-  // the server's settings page, for its owner (known once the server has answered)
-  modeReady.then(() => {
-    const t = $(".sx-server", page); if (t) t.hidden = !SERVER_SETTINGS;
-    // the owner: these settings are what a browser opening this server for the first time starts with (#245)
-    const dft = $(".sx-defaults", page);
-    if (dft && SERVER_SETTINGS && !PUBLIC) {
-      dft.hidden = false;
-      dft.onclick = async () => {
-        const own = ["tv", "nativeIphone", "fx", "syncPreferences"];
-        const vals = Object.fromEntries(Object.entries({ ...settings }).filter(([k, v]) => !own.includes(k) && (v === null || typeof v !== "object")));
-        try {
-          await api("/api/p/server/settings", { method: "POST", body: { values: { HT_CLIENT_DEFAULTS: vals } } });
-          toast($t("처음 여는 기기는 이 설정으로 시작해요"));
-        } catch (e) { toast(e.status === 403 ? $t("서버 설정 페이지에서 비밀번호를 넣은 뒤 다시 해 보세요") : e.message); }
-      };
-    }
-  });
+  const dft = $(".sx-defaults", page);
+  if (dft) dft.onclick = async () => {
+    const own = ["tv", "nativeIphone", "fx", "syncPreferences"];
+    const vals = Object.fromEntries(Object.entries({ ...settings }).filter(([k, v]) => !own.includes(k) && (v === null || typeof v !== "object")));
+    try {
+      await api("/api/p/server/settings", { method: "POST", body: { values: { HT_CLIENT_DEFAULTS: vals } } });
+      toast($t("처음 여는 기기는 이 설정으로 시작해요"));
+    } catch (e) { toast(e.status === 403 ? $t("서버 설정 페이지에서 비밀번호를 넣은 뒤 다시 해 보세요") : e.message); }
+  };
   const events = new AbortController();
   pageCleanup.push(() => events.abort());
   setupDeArrow(page, events.signal);

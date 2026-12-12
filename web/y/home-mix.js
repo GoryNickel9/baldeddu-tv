@@ -10,11 +10,13 @@ export function mountHomeMix(box, data, { lang, save, notify }) {
     ["discovery", tr("Canali affini da scoprire", "Similar channels to discover")],
     ["explore", tr("Esplorazione casuale", "Random picks")],
   ];
-  const section = document.createElement("section");
+  const section = document.createElement("details");
   section.dataset.homeMix = "";
+  section.dataset.panel = "mix";
   section.innerHTML = `
+    <summary>${tr("Composizione della Home", "Home mix")}</summary>
     <label class="sx-row">
-      <span class="sx-tx"><b>${tr("Composizione della Home", "Home mix")}</b>
+      <span class="sx-tx"><b>${tr("Usa le percentuali per fonte", "Set a share for each source")}</b>
       <small>${tr("Disattiva per ordinare i video senza quote. Gli Shorts restano separati.", "Turn off to rank without quotas. Shorts stay separate.")}</small></span>
       <input type="checkbox" class="sw" data-mix-enable>
     </label>

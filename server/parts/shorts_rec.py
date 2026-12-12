@@ -51,6 +51,7 @@ def _sh_load():
         # A partial profile must not prevent use of the original shared table.
         for key in (FORMAT_KEY, PERSONAL_SCOPE, "mixEnabled", "homeMix"):
             d.pop(key, None)
+    _rec_filter_automatic(d)
     return d
 
 
@@ -58,7 +59,10 @@ def _sh_tokens(title="", keywords=(), genre=""):
     """Words that describe a Short: its tags, the #hashtags in the title, its genre."""
     out = []
     for k in list(keywords or [])[:15] + re.findall(r"#([^\s#]{2,40})", title or ""):
-        k = str(k).strip().lower().lstrip("#")
+        k = str(k).strip().lstrip("#")
+        if _rec_it_stop(k):
+            continue
+        k = k.lower()
         if 2 <= len(k) <= 40 and k not in ("shorts", "short", "youtubeshorts", "viral", "fyp", "trending"):
             out.append(k)
     if genre:

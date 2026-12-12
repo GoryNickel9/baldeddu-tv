@@ -60,6 +60,9 @@ assert.equal(pickBranding({ titles: [{ original: true, votes: 1 }, { title: "Ign
 assert.equal(settings.dearrow, true);
 assert.equal(settings.hideThumbs, true);
 settings.hideThumbs = false;
+assert.equal(settings.hideThumbs, false);
+assert.equal(settings.dearrow, false);
+settings.dearrow = true;
 assert.equal(settings.hideThumbs, true);
 settings.daFallback = "original";
 initDeArrow();
@@ -201,6 +204,13 @@ settings.hideThumbs = false;
 settings.dearrow = true;
 assert.equal(settings.hideThumbs, true);
 assert.equal(slot.hidden, true);
+settings.hideThumbs = false;
+await tick();
+assert.equal(settings.dearrow, false);
+assert.equal(slot.hidden, false);
+assert.equal(image.src, "/original.jpg");
+assert.equal(frame, null);
+assert.equal(title.textContent, "Original");
 
 const { remoteThumb, preferences } = await import("../web/y/dearrow.js");
 assert.equal(remoteThumb(id, 1, { daService:"off" }, false), null);
