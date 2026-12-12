@@ -24,6 +24,8 @@ def _format_record(d, x, now):
     target[PERSONAL_SCOPE] = d.get(PERSONAL_SCOPE, {})
     _rec_apply(target, x, now)
     _rec_trim(target)
+    if x["kind"] == "short":
+        lane["shortSkips"] = target.get("shortSkips", {})
     for k in ("ch", "kw", "names"):
         lane[k] = target[k]
 
@@ -109,6 +111,7 @@ def _rec_prior(rows, lib, known_shorts=(), mix=None, *, state=None):
     """Only repeat interests receive a boost. Cap both head channels and generic title terms."""
     mix = mix or {}
     video_filter = _rec_video_filter(state or {})
+    short_filter = _rec_short_filter(state or {})
     blocked = set(lib["blocked"])
     disliked = set(lib["dislikes"])
     positions = lib.get("pos", {})
@@ -140,7 +143,7 @@ def _rec_prior(rows, lib, known_shorts=(), mix=None, *, state=None):
         ch[cid] += weight
         n[cid] += 1
         counts[kind] += 1
-        accept = video_filter if kind == "long" else None
+        accept = video_filter if kind == "long" else short_filter
         tags = _sh_tokens(title, accept=accept)
         words = set(tags + _rec_words(title, accept=accept))
         for word in words:

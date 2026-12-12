@@ -5,7 +5,6 @@ import { initAccountStats, statsToday, trackMedia } from "./stats-events.js";
 import { startViewingClock } from "./content-options.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
 import * as P from "./pages.js";
-import * as MU from "./music.js";
 import { watch, shorts, initMini, dockMini, stopPlayer, watchState } from "./watch.js";
 import { mediaKind, isShortVideo } from "./media-kind.js";
 import { initTV } from "./tv.js";
@@ -102,12 +101,8 @@ routes.push(
   [/^\/feed\/playlists$/, P.playlists, { name: "playlists" }],
   [/^\/feed\/saved$/, P.saved, { name: "saved" }],
   [/^\/feed\/channels$/, P.channelsMgr, { name: "channels" }],
+  [/^\/feed\/music(?:\/.*)?$/, () => navigate("/", { replace: true }), { name: "home" }],
   [/^\/feed\/trending$/, P.trending, { name: "trending" }],
-  [/^\/feed\/music\/?$/, MU.musicHome, { name: "music" }],
-  [/^\/feed\/music\/search$/, MU.musicSearch, { name: "music" }],
-  [/^\/feed\/music\/liked$/, MU.musicLiked, { name: "music" }],
-  [/^\/feed\/music\/album\/([\w-]{8,80})$/, MU.musicAlbum, { name: "music" }],
-  [/^\/feed\/music\/artist\/(UC[\w-]{22})$/, MU.musicArtist, { name: "music" }],
   [/^\/hashtag\/([^/]+)$/, P.hashtag, { name: "search" }],
   [/^\/settings$/, P.settingsPage, { name: "settings" }],
 );
@@ -257,11 +252,10 @@ $("#mback").onclick = () => { document.body.classList.remove("msearch"); q.blur(
 
 // ---------------------------------------------------------------- things switched off in Settings, titles in your language
 const applyHidden = () => {
-  document.documentElement.classList.toggle("no-music", !!settings.hideMusic);
   document.documentElement.classList.toggle("no-shorts", !!settings.hideShorts);
 };
 applyHidden();
-addEventListener("settings", (e) => { if (e.detail === "hideMusic" || e.detail === "hideShorts") applyHidden(); });
+addEventListener("settings", (e) => { if (e.detail === "hideShorts") applyHidden(); });
 // its own file: it needs regular expressions older TV browsers don't have, and those just go without it
 modeReady.then((pub) => { if (!pub) import("./titletr.js").then((m) => m.startTitleTr()).catch(() => { }); });
 

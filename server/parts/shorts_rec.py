@@ -50,6 +50,13 @@ def _sh_load():
         # A partial profile must not prevent use of the original shared table.
         for key in (FORMAT_KEY, PERSONAL_SCOPE, "mixEnabled", "homeMix"):
             d.pop(key, None)
+    for lane in (d, d.get(FORMAT_KEY, {}).get("short", {})):
+        skips = lane.get("shortSkips")
+        if "shortSkips" in lane:
+            lane["shortSkips"] = {k: ids for k, ids in list(skips.items())[-500:]
+                                  if isinstance(ids, list) and 1 <= len(ids) <= 3
+                                  and all(isinstance(v, str) and len(v) == 11 for v in ids)
+                                  and len(set(ids)) == len(ids)} if isinstance(skips, dict) else {}
     _rec_filter_automatic(d)
     return d
 
@@ -75,17 +82,35 @@ def _sh_engagement(watched, length, liked=False, disliked=False):
     length = max(1.0, float(length or 0))
     watched = max(0.0, float(watched or 0))
     ratio = watched / length
-    if watched < 2 or ratio < 0.2:
+    if ratio < 0.2:
         e = -1.0
     elif ratio < 0.8:
-        e = 0.3
+        # The channel receives 0..1. A tag receives half, from 0 to +0.50.
+        e = (ratio - 0.2) / 0.6
     else:
         e = 1.0 + 0.5 * min(3, int(ratio) - 1 if ratio >= 2 else 0)
     if liked:
         e += 2.0
     if disliked:
-        e -= 3.0
+        e -= 4.0
     return e
+
+
+def _short_topic(d, x, word, engagement, weight):
+    """Separate channel skips from topic evidence. Keep only recent distinct IDs, never a viewing log."""
+    skips = d.setdefault("shortSkips", {})
+    if engagement >= 0 or x["disliked"]:
+        skips.pop(word, None)
+        return engagement * weight
+    previous = skips.get(word, [])
+    if x["id"] in previous:
+        return 0
+    skips.pop(word, None)
+    recent = (previous + [x["id"]])[-3:]
+    skips[word] = recent
+    if len(skips) > 500:
+        del skips[next(iter(skips))]
+    return -0.2 * weight if len(recent) == 3 else 0
 
 
 def _sh_decay(d, now):
@@ -153,17 +178,23 @@ def _rec_event(b, now):
 
 def _rec_apply(d, x, now):
     e = _rec_engagement(x["kind"], x["watched"], x["len"], x["liked"], x["disliked"])
-    accept = _rec_video_filter(d) if x["kind"] == "long" else None
+    accept = _rec_video_filter(d) if x["kind"] == "long" else _rec_short_filter(d)
     toks = _sh_tokens(x["title"], x["keywords"], x["genre"], accept=accept)
     if re.fullmatch(r"UC[\w-]{22}", x["cid"]):
         d["ch"][x["cid"]] = max(-SH_CAP, min(SH_CAP, d["ch"].get(x["cid"], 0) + e))
         d["names"][x["cid"]] = x["author"]
+
+    def update(word, weight):
+        by = _short_topic(d, x, word, e, weight) if x["kind"] == "short" else e * weight
+        if by:
+            d["kw"][word] = max(-SH_CAP, min(SH_CAP, d["kw"].get(word, 0) + by))
+
     for t in toks:
-        d["kw"][t] = max(-SH_CAP, min(SH_CAP, d["kw"].get(t, 0) + e * 0.5))
+        update(t, 0.5)
     if x["kind"] == "short" and d.get("learn_titles"):
-        for w in _rec_words(x["title"]):
+        for w in _rec_words(x["title"], accept=accept):
             if w not in toks:
-                d["kw"][w] = max(-SH_CAP, min(SH_CAP, d["kw"].get(w, 0) + e * 0.15))
+                update(w, 0.15)
     if x["kind"] == "long":                           # a regular video: its title says more than its tags
         for w in _rec_words(x["title"], accept=accept):
             if w not in toks:
@@ -325,6 +356,7 @@ def rec_reset():
         _format_reset(d, now)
         if PERSONAL_SCOPE in d:
             d[PERSONAL_SCOPE] = {"settings": _personal_settings(d[PERSONAL_SCOPE])}
+        d.pop("shortSkips", None)
         d.update(ch={}, kw={}, names={}, seen={}, seeds=[], ev=[], decayed=now, resetAt=int(now))
         jsave(_shorts_file(), d)
         home_tired.pop(_shorts_file(), None)

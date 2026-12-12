@@ -673,6 +673,29 @@ class ShortsRecommender(unittest.TestCase):
         self.assertLess(e(30, 30), e(30, 30, liked=True))
         self.assertLess(e(30, 30, disliked=True), e(1, 30))
 
+    def test_short_topic_curve_and_distinct_skips(self):
+        for watched, expected in ((2, 0), (5, 0.25), (8, 0.5), (10, 0.5)):
+            self.assertAlmostEqual(ts._sh_engagement(watched, 10) * 0.5, expected)
+        self.assertEqual(ts._sh_engagement(1, 5), 0)
+        self.assertEqual(ts._sh_engagement(30, 30, disliked=True), -3)
+        d = ts._sh_load()
+        d[ts.FORMAT_KEY] = {"short": ts._format_bucket(), "long": ts._format_bucket()}
+        d[ts.PERSONAL_SCOPE] = {"removed_short": ["blocked"], "kept_short": ["neutral"]}
+        for i, vid in enumerate("aabcd"):
+            x = ts._rec_event(dict(id=vid * 11, kind="short", authorId=self.CAT,
+                                   watched=1, len=30, keywords=["cats", "blocked"], title="feline blocked"), 100)
+            ts._format_record(d, x, 100)
+            lane = d[ts.FORMAT_KEY]["short"]
+            self.assertAlmostEqual(lane["kw"].get("cats", 0), -0.1 * max(0, i - 2))
+            self.assertNotIn("blocked", lane["kw"])
+            self.assertEqual(lane["ch"][self.CAT], -(i + 1))
+        self.assertAlmostEqual(lane["kw"]["feline"], -0.06)
+        ts._format_record(d, dict(x, watched=15, len=30), 101)
+        self.assertAlmostEqual(lane["kw"]["cats"], 0.05)
+        self.assertNotIn("cats", lane["shortSkips"])
+        self.assertEqual(ts._format_for(d, "short")["kw"]["neutral"], 0)
+        self.assertNotIn("neutral", ts._format_for(d, "long")["kw"])
+
     def test_tokens(self):
         t = ts._sh_tokens("Funny cat #CatsOfInstagram #shorts", ["Cat", "kitten", "viral"], "Pets & Animals")
         self.assertEqual(t, ["cat", "kitten", "catsofinstagram", "genre:pets & animals"])
@@ -770,9 +793,9 @@ class RecProfile(unittest.TestCase):
         self.assertEqual([e("long", w, 0) for w in (1, 60, 600)], [-0.8, 0.2, 0.6])   # length unknown
         self.assertEqual(e("short", 30, 30, liked=True), ts._sh_engagement(30, 30, True))
 
-    def test_shorts_learn_as_before_through_either_path(self):
+    def test_shorts_learn_consistently_through_either_path(self):
         e = ts._sh_engagement
-        self.assertEqual((e(1, 30), e(20, 30), e(30, 30), e(90, 30), e(30, 30, liked=True)), (-1.0, 0.3, 1.0, 2.0, 3.0))
+        self.assertEqual((e(1, 30), e(20, 30), e(30, 30), e(90, 30), e(30, 30, liked=True)), (-1.0, (20 / 30 - 0.2) / 0.6, 1.0, 2.0, 3.0))
         b = self.short(liked=True)
         self.assertEqual(ts.shorts_signal(b), (200, {"ok": True, "score": 3.0}))
         old = ts._sh_load()

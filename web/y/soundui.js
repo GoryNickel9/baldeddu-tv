@@ -40,7 +40,7 @@ export function soundDialog(music = null) {
       ${row($t("스테레오 폭"), range("width", f.width, 0, 200, 10, widthOut(f.width)), $t("0이면 모노, 100이 원래, 넘으면 더 넓게"))}
       ${row($t("좌우 균형"), range("balance", f.balance, -100, 100, 10, balOut(f.balance)))}
       ${tog("night", f.night, $t("야간 모드"), $t("작은 소리는 키우고 큰 소리는 줄여요. 밤에 작게 들을 때 좋아요"))}
-      ${tog("video", !!settings.soundVideo, $t("동영상에도 적용"), $t("이퀄라이저와 효과를 동영상에도 써요 (끄면 음악에만)"))}
+      ${tog("video", !!settings.soundVideo, $t("동영상에도 적용"))}
       ` : `<p class="sx-note">${$t("iPhone·iPad 브라우저에서는 화면이 꺼지면 효과가 멈춰서, 이퀄라이저와 효과는 앱이나 컴퓨터에서 쓸 수 있어요")}</p>`}
       ${music ? `
       <h4 class="snd-h">${$t("음악")}</h4>

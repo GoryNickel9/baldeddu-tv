@@ -117,6 +117,11 @@ def _personal_project(state, d, kind):
     cfg = _personal_settings(p)
     topics = p.get(kind, {})
     removed = set(p.get("removed_" + kind, []))
+    # A reviewed neutral term stays visible even after decay, without consuming
+    # a manual adjustment or overriding subsequent learning.
+    if kind == "short":
+        for word in p.get("kept_short", ()):
+            d["kw"].setdefault(word, 0)
     for word in removed:
         d["kw"].pop(word, None)
     for word, value in topics.items():
@@ -305,9 +310,17 @@ def _personal_action(d, b):
                 split.get("history", {}).get(kind, {}).get("kw", {}).pop(word, None)
                 # Future signals and reimported history must respect this exclusion.
                 removed = p.setdefault("removed_" + kind, [])
+                if kind == "short":
+                    if len(removed) >= 5000 and word not in removed:
+                        return 400, {"error": "Limit of 5000 Shorts exclusions"}
+                    for lane in (d, split[kind]):
+                        lane.get("shortSkips", {}).pop(word, None)
+                    if word in p.get("kept_short", ()):
+                        p["kept_short"].remove(word)
                 if word not in removed:
                     removed.append(word)
-                    del removed[:-500]
+                    if kind == "long":
+                        del removed[:-500]
         elif op == "pause":
             manual[word] = None
         else:

@@ -89,6 +89,11 @@ def _rec_video_filter(state):
     return accept
 
 
+def _rec_short_filter(state):
+    removed = set(state.get(PERSONAL_SCOPE, {}).get("removed_short", ()))
+    return lambda word: word.lower() not in removed
+
+
 def _rec_filter_automatic(state):
     """Filter previous learned scores on read. Normal saves retire them from disk.
     Do not touch the user's manual choices, hidden items, history or channel scores.
@@ -103,7 +108,7 @@ def _rec_filter_automatic(state):
     if isinstance(profiles, dict):
         history = profiles.get("history")
         for kind in ("long", "short"):
-            accept = _rec_video_filter(state) if kind == "long" else None
+            accept = _rec_video_filter(state) if kind == "long" else _rec_short_filter(state)
             clean(profiles.get(kind), accept)
             if isinstance(history, dict):
                 clean(history.get(kind), accept)

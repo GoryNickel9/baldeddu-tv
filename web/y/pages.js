@@ -1028,13 +1028,14 @@ export async function playlists(page) {
 
 // ---------------------------------------------------------------- trending (explore)
 export async function trending(page, m, alive) {
-  const type = new URLSearchParams(location.search).get("type") || "";
-  const tabs = [["", $t("지금 뜨는 실시간")], ["gaming", $t("게임")], ["music", $t("음악")], ["news", $t("뉴스")]];
+  const requested = new URLSearchParams(location.search).get("type");
+  const type = ["gaming", "news"].includes(requested) ? requested : "";
+  const tabs = [["", $t("지금 뜨는 실시간")], ["gaming", $t("게임")], ["news", $t("뉴스")]];
   page.innerHTML = `<div class="trend-head">${icon("trending", "big red")}<h1>${$t("인기 급상승")}</h1></div>
     <div class="ctabs">${tabs.map(([k, l]) => `<a href="/feed/trending${k ? "?type=" + k : ""}" data-nav class="${k === type ? "on" : ""}">${l}</a>`).join("")}</div><div class="results">${spinner}</div>`;
   let list;
-  if (type === "music" || type === "news") {
-    list = norm(await api(`/api/v1/search?q=${type === "music" ? $t("음악") : $t("뉴스")}&type=video&region=${REGION}&date=week&sort=relevance`, { ttl: 600000 }));
+  if (type === "news") {
+    list = norm(await api(`/api/v1/search?q=${$t("뉴스")}&type=video&region=${REGION}&date=week&sort=relevance`, { ttl: 600000 }));
   } else list = norm(await api(`/api/v1/trending?region=${REGION}${type ? "&type=" + type : ""}`, { ttl: 600000 }));
   if (!alive()) return;
   const box = $(".results", page);
@@ -1176,7 +1177,6 @@ export async function settingsPage(page, _match, alive = () => true) {
     ["look", "dark", $t("모양"), `
       ${row(langLabel(), sel("lang", [["auto", $t("자동 (브라우저 언어)")], ...LANGS]))}
       ${row($t("테마"), seg("theme", [["light", $t("밝은 테마"), "sun"], ["dark", $t("어두운 테마"), "dark"], ["spatial", $t("유리 테마"), "sparkle"]]), "", "wide")}
-      ${tog("hideMusic", $t("음악 탭 숨기기"))}
       ${tog("hideShorts", $t("쇼츠 숨기기"), $t("쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요"))}`],
     ["home", "home", $t("홈 화면"), `
       ${subnav("home", [["look",l("Aspetto Home","Home layout")],["sources",l("Contenuti","Content")],["personal",l("Consigli personalizzati","Personal recommendations")]])}
@@ -1190,7 +1190,7 @@ export async function settingsPage(page, _match, alive = () => true) {
       ${tog("homeFocused", l("Home mirata","Focused Home"), l("Privilegia iscrizioni, interessi e video simili. Esclude le tendenze dalla vista Tutti.","Focus on subscriptions and related interests. Exclude trending videos from All."))}
       ${tog("homeRelated", $t("본 영상과 비슷한 영상"))}
       ${tog("homeTrending", $t("인기 영상"))}
-      ${tog("homeMusic", $t("음악"), l("Se disattivata, la musica resta accessibile dalla sua scheda.","The Music tab stays available when this is off."))}
+      ${tog("homeMusic", l("Video musicali nella Home","Music videos on Home"))}
       </div><div id="sx-home-personal" class="sx-panel" hidden>
         <p class="sx-note">${l("I consigli personalizzati richiedono un account con cronologia sul server.","Personal recommendations require an account with history on the server.")}</p>
       </div>`],
