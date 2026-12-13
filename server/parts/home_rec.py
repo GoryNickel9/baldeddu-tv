@@ -217,6 +217,8 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
     rest = [v for s, v in ranked if not fresh(v)]
     explore = [v for v in rest if v.get("src") in ("kw", "trend")]
     rnd.shuffle(explore)
+    if "misses" in d.get("_personal", {}):
+        explore.sort(key=lambda v: v["recReason"]["ignored"] >= 2, reverse=True)  # consumed with pop()
     other, per_ch, taken = [], {}, set()
 
     def take(v, why):
@@ -289,6 +291,7 @@ def home_next(qs):
         _mix_filter(lib, libv, pools)
         if mix:
             libv["mix"] = mix
+        _miss_load(d, (v for pool in pools for v in pool))
         items = home_rank(d, libv, pools, n)
         with sh_lock:                                       # (reset or switched meanwhile: m is no one's now)
             if "_personal" not in d:
@@ -296,7 +299,10 @@ def home_next(qs):
     except Exception as ex:
         log("home", f"FAIL {repr(ex)[:100]}")
         return 502, {"error": "Couldn't put Home together"}
-    return 200, {**({"mixActive": True} if mix else {}), "items": items, "personal": any(s > 0 for s in d["ch"].values()) or bool(d["kw"]),
+    # Existing apps only honor an empty server list with the authoritative mix flag.
+    # Otherwise a fallback to local ranking could immediately restore paused videos.
+    filtered_empty = not items and any(until > time.time() for _, until in d.get("_personal", {}).get("misses", {}).values())
+    return 200, {**({"mixActive": True} if mix or filtered_empty else {}), "items": items, "personal": any(s > 0 for s in d["ch"].values()) or bool(d["kw"]),
                  "learned": _rec_state(d)["learned"]}
 
 

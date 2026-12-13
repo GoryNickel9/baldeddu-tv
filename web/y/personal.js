@@ -35,7 +35,7 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
         toggle("dub", tr("Favorisci anche il doppiaggio italiano", "Include Italian dubs")) +
         toggle("unknown", tr("Includi lingua sconosciuta", "Include unknown languages")) +
         toggle("ignore", tr("Riduci i video mostrati e ignorati", "Reduce ignored videos")) +
-        `<p class="sx-note">${tr("Dopo 3 e 5 esposizioni il video perde priorità. Dopo 8 resta nascosto per 14 giorni. Disattivando questa opzione si azzerano le esposizioni dei singoli video.", "Priority drops after 3 and 5 impressions. After 8, the video is hidden for 14 days. Turning this off clears per-video impressions.")}</p>
+        `<p class="sx-note">${tr("Con le statistiche attive, dopo 2 apparizioni senza apertura la priorità scende del 30%. Dopo 3 in 24 ore, 5 in 7 giorni o 8 in 14 giorni, la proposta si ferma rispettivamente per 24 ore, 72 ore o 14 giorni. Disattiva per azzerare i conteggi.", "With statistics enabled, priority drops by 30% after two unopened impressions. Three in 24 hours, five in seven days or eight in 14 days pause the recommendation for 24 hours, 72 hours or 14 days respectively. Turn off to reset counts.")}</p>
     <div style="${css};justify-content:flex-end">${btn("save", tr("Salva preferenze", "Save preferences"))}</div>`,
     ) +
     block(
@@ -301,7 +301,7 @@ export function whyVideo(v, { lang, escape, dialog, save, notify, incognito }) {
     r.channel ? tr("Hai già mostrato interesse per il canale.", "You have shown interest in this channel.") : "",
     r.terms.length ? tr("Argomenti affini · ", "Similar topics · ") + r.terms.join(", ") : "",
     hints[r.lang],
-    r.ignored >= 3 ? tr("Priorità ridotta dopo più esposizioni.", "Lower priority after repeated impressions.") : "",
+    r.ignored >= 2 ? tr("Priorità ridotta dopo più esposizioni.", "Lower priority after repeated impressions.") : "",
   ].filter(Boolean);
   const title = tr("Perché mi viene consigliato?", "Why this recommendation?");
   const word = r.term || v.title?.split(/\s+/).find((w) => /^[\p{L}\p{N}]{3,30}$/u.test(w));

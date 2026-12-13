@@ -341,6 +341,8 @@ def rec_set(b):
             if new.get("home") and not d["home"]:
                 d["homeAt"] = int(time.time())
             d.update(new)
+            if not d["learn"] or not d["home"]:
+                _miss_clear()
             jsave(_shorts_file(), d)
             home_tired.pop(_shorts_file(), None)     # switched: Home's fatigue starts over
     return 200, _rec_state(d)
@@ -354,6 +356,7 @@ def rec_reset():
     with sh_lock:
         d = _sh_load()
         _format_reset(d, now)
+        _miss_clear()
         if PERSONAL_SCOPE in d:
             d[PERSONAL_SCOPE] = {"settings": _personal_settings(d[PERSONAL_SCOPE])}
         d.pop("shortSkips", None)
@@ -524,6 +527,7 @@ def shorts_next(qs):
     items = [v for pool in pools for v in pool]
     if "_personal" in d:
         _personal_more(d, lib, items, skip, region, n)
+        _miss_load(d, items)
     if lib:
         skip = set(skip)
         _mix_filter(lib, {"skip": skip}, [items])

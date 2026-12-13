@@ -36,6 +36,24 @@ La misurazione uniforme inizia con il web aggiornato e Android 1.0.14. Per confr
 
 Per valutare la copertura, controlla **Fonte sconosciuta** dopo sette giorni di attività. L’obiettivo è meno del 5%. Gli elementi già in cache possono avere una fonte sconosciuta fino all’aggiornamento della Home.
 
+## Ridurre le ripetizioni nei consigli
+
+Con **Riduci i video mostrati e ignorati**, apprendimento, Home personalizzata e statistiche attivi, il server usa le apparizioni misurate dal web aggiornato e da Android 1.0.14 o successivi. La regola riguarda i consigli automatici di Tutti, Nuovi per te e la riga Shorts. Non modifica ricerca, gruppi, Iscrizioni, Guarda più tardi, Continua a guardare o le dirette.
+
+| Apparizioni senza apertura | Effetto sul singolo contenuto |
+|---|---|
+| Una | Nessuna penalità |
+| Almeno due negli ultimi 14 giorni | Il punteggio diminuisce del 30% del suo valore assoluto |
+| Tre in 24 ore | Escluso per 24 ore |
+| Cinque in 7 giorni | Escluso per 72 ore |
+| Otto in 14 giorni | Escluso per 14 giorni |
+
+Si applica la pausa più lunga raggiunta. La pausa parte dall’apparizione che fa scattare la soglia e dura fino alla scadenza, anche quando le prime apparizioni escono dalla finestra di conteggio. Dopo la scadenza rimane la riduzione del punteggio se ci sono ancora almeno due apparizioni recenti. L’apertura collegata alla proposta cancella la serie precedente. I normali filtri sui video visti restano attivi.
+
+Per il filtro, lo stesso contenuto conta al massimo una volta ogni 20 minuti anche passando da Tutti a Nuovi per te o cambiando dispositivo. Video e Shorts hanno serie separate. Il server conserva per 14 giorni un’impronta distinta per formato, l’istante dell’apparizione e la scadenza. Elimina le voci scadute al successivo accesso ai dati. Sospendere la raccolta, disattivare la riduzione o azzerare le esposizioni cancella queste serie. I riferimenti alle singole aperture delle statistiche continuano a scadere dopo 48 ore.
+
+Il conteggio parte con l’aggiornamento. Le statistiche precedenti non vengono convertite. I risultati già in cache possono restare visibili fino al prossimo caricamento. Se la raccolta è disattivata, il profilo può ancora usare il precedente contatore di personalizzazione. Il motore locale di emergenza non applica le nuove sospensioni.
+
 ## Home e Iscrizioni
 
 1. **Home solo ricerca** sostituisce le righe della Home con la ricerca. Le scelte sulle righe restano salvate.

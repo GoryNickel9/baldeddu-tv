@@ -1,6 +1,7 @@
 # Statistics stay inside the authenticated account. Installations have random,
 # account-scoped IDs. No video IDs, search terms or hardware identifiers.
 import datetime as _dt
+import hashlib as _stats_hash
 import sqlite3 as _sql
 from contextlib import closing as _closing
 from zoneinfo import ZoneInfo as _ZoneInfo, ZoneInfoNotFoundError as _NoZone
@@ -84,6 +85,10 @@ def _stats_db(directory):
             impression BLOB PRIMARY KEY, device TEXT NOT NULL, opened INTEGER NOT NULL DEFAULT 0,
             exposure INTEGER NOT NULL REFERENCES rec_windows(id) ON DELETE CASCADE);
         CREATE INDEX IF NOT EXISTS rec_alias ON rec_links(exposure);
+        CREATE TABLE IF NOT EXISTS rec_misses(
+            fingerprint BLOB NOT NULL, received INTEGER NOT NULL, until_time INTEGER NOT NULL,
+            PRIMARY KEY(fingerprint,received)) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS rec_miss_expiry ON rec_misses(received);
     """)
     return db
 
@@ -131,7 +136,84 @@ def _stats_valid(e):
     return True
 
 
+# Separate from the 48-hour analytics links. Only opted-in automatic
+# recommendations contribute. No impression, surface, device or channel is stored.
+_MISS_RULES = ((8, 14, 14), (5, 7, 3), (3, 1, 1))
+_MISS_TTL = 14 * 86400
+
+
+def _miss_key(item, short):
+    return _stats_hash.sha256((b"short:" if short else b"video:") + item).digest()
+
+
+def _miss_enabled(state):
+    return (isinstance(state, dict) and FORMAT_KEY in state and state.get("learn", True)
+            and state.get("home") and _personal_settings(state.get(PERSONAL_SCOPE, {}))["ignore"])
+
+
+def _miss_record(db, event, now):
+    if (event["surface"] not in ("all", "new", "shorts") or event["source"] == "continue"
+            or event["format"] == "live"):
+        return
+    key = _miss_key(bytes.fromhex(event["item"]), event["format"] == "shorts")
+    history = [r[0] for r in db.execute(
+        "SELECT received FROM rec_misses WHERE fingerprint=? AND received>? ORDER BY received DESC LIMIT 7",
+        (key, now - _MISS_TTL))]
+    if history and now - history[0] < _REC_WINDOW:
+        return
+    # Freeze the deadline at the triggering impression. Older appearances may
+    # leave the counting window before the resulting suspension ends.
+    until = 0
+    for threshold, days, pause in _MISS_RULES:
+        if len(history) >= threshold - 1 and now - history[threshold - 2] < days * 86400:
+            until = now + pause * 86400
+            break
+    db.execute("INSERT INTO rec_misses VALUES(?,?,?)", (key, now, until))
+
+
+def _miss_clear():
+    directory = _udir(_uid())
+    if directory and os.path.isfile(os.path.join(directory, "statistics.sqlite3")):
+        with _closing(_stats_db(directory)) as db, db:
+            db.execute("DELETE FROM rec_misses")
+
+
+def _miss_load(d, candidates):
+    """Attach penalties to this ranking request only, never to the saved profile."""
+    p = d.get("_personal")
+    user = _uid()
+    directory = _udir(user)
+    if not directory or not p or not p["cfg"]["ignore"] or not d.get("home") or not d.get("learn"):
+        return
+    if not os.path.isfile(os.path.join(directory, "statistics.sqlite3")):
+        return
+    now = int(time.time())
+    short = p["kind"] == "short"
+    keys = {_miss_key(_stats_hash.sha256(f"{user}:{v['id']}".encode()).digest(), short): v["id"]
+            for v in candidates if v and v.get("id")}
+    penalties = {}
+    try:
+        with _closing(_stats_db(directory)) as db, db:
+            if not _stats_enabled(db):
+                return
+            _stats_expire_links(db, now)
+            fingerprints = list(keys)
+            for i in range(0, len(keys), 500):
+                chunk = fingerprints[i:i + 500]
+                marks = ",".join("?" for _ in chunk)
+                for key, count, until in db.execute(
+                    f"SELECT fingerprint,COUNT(*),MAX(until_time) FROM rec_misses "
+                    f"WHERE fingerprint IN ({marks}) AND received>? GROUP BY fingerprint", (*chunk, now - _MISS_TTL)):
+                    penalties[keys[key]] = (count, until)
+        p["misses"] = penalties
+    except (OSError, _sql.Error) as exc:
+        log("home", "Repeat filter unavailable: " + type(exc).__name__)
+
+
 def _stats_expire_links(db, now):
+    expiry = (now - _MISS_TTL,)
+    if db.execute("SELECT 1 FROM rec_misses WHERE received<=? LIMIT 1", expiry).fetchone():
+        db.execute("DELETE FROM rec_misses WHERE received<=?", expiry)
     # Also run on reads, so a client that stops uploading cannot revive old links.
     # The expiry index avoids taking a write lock in the usual read-only case.
     cutoff = (now - _REC_RETENTION,)
@@ -173,7 +255,7 @@ def _stats_impression(db, event, now, day, hour, device):
 def _stats_follow_link(db, event, device):
     """Attribute an opening once. Playback remains ordinary watch time as well."""
     token = bytes.fromhex(event["impression"])
-    row = db.execute("""SELECT l.exposure,l.opened,w.daily,w.hour,d.day,d.device,d.format
+    row = db.execute("""SELECT l.exposure,l.opened,w.daily,w.hour,w.item,w.received,d.day,d.device,d.format
                         FROM rec_links l JOIN rec_windows w ON l.exposure=w.id JOIN rec_daily d ON w.daily=d.id
                         WHERE l.impression=? AND l.device=?""", (token, device)).fetchone()
     if not row:
@@ -184,6 +266,8 @@ def _stats_follow_link(db, event, device):
         return
     if row["opened"]:
         return
+    db.execute("DELETE FROM rec_misses WHERE fingerprint=? AND received<=?",
+               (_miss_key(row["item"], row["format"] == "shorts"), row["received"]))
     db.execute("UPDATE rec_links SET opened=1 WHERE impression=?", (token,))
     if db.execute("UPDATE rec_windows SET opened=1 WHERE id=? AND opened=0", (row["exposure"],)).rowcount:
         db.execute("UPDATE rec_daily SET opened=opened+1 WHERE id=?", (row["daily"],))
@@ -200,14 +284,20 @@ def _stats_accumulate(db, events, now, device="", device_name=""):
     day = local.date().isoformat()
     totals = dict.fromkeys(_STATS_COLUMNS, 0)
     by_channel, videos = {}, {}
+    collect_misses = None
     for event in events:
         kind, cid = event["kind"], event.get("channel")
         if kind == "home" and "impression" in event:
             if not event.get("shown"):
                 continue
+            card = event
             event = _stats_impression(db, event, now, day, local.hour, device)
             if not event:
                 continue
+            if collect_misses is None:
+                collect_misses = _miss_enabled(jload(_shorts_file(), {}))
+            if collect_misses:
+                _miss_record(db, card, now)
         for key in (*_STATS_COUNTS, "sponsor"):
             totals[key] += event.get(key, 0)
         if event.get("shown") and event.get("source") in _STATS_SOURCES:
@@ -323,6 +413,7 @@ def account_stats_post(body):
                 if not body["enabled"]:
                     db.execute("UPDATE devices SET last_play=NULL")
                     db.execute("DELETE FROM rec_windows")
+                    db.execute("DELETE FROM rec_misses")
                 db.execute("""INSERT INTO collection VALUES(1,?,NULL)
                               ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,
                               last_play=NULL WHERE enabled!=excluded.enabled""", (body["enabled"],))

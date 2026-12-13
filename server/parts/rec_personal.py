@@ -291,6 +291,7 @@ def _personal_action(d, b):
         p["settings"] = dict(cfg)
         if not cfg["ignore"]:
             p["exposure"] = {}
+            _miss_clear()
     elif op in ("add", "more", "less", "pause", "resume", "remove"):
         kind = b.get("kind")
         word = b.get("word")
@@ -331,6 +332,7 @@ def _personal_action(d, b):
                 removed.remove(word)
     elif op == "clear":
         p["daily"], p["exposure"] = {}, {}
+        _miss_clear()
     else:
         raise ValueError()
     jsave(_shorts_file(), d)
@@ -352,9 +354,19 @@ def _personal_score(d, v, score, now, *, terms=None):
         return score, v
     kind = p["kind"]
     lang = _personal_lang(v, p)
-    count = _personal_lost(p, v["id"], now) if kind == "long" and not v.get("live") and not v.get("upcoming") else 0
-    if count >= 8 or (lang == "unknown" and not p["cfg"]["unknown"] and not (v.get("live") or v.get("upcoming"))):
-        return None, v
+    count = 0
+    if not (v.get("live") or v.get("upcoming")):
+        if lang == "unknown" and not p["cfg"]["unknown"]:
+            return None, v
+        if "misses" in p:
+            count, until = p["misses"].get(v["id"], (0, 0))
+            if now < until:
+                return None, v
+        elif kind == "long":
+            # Without account statistics the independent legacy observer still works.
+            count = _personal_lost(p, v["id"], now)
+            if count >= 8:
+                return None, v
     target = p["cfg"][kind]
     if target and _personal_italian(lang):
         score += 0.7 * target / 100
@@ -377,8 +389,11 @@ def _personal_score(d, v, score, now, *, terms=None):
     if kind == "short":
         title_terms = [w for w in _rec_words(title) if w not in p["topics"]]
         score += max(-0.9, min(0.9, sum(d["kw"].get(w, 0) for w in title_terms) * 0.18))
-    penalty = 0.5 if count >= 5 else 0.2 if count >= 3 else 0
-    if penalty:
+    if "misses" in p:
+        if count >= 2:
+            score -= abs(score) * 0.30  # negative scores must not improve
+    else:
+        penalty = 0.5 if count >= 5 else 0.2 if count >= 3 else 0
         score -= max(abs(score), 1.0) * penalty
     term = next((w for w in important + terms if 2 <= len(w) <= 40 and re.fullmatch(r"[\w .+#&'’-]+", w)), None)
     info = dict(
@@ -418,6 +433,8 @@ def _personal_shorts(d, ranked, n, rnd):
             key = "explore"
         groups[key].append(v)
     rnd.shuffle(groups["explore"])
+    if "misses" in d["_personal"]:
+        groups["explore"].sort(key=lambda v: v["recReason"]["ignored"] >= 2)
     out, counts, credit = [], {}, dict.fromkeys(groups, 0)
     italian = 0
     while len(out) < n:

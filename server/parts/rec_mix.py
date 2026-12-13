@@ -73,6 +73,8 @@ def _mix_rank(d, libv, ranked, order, n, fresh, rnd, affinity):
         )
     )
     rnd.shuffle(groups.get("explore", []))
+    if "misses" in d.get("_personal", {}) and "explore" in groups:
+        groups["explore"].sort(key=lambda v: v["recReason"]["ignored"] >= 2)
     out, previous, italian = [], None, 0
     while len(out) < n:
         active = [k for k, pool in groups.items() if pool]
