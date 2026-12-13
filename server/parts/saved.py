@@ -44,14 +44,24 @@ def saved_add(vid, path, ext, meta):
 
 def saved_list():
     items = sorted(_saved_index().values(), key=lambda v: -int(v.get("at") or 0))
-    return {"items": [{k: v.get(k) for k in ("id", "title", "author", "authorId", "len", "height", "size", "at", "by", "file")} for v in items],
-            "used": sum(int(v.get("size") or 0) for v in items), "max": SAVED_MAX_GB * 1_000_000_000}
+    result = {"items": [{k: v.get(k) for k in ("id", "title", "author", "authorId", "len", "height", "size", "at", "by", "file")} for v in items],
+              "used": sum(int(v.get("size") or 0) for v in items), "max": SAVED_MAX_GB * 1_000_000_000}
+    if _smart_dir():
+        manual = {v["id"] for v in items}
+        result["items"].extend(v for k, v in _smart_index().items() if k not in manual)
+        result["items"].sort(key=lambda v: -v.get("at", 0))
+        result["used"] = sum(v["size"] or 0 for v in result["items"])
+        if _smart_allowed():
+            result["smart"] = dict(_smart_config(), account=_uid())
+    return result
 
 
 def saved_del(b):
     vid = str(b.get("id") or "")
     if not re.fullmatch(r"[\w-]{11}", vid):
         return 400, {"error": "Bad request"}
+    if b.get("smart") is True:
+        return _smart_remove(vid)
     with saved_lock:
         idx = _saved_index()
         v = idx.pop(vid, None)
@@ -70,7 +80,7 @@ def saved_file(vid):
         return None
     v = _saved_index().get(vid)
     if not v:
-        return None
+        return _smart_file(vid)
     f = os.path.join(_saved_dir(), os.path.basename(v.get("file") or ""))
     if not os.path.isfile(f):
         return None

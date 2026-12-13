@@ -996,19 +996,59 @@ export async function you(page, m, alive) {
 // a video kept on the server (#126), as a card shows it
 const keptVideo = (x) => normVideo({ videoId: x.id, title: x.title, author: x.author, authorId: x.authorId, lengthSeconds: x.len });
 // the videos kept on the server (#126): they play from the server's file on every device; deleting frees the space
+function smartDownloads(page, cfg) {
+  const panel = el(`<details class="sx-card smart-downloads">
+    <summary>${l("Download intelligenti", "Smart downloads")} · <span></span></summary>
+    <form>
+      <label class="sx-row"><span class="sx-tx"><b>${l("Scarica dalle mie iscrizioni", "Download from my subscriptions")}</b>
+        <small>${l("Solo per questo account. I nuovi video restano sul server per 48 ore. Shorts e dirette sono esclusi.",
+          "Private to this account. New videos stay on the server for 48 hours. Shorts and live streams are excluded.")}</small></span>
+        <input type="checkbox" class="sw" name="enabled" ${cfg.enabled ? "checked" : ""}></label>
+      <label class="sx-row"><span class="sx-tx">${l("Qualità massima", "Maximum quality")}</span>
+        <select name="height">${[360,480,720,1080].map(h => `<option value="${h}" ${cfg.height === h ? "selected" : ""}>${h}p</option>`).join("")}</select></label>
+      <label class="sx-row"><span class="sx-tx">${l("Elimina la copia automatica dopo la visione", "Remove the automatic copy after watching")}</span>
+        <input type="checkbox" class="sw" name="removeWatched" ${cfg.removeWatched ? "checked" : ""}></label>
+      <details><summary>${l("Canali prioritari", "Priority channels")}</summary><div class="smart-channels">
+        ${Object.entries(state.lib.subs).sort((a,b) => (a[1].name || "").localeCompare(b[1].name || "", LANG)).map(([id, c]) =>
+          `<label><input type="checkbox" name="favorite" value="${esc(id)}" ${cfg.favorites.includes(id) ? "checked" : ""}> ${esc(c.name || id)}</label>`).join("")}
+      </div></details>
+      <button class="pill" type="submit">${l("Salva preferenze", "Save preferences")}</button>
+    </form></details>`);
+  page.querySelector(".feedhead").after(panel);
+  const status = enabled => { panel.querySelector("summary span").textContent = enabled ? l("Attivi", "On") : l("Disattivati", "Off"); };
+  status(cfg.enabled);
+  panel.querySelector("form").onsubmit = async ev => {
+    ev.preventDefault();
+    const fields = new FormData(ev.currentTarget);
+    const favorites = fields.getAll("favorite");
+    if (favorites.length > 100) return toast(l("Scegli al massimo 100 canali.", "Choose up to 100 channels."));
+    const button = panel.querySelector("button");
+    button.disabled = true;
+    try {
+      const result = await api("/api/p/yt/smart", { method: "POST", body: { account: cfg.account,
+        enabled: fields.has("enabled"), height: Number(fields.get("height")), removeWatched: fields.has("removeWatched"), favorites } });
+      status(result.enabled);
+      toast(l("Preferenze salvate", "Preferences saved"));
+    } catch (e) { toast(e.message); }
+    finally { button.disabled = false; }
+  };
+}
+
 export async function saved(page, m, alive) {
   const r = await api("/api/p/yt/saved", { quiet: true }).catch(() => ({ items: [], used: 0, max: 0 }));
+  if (r.smart) await state.libReady;
   if (!alive()) return;
   const gb = (n) => (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + " GB";
   page.innerHTML = `<div class="feedhead"><h2>${$t("서버에 보관한 동영상")}</h2><span class="sub">${$t("{0} / {1} 사용", gb(r.used || 0), gb(r.max || 0))}</span></div>
     ${r.items.length ? `<div class="vgrid">${r.items.map((x) => `<div class="keptv">${card(remember([keptVideo(x)])[0], "grid")}
-      <div class="keptm"><small>${x.height ? x.height + "p · " : ""}${gb(+x.size || 0)}</small><button class="pill ghost kdel" data-id="${esc(x.id)}">${icon("trash")}${$t("삭제")}</button></div></div>`).join("")}</div>`
+      <div class="keptm"><small>${x.smart ? l("Automatico · ", "Automatic · ") : ""}${x.height ? x.height + "p · " : ""}${gb(+x.size || 0)}</small><button class="pill ghost kdel" data-smart="${!!x.smart}" data-id="${esc(x.id)}">${icon("trash")}${$t("삭제")}</button></div></div>`).join("")}</div>`
       : empty("download", $t("아직 없어요"), `<p class="sub">${$t("동영상의 오프라인 저장에서 '서버에 보관'을 고르면 여기에 남아요")}</p>`)}`;
+  if (r.smart && !incognito.on) smartDownloads(page, r.smart);
   page.querySelectorAll(".kdel").forEach((b) => (b.onclick = async () => {
     if (!(await confirmDialog($t("서버에서 이 동영상 파일을 지울까요?"), $t("삭제")))) return;
     b.disabled = true;
     try {
-      await api("/api/p/yt/saved/del", { method: "POST", body: { id: b.dataset.id } });
+      await api("/api/p/yt/saved/del", { method: "POST", body: { id: b.dataset.id, smart: b.dataset.smart === "true" } });
       kept(true);
       b.closest(".keptv").remove();
       if (!page.querySelector(".keptv")) navigate("/feed/saved", { replace: true });

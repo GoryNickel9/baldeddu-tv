@@ -1990,3 +1990,10 @@ html.tv .card .t:focus-visible { outline: 3px solid currentColor; outline-offset
   .stat-row { font-size: 14px; gap: 10px; }
   .stat-bar { gap: 6px; }
 }
+
+.smart-downloads { max-width: 760px; margin: 0 0 24px; padding: 14px 18px; }
+.smart-downloads summary { cursor: pointer; font-weight: 600; }
+.smart-downloads form { margin-top: 12px; }
+.smart-downloads select { color: inherit; background: var(--bg); padding: 6px; border-radius: 8px; }
+.smart-downloads details { margin: 14px 0; }
+.smart-channels { display: grid; max-height: 230px; overflow: auto; gap: 8px; padding: 10px 0; }

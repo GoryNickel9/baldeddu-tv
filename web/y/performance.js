@@ -89,6 +89,13 @@ export async function diagnostics(box, call, locked, lang, password) {
           <small>${number(used)} ${t(used === 1 ? "usato" : "usati", "used")} · ${number(discarded)} ${t(discarded === 1 ? "scartato" : "scartati", "discarded")}</small></div>
           <div class="perf-track"><i style="background:${teal};width:${100 * used / resolved}%"></i></div>` :
           `<small>${t("Nessun precaricamento usato o scartato.", "No preloads used or discarded.")}</small>`}` : ""}
+      ${report.sabr ? `<h2>SABR · ${t("dall’avvio del servizio", "since helper startup")}</h2>
+        <div class="perf-figures">
+          ${figure(t("Preparazioni", "Warm-ups"), number(report.sabr.warmed))}
+          ${figure(t("Pagine complete", "Full pages"), number(report.sabr.standard))}
+          ${figure(t("Richieste rapide", "Fast requests"), number(report.sabr.fast))}
+          ${figure(t("Ritorni alla pagina", "Fallbacks"), number(report.sabr.fallback))}
+        </div><small>${t("Errori di preparazione", "Warm-up failures")} · ${number(report.sabr.warmErrors)}</small>` : ""}
       <h2>${t("Risorse del server", "Server resources")} · 5 min</h2>
       <small>${t("CPU e RAM dell’host, rete del container o dell’host e disco dei dati. Campioni ogni 5 secondi.",
         "Host CPU and RAM, server network and data volume. Sampled every 5 seconds.")}</small>

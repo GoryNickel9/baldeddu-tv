@@ -198,3 +198,33 @@ Modalità TV, mini player e invio a un altro schermo esistono su entrambe le pia
 3. Confronta **Avvio medio** e **Avvio al 95° percentile**. Il tempo va dalla richiesta del video o dall’attivazione dello Short al primo evento di riproduzione. Almeno il 95% degli avvii misurati rientra nel secondo valore. Un avvio fallito non produce una misura. Il buffering conta le attese che terminano con la ripresa del video, escluse le pause e le ricerche nella barra di avanzamento.
 4. Per gli Shorts, la percentuale divide i precaricamenti caricati dal player per la somma di quelli usati e scartati. I video ancora in coda non entrano nel calcolo. Il server conserva in RAM fino a 8.192 eventi per un’ora dalla ricezione. La diagnostica non conserva titoli, indirizzi video o identificativi degli account. Al riavvio riparte da zero.
 5. Leggi i grafici delle risorse sugli ultimi 5 minuti, indipendentemente dai filtri. Su Linux CPU e RAM si riferiscono all’host. La rete esclude il traffico locale di loopback e, con Docker in modalità bridge, misura solo il container del server. Lo spazio libero riguarda il volume dei dati. Un trattino indica una misura non disponibile.
+
+## Riproduzione SABR
+
+In **Impostazioni → Impostazioni del server → SABR** trovi due opzioni sperimentali, entrambe disattivate all’installazione. Il servizio locale legge le modifiche ogni 5 secondi circa. Le sessioni già aperte possono continuare a usare i dati in memoria.
+
+1. **Preparazione anticipata SABR** contatta YouTube all’avvio del servizio e ogni ora. Prepara il player anche se nessuno sta guardando video. Se la preparazione fallisce, riprova dopo 5 minuti.
+2. **Richieste rapide SABR** prova a ottenere i dati di riproduzione con una richiesta più piccola. Se la preparazione anticipata è disattivata, la prima pagina completa fornisce i dati necessari. In caso di timeout, errore o risposta incompleta, il servizio torna alla pagina completa.
+3. In **Prestazioni → SABR** puoi leggere i contatori dall’avvio del servizio. Una richiesta rapida fallita incrementa sia il contatore dei ritorni sia quello delle pagine complete. Le sessioni già in cache non richiedono una nuova preparazione. I contatori SABR sono indipendenti dai filtri temporali del player web.
+
+Per confrontare le opzioni, prova prima entrambe spente, poi ciascuna da sola, infine entrambe accese. Usa lo stesso insieme di video, separa gli avvii a freddo da quelli a caldo e verifica che il player abbia usato SABR. Per evitare effetti sui consigli personali usa un account di prova con statistiche attive. Il numero di richieste da solo non misura il tempo di avvio.
+
+## Memoria del player Android
+
+Il player controlla ogni 5 secondi durante il caricamento la memoria ancora disponibile per l’app e la pressione sulla RAM segnalata da Android. Riduce il precaricamento quando lo spazio scarseggia e lo ripristina quando torna disponibile un margine sufficiente. Mantiene la qualità selezionata e tiene conto della velocità di riproduzione. Nel registro diagnostico locale, le righe `playback memory` indicano i cambi di modalità. L’app non richiede `largeHeap`.
+
+## Download intelligenti
+
+1. L’amministratore abilita **Download intelligenti** nelle impostazioni del server. I valori iniziali sono 10 GB complessivi per le copie automatiche e 20 GB di spazio da lasciare libero. Vale anche il limite generale dei video conservati sul server. Il controllo dello spazio tiene conto dei file temporanei.
+2. Ogni utente accede dal web a **Tu → Conservati sul server → Download intelligenti**, attiva **Scarica dalle mie iscrizioni** e salva le preferenze. Può scegliere fino a 100 canali prioritari, la qualità massima tra 360p e 1080p e la rimozione dopo la visione. La priorità lascia eleggibili anche gli altri canali seguiti.
+3. Il server esamina le pubblicazioni delle ultime 48 ore. Esclude Shorts, dirette, eventi futuri, video oltre 90 minuti, contenuti già visti anche nella cronologia estesa e video già salvati a mano. Per i video con una posizione nota, considera completata la visione dal 90% in poi. Se apprendimento e consigli personali sono attivi, legge le preferenze esistenti senza registrare visualizzazioni. Quando disponibile, preferisce la traccia italiana.
+4. Il server avvia al massimo un download automatico per ciclo e aspetta 4 minuti tra i cicli. Dà precedenza ai salvataggi manuali. Servono un flusso video H.264, un flusso audio AAC e dimensioni note. Una copia automatica è privata e viene rimossa al primo controllo dopo 48 ore dal salvataggio, o prima se l’utente ha attivato la rimozione dopo la visione.
+5. Disattivare la funzione ferma i nuovi download. Le copie esistenti scadono normalmente. I salvataggi manuali restano condivisi e non scadono.
+
+Le variabili `HT_SABR_WARM`, `HT_SABR_FAST` e `HT_SMART_DOWNLOADS` accettano `0` o `1`. I limiti `HT_SMART_GB` e `HT_SMART_FREE_GB` sono in GB decimali. I valori impostati nell’ambiente del container hanno precedenza sulla pagina web.
+
+### Misurazione SABR per 24 ore
+
+La pagina Prestazioni continua a mostrare i dati in RAM. Per una prova di 24 ore, chi amministra il Raspberry può creare una cartella privata `performance-24h` nel volume dati e scrivere nel file `start` l’ora di inizio in secondi Unix. Senza quel file la raccolta su disco è disattivata.
+
+Il server salva un riepilogo iniziale e fino a 288 intervalli di 5 minuti. Registra i contatori cumulativi SABR, le risorse del sistema, le opzioni attive e le statistiche aggregate del player per formato. Non registra titoli, indirizzi video o account. Il riavvio mantiene la scadenza originale e può lasciare intervalli mancanti o parziali. La raccolta si ferma dopo 24 ore. I riepiloghi restano sul volume per il confronto e non sono disponibili via HTTP.

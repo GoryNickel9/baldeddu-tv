@@ -44,7 +44,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(206 if partial else 200)
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Cache-Control", "private, max-age=3600")
+        self.send_header("Cache-Control", "private, no-store")
         if partial:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.send_header("Content-Length", str(end - start + 1))
@@ -691,6 +691,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if public_blocked("POST", p):
             return self.send(403, {"error": "Not available on public instances"})
+        if p == "/api/p/yt/smart":
+            return self.send(*smart_preferences(body))
         if p == "/api/p/yt/preferences":
             return self.send(*sync_preferences(body))
         if p == "/api/p/yt/stats":

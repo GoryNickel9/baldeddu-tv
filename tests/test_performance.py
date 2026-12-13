@@ -124,6 +124,31 @@ class Performance(unittest.TestCase):
             self.assertTrue(ts.performance_report(60)["capped"])
             self.assertEqual(len(ts._perf_events), ts._PERF_CAP)
 
+    def test_capture_is_local_opt_in_disjoint_and_time_limited(self):
+        folder = Path(ts.STATE) / "performance-24h"
+        ts._perf_capture(50, 1000)
+        self.assertFalse(folder.exists())
+        folder.mkdir()
+        (folder / "start").write_text("1000")
+        with patch.object(ts, "_perf_since", 50):
+            ts._perf_capture(52, 1002)
+            ts._perf_samples.append((60, dict(cpu=55, tx=130)))
+            ts._perf_events.extend([(51, "shorts", "start", 620, "sabr"),
+                                    (350, "video", "start", 500, "direct")])
+            ts._perf_capture(352, 1302)
+            ts._perf_capture(353, 1303)
+            ts._perf_capture(650, 1600)
+            ts._perf_capture(86455, 87405)
+            ts._perf_capture(87300, 88250)
+        self.assertEqual(len(list(folder.glob("*.json"))), 4)
+        first = json.loads((folder / "1300.json").read_text())
+        self.assertEqual(first["resources"]["cpu"]["mean"], 55)
+        self.assertEqual(first["groups"]["shorts"]["starts"], 1)
+        self.assertEqual(first["groups"]["video"]["starts"], 0)
+        second = json.loads((folder / "1600.json").read_text())
+        self.assertEqual(second["groups"]["video"]["starts"], 1)
+        self.assertTrue((folder / "87400.json").is_file())
+
     def test_resources(self):
         mem = "MemTotal: 100 kB\nMemAvailable: 45 kB"
         prev = dict(at=10, total=100, idle=30, rx=10, tx=20)

@@ -59,9 +59,9 @@ Use the review endpoints above for the next comparison. The outstanding phase 4 
 
 | # | Branch | SHA | Decision |
 | --- | --- | --- | --- |
-| 8, 10 | main | 81357719, ac079598 | Phase 4 deferred. Benchmark SABR startup and player requests separately. |
-| 18 | main | 7894ba6c | Phase 4 deferred. No automatic subscription downloads. |
-| 31 | android-app | 274d1d5d | Phase 4 deferred. No heap increase. |
+| 8, 10 | main | 81357719, ac079598 | Phase 4B adapted locally. Independent opt-in warm-up and fast request paths with fallback. Keep the existing token handling and Shorts preloader. |
+| 18 | main | 7894ba6c | Phase 4D adapted locally. Private subscription downloads require server and account opt-in. The shared manual library is never expired. |
+| 31 | android-app | 274d1d5d | Phase 4C uses adaptive buffering locally. Keep the existing heap class. Revisit only after device measurements. |
 | 12, 14 | main | fcaf7520, 5c52a18b | Skip. Keep independent release numbering and adaptive preloading of up to ten Shorts with the selected audio. |
 | 26 | android-app | e2510db6 | Skip desktop navigation changes. |
 | 13, 19, 28 | main, main, android-app | 93c5ae0c, 0f7d11c2, 99a320bc | Skip permanently. Baldeddu TV has no Music section. |
@@ -77,3 +77,15 @@ The fork includes the fixes for [link filtering](https://github.com/biolend83/tu
 - Android passed 207 unit tests. Instrumentation tests compiled. No physical device or emulator was used.
 - Desktop passed 204 of 205 tests on Windows. The Linux font symlink test failed there. All five tests in that class passed on Ubuntu with JDK 21. Seven affected desktop sync tests passed on the final sync changes.
 - No live Apple playback, Raspberry deployment, Cloudflare address check or release build was performed. These results cover local source changes only.
+
+### Phase 4 — 2026-12-13
+
+4A shipped at `3afefa20`. The following changes build on that commit for Baldeddu TV 1.0.18.
+
+| Phase | Change | Validation |
+| --- | --- | --- |
+| 4B | The helper learns public player metadata from either a normal page or an hourly warm-up. Fast requests revert to the standard page when metadata is missing, expired or unusable. Both flags default to off. | Tested all four flag combinations with fixtures. On isolated ARM64, Python read the Deno counters for one warm-up, one fast response and one fallback. No live YouTube latency comparison. |
+| 4C | Media3 limits read-ahead based on the heap, available memory, playback speed and resolution. Pressure transitions go to the local diagnostic log. | 210 Android unit tests passed. Instrumentation tests compiled. No physical phone, memory stress run or release APK. |
+| 4D | One worker rotates through opted-in accounts. It uses existing signals read-only, checks the extended history and applies a 10 GB automatic limit, a 20 GB free-space reserve and a 48-hour lifetime by default. | Tested per-account access, manual priority, duplicate prevention, expiry, retry and disk limits. Chromium saved the admin and user choices and restored them on mobile width. An isolated ARM64 container muxed synthetic H.264 and AAC streams with FFmpeg. No production library, subscription downloads or Cloudflare playback involved. |
+
+The combined suite passed 573 Python tests under Linux and 50 JavaScript tests. The strict translation check passed. The new web controls use Italian and English fallback text. See [settings](IMPOSTAZIONI.md) for the controls and test sequence.

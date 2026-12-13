@@ -21,7 +21,8 @@ except (ImportError, OSError, AttributeError):
 
 # The settings a server's owner changes on its settings page (/y/server.html), kept in STATE/config.json.
 # A value in the environment (.env, docker-compose.yml) wins over the page's and shows there as fixed.
-SETTING_KEYS = ("HT_PUBLIC_MODE", "HT_ACCOUNTS", "HT_MAX_ACCOUNTS", "HT_GUESTS", "HT_INVITE_ONLY", "HT_SAVED_MAX_GB",
+SETTING_KEYS = ("HT_SABR_WARM", "HT_SABR_FAST", "HT_SMART_DOWNLOADS", "HT_SMART_GB", "HT_SMART_FREE_GB",
+                "HT_PUBLIC_MODE", "HT_ACCOUNTS", "HT_MAX_ACCOUNTS", "HT_GUESTS", "HT_INVITE_ONLY", "HT_SAVED_MAX_GB",
                 "HT_MAX_HEIGHT", "HT_MAX_VIEWERS", "HT_RATE_PER_MIN", "HT_NAME", "HT_LOGO", "HT_LINKS", "HT_CLIENT_DEFAULTS", "HT_SUB_LANG", "HT_WHISPER_LANG",
                 "HT_OIDC_ISSUER", "HT_OIDC_CLIENT_ID", "HT_OIDC_CLIENT_SECRET", "HT_OIDC_NAME", "HT_OIDC_ONLY")
 _CFG = {}

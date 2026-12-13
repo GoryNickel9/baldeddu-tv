@@ -5,13 +5,15 @@ ytdl_jobs = {}
 ytdl_lock = threading.Lock()
 
 
-def _ytdl_part(vid, itag, path, prog, url=None):
+def _ytdl_part(vid, itag, path, prog, url=None, *, expected=None, allowed=None):
     """one stream into path: by default the itag YouTube serves first (the original audio); url = one exact stream
     (another audio track)"""
     own_url = bool(url)
     if not url:
         url = eng_format_url(vid, itag)
     size = eng_format_size(vid, itag, url)
+    if expected is not None and size != expected:
+        raise IOError("Stream size changed")
     if not size:
         raise IOError(f"itag {itag}: size unknown")
     prog[itag] = [0, size]
@@ -65,6 +67,13 @@ def _ytdl_part(vid, itag, path, prog, url=None):
                 if attempt == 4:
                     raise
                 time.sleep(1 + attempt * 2)
+    if allowed is not None:
+        # Keep the worker's account context and yield to manual saves between chunks.
+        for start in range(0, size, step):
+            if not allowed():
+                raise InterruptedError("Automatic download paused")
+            get(start)
+        return
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(get, range(0, size, step)))

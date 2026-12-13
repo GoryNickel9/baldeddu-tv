@@ -279,6 +279,16 @@
         <select id="HT_MAX_HEIGHT"${dis("HT_MAX_HEIGHT")}>${heights.map(([v, l]) => `<option value="${v}"${(V.HT_MAX_HEIGHT === "0" ? "" : V.HT_MAX_HEIGHT) === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
         <label class="f" for="HT_SAVED_MAX_GB">${$t("서버에 보관할 동영상 용량 (GB)")}${fx("HT_SAVED_MAX_GB")}</label>
         <input id="HT_SAVED_MAX_GB" type="number" min="0" placeholder="50" value="${esc(V.HT_SAVED_MAX_GB)}"${dis("HT_SAVED_MAX_GB")}>
+        <h2>SABR</h2>
+        <label class="chk"><input id="HT_SABR_WARM" type="checkbox"${on("HT_SABR_WARM")}${dis("HT_SABR_WARM")}><span>${LANG === "it" ? "Preparazione anticipata SABR" : "Warm up SABR"}${fx("HT_SABR_WARM")}
+          <small>${LANG === "it" ? "Contatta YouTube all’avvio e ogni ora, anche senza spettatori." : "Contacts YouTube at startup and hourly, even with no viewers."}</small></span></label>
+        <label class="chk"><input id="HT_SABR_FAST" type="checkbox"${on("HT_SABR_FAST")}${dis("HT_SABR_FAST")}><span>${LANG === "it" ? "Richieste rapide SABR" : "Fast SABR requests"}${fx("HT_SABR_FAST")}
+          <small>${LANG === "it" ? "Sperimentale. In caso di errore il server riprova con la pagina completa." : "Experimental. If a request fails, the server retries with the full page."}</small></span></label>
+        <h2>${LANG === "it" ? "Download intelligenti" : "Smart downloads"}</h2>
+        <label class="chk"><input id="HT_SMART_DOWNLOADS" type="checkbox"${on("HT_SMART_DOWNLOADS")}${dis("HT_SMART_DOWNLOADS")}><span>${LANG === "it" ? "Consenti agli utenti di attivarli per il proprio account" : "Allow users to opt in on their own account"}${fx("HT_SMART_DOWNLOADS")}</span></label>
+        ${[["HT_SMART_GB", "Limite complessivo", "Total limit", 10], ["HT_SMART_FREE_GB", "Spazio da lasciare libero", "Free disk reserve", 20]].map(([k,it,en,n]) =>
+          `<label class="f" for="${k}">${LANG === "it" ? it : en} (GB)${fx(k)}</label>
+          <input type="number" id="${k}" min="1" placeholder="${n}" value="${esc(V[k])}"${dis(k)}>`).join("")}
         <label class="f" for="HT_SUB_LANG">${$t("자막 번역 기본 언어 (예: ko, en)")}${fx("HT_SUB_LANG")}</label>
         <input id="HT_SUB_LANG" maxlength="12" placeholder="en" value="${esc(V.HT_SUB_LANG)}"${dis("HT_SUB_LANG")}>
         <label class="f" for="HT_WHISPER_LANG">${$t("실시간 자막 언어 (auto = 알아서)")}${fx("HT_WHISPER_LANG")}</label>

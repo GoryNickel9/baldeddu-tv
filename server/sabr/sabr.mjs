@@ -23,6 +23,7 @@
 import { USER_AGENT, SabrStream, buildSabrFormat } from "./vendor.mjs";
 import { makeJsdomMinter } from "./botguard.mjs";
 import vm from "node:vm";
+import { playerOptions, fetchPlayer } from "./player-options.mjs";
 
 const PORT = +(Deno.env.get("HT_SABR_PORT") || 3033);
 const DIR = (Deno.env.get("HT_SABR_DIR") || "/tmp/tubehaus-sabr").replace(/\/+$/, "");
@@ -191,15 +192,38 @@ function pick(s, itag, xtags) {
   const original = (x) => { try { return /original/.test(atob(decodeURIComponent(x.xtags).replace(/-/g, "+").replace(/_/g, "/"))); } catch { return false; } };
   return same.find((x) => x.audioTrack?.audioIsDefault) || same.find((x) => !x.xtags || original(x)) || same[0];
 }
+const options = playerOptions({
+  async warm(learn) {
+    const response = await fetch("https://www.youtube.com/watch?v=jNQXAC9IVRw&hl=en", {
+      headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) throw new Error("player unavailable");
+    const html = await response.text();
+    const js = learn(html);
+    const match = html.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});(?:var|<\/script)/s);
+    const url = match && JSON.parse(match[1]).streamingData?.serverAbrStreamingUrl;
+    if (!js || !url) throw new Error("missing player");
+    if (!players.has(js)) await solveN(url, js);
+  },
+  async request(vid, hl, gl, config) {
+    const info = await fetchPlayer(vid, hl, gl, config, UA);
+    if (!info) return null;
+    const { d, sd, ustreamer } = info;
+    const sabrUrl = await solveN(sd.serverAbrStreamingUrl, config.js, forbidden.get(vid) || 0);
+    const formats = new Map(sd.adaptiveFormats.map(f => [fkey(f), f]));
+    return { at: Date.now(), d, sabrUrl, ustreamer, ver: config.ver, formats };
+  },
+});
 async function prepare(vid, hl = "en", gl = "US") {
   const s = sessions.get(vid);
   if (s && Date.now() - s.at < SESSION_MS) return s;
   if (preparing.has(vid)) return preparing.get(vid);
-  const p = (async () => {
+  const p = options.prepare(vid, hl, gl, async learn => {
     const t = Date.now();
     const r = await fetch(`https://www.youtube.com/watch?v=${vid}&hl=${encodeURIComponent(hl)}&gl=${encodeURIComponent(gl)}&has_verified=1&bpctr=9999999999`,
       { headers: { "User-Agent": UA, "Accept-Language": hl + ",en;q=0.8" } });
     const html = await r.text();
+    learn(html);
     const cfg = (k) => (html.match(new RegExp(`"${k}":"([^"]+)"`)) || [])[1];
     const m = html.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});(?:var|<\/script)/s);
     if (!m) throw Object.assign(new Error("no player answer on the watch page"), { code: 502 });
@@ -213,7 +237,7 @@ async function prepare(vid, hl = "en", gl = "US") {
     for (const f of sd.adaptiveFormats || []) out.formats.set(fkey(f), f);
     log("video", vid, "SABR ready,", out.formats.size, "formats", Date.now() - t, "ms");
     return out;
-  })();
+  });
   preparing.set(vid, p);
   try {
     const s2 = await p;
@@ -878,6 +902,9 @@ Deno.serve({ hostname: "127.0.0.1", port: PORT, onListen: () => { log("listening
   const url = new URL(req.url);
   try {
     if (url.pathname === "/health") return Response.json({ ok: true, tracks: tracks.size, sessions: sessions.size, minter: !!minter, good: !!minter?.good });
+    if (url.pathname === "/options" && req.method === "POST" && req.headers.get("X-Local-Sampler") === "1") {
+      return Response.json(options.configure(await req.json()));
+    }
     if (url.pathname === "/prepare") {
       const vid = url.searchParams.get("v") || "";
       if (!/^[\w-]{11}$/.test(vid)) return new Response("bad id", { status: 400 });

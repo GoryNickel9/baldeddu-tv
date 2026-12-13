@@ -49,7 +49,6 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -165,6 +164,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }
     }
 
+    private val memoryControl = MemoryLoadControl(ctx, heap, tv, weak, longBuffer)
     val exo: ExoPlayer = ExoPlayer.Builder(ctx, object : androidx.media3.exoplayer.DefaultRenderersFactory(ctx) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
             androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
@@ -180,18 +180,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         .setSeekForwardIncrementMs(10_000)
         // read far ahead (up to 5 minutes, within ExoPlayer's memory budget) so a slow patch of network doesn't stop the video;
         // Settings → Read further ahead: up to 20 minutes, with up to 400 MB for it (150 MB on a TV: many have little memory)
-        .setLoadControl(
-            DefaultLoadControl.Builder()
-                // starts as soon as the first piece arrives (a quarter second), not after 1.5 s of it
-                .setBufferDurationsMs(60_000, if (longBuffer) 1_200_000 else 300_000, 250, 3_000)
-                .setBackBuffer(if (weak) 5_000 else 30_000, true)
-                .apply {
-                    val third = (heap / 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    if (longBuffer) setTargetBufferBytes(minOf((if (tv) 150 else 400) * 1024 * 1024, third)).setPrioritizeTimeOverSizeThresholds(true)
-                    else if (weak) setTargetBufferBytes(third)
-                }
-                .build(),
-        )
+        .setLoadControl(memoryControl)
         .build()
 
     private var audioContentType = C.AUDIO_CONTENT_TYPE_MOVIE
@@ -405,6 +394,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     private fun sync() {
+        memoryControl.videoHeight = exo.videoSize.height
         val heights = exo.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
             .flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).height } }.filter { it > 0 }.distinct().sorted()
         val pinned = exo.trackSelectionParameters.minVideoHeight.takeIf { it > 0 && it != Int.MAX_VALUE } ?: 0

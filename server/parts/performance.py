@@ -1,6 +1,7 @@
 """Short-lived, process-wide web metrics. Never store account or media identifiers here."""
 from collections import deque as _PerfQueue
 import shutil as _perf_disk
+import http.client as _perf_http
 
 _PERF_CAP = 8192
 _PERF_TTL = 3600
@@ -110,13 +111,80 @@ def _perf_sample(prev=None):
     return raw, sample
 
 
+_perf_sabr = None
+
+
+def _sabr_sample():
+    if not _sabr["ok"] or _sabr["proc"] is None:
+        return None
+    options = dict(warm=env("HT_SABR_WARM") == "1", fast=env("HT_SABR_FAST") == "1")
+    request = urllib.request.Request(f"http://127.0.0.1:{SABR_PORT}/options", json.dumps(options).encode(),
+                                     {"X-Local-Sampler": "1", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=0.5) as response:
+            result = json.loads(response.read(1024))
+        keys = ("warmed", "warmErrors", "standard", "fast", "fallback")
+        if all(type(result[k]) is int and result[k] >= 0 for k in keys):
+            return {k: result[k] for k in keys}
+    except (OSError, ValueError, TypeError, KeyError, _perf_http.HTTPException):
+        pass
+    return None
+
+
+# A local operator can request one day of aggregates. No HTTP endpoint can
+# enable the capture or read its files. The start time survives restarts.
+def _perf_capture(now, wall):
+    folder = os.path.join(STATE, "performance-24h")
+    try:
+        with open(os.path.join(folder, "start"), encoding="ascii") as f:
+            start = int(f.read(32))
+    except FileNotFoundError:
+        return
+    if start <= 0 or wall < start:
+        return
+    step, duration = 300, 86400
+    elapsed = wall - start
+    if elapsed > duration + 2 * step:
+        return
+    end = min(duration, int(elapsed // step) * step)
+    path = os.path.join(folder, f"{start + end}.json")
+    if os.path.exists(path):
+        return
+    # Mark gaps rather than fabricating a full interval after downtime.
+    upper = now - (elapsed - end)
+    lower = upper - step
+    if end and upper < _perf_since:
+        return
+    with _perf_lock:
+        rows = [r for r in _perf_events if lower <= r[0] < upper] if end else []
+        samples = [s for t, s in _perf_samples if lower <= t < upper] if end else []
+        capped = len(_perf_events) == _PERF_CAP and _perf_events[0][0] > lower
+    resources = {}
+    for key in ("cpu", "ram", "ramTotal", "free", "rx", "tx"):
+        values = [s[key] for s in samples if s.get(key) is not None]
+        if values:
+            resources[key] = dict(mean=round(sum(values) / len(values), 2), peak=max(values), minimum=min(values))
+    groups = {k: _perf_summary(r for r in rows if r[1] == k) for k in _PERF_KINDS}
+    jsave(path, dict(start=start, end=start + end, uptime=round(now - _perf_since),
+                     partial=bool(end and lower < _perf_since), capped=capped, samples=len(samples),
+                     resources=resources, sabr=_perf_sabr, groups=groups,
+                     warm=env("HT_SABR_WARM") == "1", fast=env("HT_SABR_FAST") == "1",
+                     smart=env("HT_SMART_DOWNLOADS") == "1"))
+
+
 def performance_loop():
+    global _perf_sabr
     prev = None
     while True:
+        _perf_sabr = _sabr_sample()
         prev, sample = _perf_sample(prev)
         with _perf_lock:
             _perf_trim(prev["at"])
             _perf_samples.append((prev["at"], sample))
+        try:
+            _perf_capture(time.monotonic(), time.time())
+        except (OSError, ValueError) as exc:
+            log("performance", f"capture unavailable: {type(exc).__name__}", every=300)
         time.sleep(_PERF_INTERVAL)
 
 
@@ -128,7 +196,7 @@ def performance_report(minutes):
         samples = [dict(s, age=round(now - t)) for t, s in _perf_samples if now - t <= 300]
     groups = {k: _perf_summary(row for row in events if row[1] == k) for k in _PERF_KINDS}
     return dict(minutes=minutes, uptime=round(now - _perf_since), capped=len(events) == _PERF_CAP,
-                groups=dict(groups, all=_perf_summary(events)), samples=samples)
+                groups=dict(groups, all=_perf_summary(events)), samples=samples, sabr=_perf_sabr)
 
 
 def performance_configured():
