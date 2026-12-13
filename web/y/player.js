@@ -6,25 +6,19 @@ const Q = (t) => (t.width && t.height ? Math.min(t.width, t.height) : t.height |
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
 import { preferredAudio } from "./audio-choice.js";
 import { sound } from "./sound.js";
-import { sha256Prefix } from "./sha256.js";
+import { SB_CATS, HIGHLIGHT, HIGHLIGHT_COLOR, SponsorControls, sponsorButtons } from "./sponsor-panel.js";
 import { installDashCapabilities } from "./dash-capabilities.js";
 import { SPEEDS, startRate, isPick } from "./speed.js";
 import { thumbSlot } from "./dearrow.js";
 import { recordStat } from "./stats-events.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
-const SB_CATS = {
-  sponsor: [$t("스폰서"), "#00d400"], selfpromo: [$t("자체 홍보"), "#ffff00"], interaction: [$t("구독·좋아요 요청"), "#cc00ff"],
-  intro: [$t("인트로"), "#00ffff"], outro: [$t("엔딩"), "#0202ed"], preview: [$t("미리보기·요약"), "#008fd6"],
-  music_offtopic: [$t("음악 아닌 부분"), "#ff9900"], filler: [$t("잡담"), "#7300ff"],
-};
 export { SB_CATS };
 
 // Caption tracks from a local add-on (web/y/local.js, see main.js), e.g. captions a server makes itself.
 // Each source: { list(info) -> [{ label, lang, url (unique), poll() -> Promise<{ cues: [[start, end, text]], done }> }] }.
 // poll() is asked again every few seconds until done, so the cues can grow while they are being made.
 export const captionSources = ((window.tubehaus ||= {}).captionSources ||= []);
-const HIGHLIGHT = "poi_highlight", HIGHLIGHT_COLOR = "#ff1684";
 
 // Only the remaining part of the segment that the player actually skipped.
 // A point-of-interest jump is a navigation action, not saved sponsor time.
@@ -103,23 +97,6 @@ export function parseChapters(desc, dur) {
   for (let i = 1; i < out.length; i++) if (out[i].start <= out[i - 1].start) return [];
   out.forEach((c, i) => (c.end = i + 1 < out.length ? out[i + 1].start : dur));
   return out.filter((c) => c.start < dur);
-}
-
-// ---------------------------------------------------------------- SponsorBlock (only the first 4 hash characters are sent)
-async function sponsorSegments(id) {
-  if (!settings.sponsor) return [];
-  try {
-    const h = sha256Prefix(id);
-    // 'filler' is so frequent that it is fetched only when chosen for auto-skip
-    // and the highlight: a point to jump to, not a part to skip
-    const cats = encodeURIComponent(JSON.stringify([...Object.keys(SB_CATS).filter((c) => c !== "filler" || settings.sponsorCats.includes(c)), HIGHLIGHT]));
-    const acts = encodeURIComponent(JSON.stringify(["skip", "poi"]));
-    const r = await fetch(`https://sponsor.ajay.app/api/skipSegments/${h}?categories=${cats}&actionTypes=${acts}`, { referrerPolicy: "no-referrer" });
-    if (!r.ok) return [];
-    const hit = (await r.json()).find((x) => x.videoID === id);
-    return (hit ? hit.segments : []).filter((s) => s.actionType === "skip" || !s.actionType || (s.actionType === "poi" && s.category === HIGHLIGHT))
-      .map((s) => ({ start: s.segment[0], end: s.segment[1], cat: s.category }));
-  } catch { return []; }
 }
 
 // The playback engine (785 KB) is loaded once, when a video is first opened. On the first screen a weak TV would freeze for seconds.
@@ -219,6 +196,7 @@ export class Player {
       <div class="ytp-r">
         <button class="b-like" title="${$t("좋아요")}" aria-pressed="false">${icon("like", "duo")}</button>
         <button class="b-dis" title="${$t("싫어요")}" aria-pressed="false">${icon("dislike", "duo")}</button>
+        ${sponsorButtons()}
         <button class="b-auto" title="${$t("자동재생")}"><span class="sw"><i></i></span></button>
         <button class="b-cc" title="${$t("자막 (c)")}">${icon("cc")}</button>
         <button class="b-set" title="${$t("설정")}">${icon("gear")}</button>
@@ -239,6 +217,7 @@ export class Player {
     v.muted = false;
     this.autoMuted = false;
     this.q = (s) => $(s, r);
+    this.sponsor = new SponsorControls(this);
     // iOS offers no Picture-in-Picture to an app installed on the home screen (webkitSupportsPresentationMode is false there)
     if ((!document.pictureInPictureEnabled && !IPHONE) || (IPHONE && navigator.standalone)) this.q(".b-pip").remove();
     this.bindVideo();
@@ -303,7 +282,7 @@ export class Player {
     if (this.retriedId !== info.videoId) { this.retriedId = info.videoId; this.retried = 0; }
     this.skipped = new Set(); this.sbLast = -1;
     this.segments = [];
-    this.sponsorDraft = this.sponsorPreview = null;
+    this.sponsor.reset();
     this.heat = null;
     this.cues = null;
     this.capTrack = null;
@@ -385,7 +364,7 @@ export class Player {
     this.setupCaptions();
     this.syncQualityLabel();
     this.mediaSession();
-    sponsorSegments(info.videoId).then((s) => { if (this.info === info) { this.segments = s; this.drawSegs(); this.refreshTip?.(); } });
+    this.sponsor.refresh();
     if (!this.live && settings.heatmap) {
       fetch(`/api/p/yt/heat?v=${encodeURIComponent(info.videoId)}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))
         .then((h) => { if (this.info === info && h && h.heat && h.heat.length) { this.heat = h; this.drawHeat(); } }).catch(() => { });
@@ -473,6 +452,7 @@ export class Player {
     if (this.sp) this.sp.unload().catch(() => { });
     this.releaseNative();
     this.info = null;
+    this.sponsor.reset();
   }
 
   // ------------------------------------------------------------ quality
@@ -1049,7 +1029,7 @@ export class Player {
     on(".b-mute", () => { v.muted = !v.muted; if (!v.muted && v.volume === 0) v.volume = 0.5; });
     on(".b-auto", () => { settings.autoplay = !settings.autoplay; this.setIcons(); this.flash(settings.autoplay ? $t("자동재생 사용") : $t("자동재생 사용 안함")); });
     on(".b-cc", () => this.toggleCaptions());
-    on(".b-set", () => (this.menuOpen ? this.closeMenu() : this.openMenu("main")));
+    on(".b-set", () => (this.menuOpen && !this.sponsor.page ? this.closeMenu() : this.openMenu("main")));
     on(".b-mini", () => this.on.mini?.());
     on(".b-theater", () => this.on.theater?.());
     on(".b-fs", () => this.fullscreen());
@@ -1269,6 +1249,7 @@ export class Player {
 
   // ------------------------------------------------------------ settings menu
   openMenu(page) {
+    this.sponsor.close();
     this.menuOpen = true;
     this.showCtl(true);
     const m = this.q(".ytp-menu");
@@ -1284,6 +1265,7 @@ export class Player {
     if (inp) inp.oninput = () => { this.video.playbackRate = +inp.value; m.querySelector(".spdv").textContent = (+inp.value).toFixed(2) + "x"; };
   }
   closeMenu() {
+    this.sponsor.close();
     this.menuOpen = false;
     this.q(".ytp-menu").classList.remove("show");
     if (!this.video.paused) this.autoHide();

@@ -64,12 +64,18 @@ Sul web, **Correlati** mostra al massimo 50 video per ogni video aperto, anche s
 
 ## Segnalare un segmento a SponsorBlock
 
-1. Attiva **SponsorBlock** nelle impostazioni. Sul web apri **⋯ → Segnala segmento a SponsorBlock** sotto il video. Su Android tocca **SponsorBlock** tra i comandi del video.
-2. Scegli la categoria e inserisci inizio e fine in secondi. **Qui** copia la posizione del player. Puoi chiudere il pannello per cercare l’altro punto e riaprirlo sullo stesso video.
+1. Sul web apri lo **scudo con la i**, subito a sinistra di **Riproduzione automatica**. Attiva SponsorBlock e scegli **Segnala segmento**. Su Android tocca **SponsorBlock** tra i comandi del video.
+2. Scegli la categoria e inserisci inizio e fine in secondi. **Qui** copia la posizione del player. Sul web puoi anche premere lo scudo con il triangolo quando inizia il segmento e quello con il quadrato quando finisce. Sugli schermi stretti trovi gli stessi comandi nel pannello.
 3. Usa **Anteprima** per rivedere il tratto e correggi i tempi se necessario. Controlla le [linee guida di SponsorBlock](https://wiki.sponsor.ajay.app/w/Guidelines).
 4. Conferma l’invio per condividere il segmento con la comunità. Per segnalarne un altro, riapri il pannello.
 
-La ricerca dei segmenti usa i primi quattro caratteri dell’hash dell’ID video. Quando confermi una segnalazione, l’app invia direttamente a SponsorBlock l’ID completo del video, la durata, i tempi, la categoria, la versione del client e un identificativo casuale conservato nel browser o nell’app. Le segnalazioni sono pubbliche. Il comando è disattivato in incognito e durante le dirette.
+Nel pannello web puoi aggiornare l’elenco, raggiungere un segmento, nasconderlo per la riproduzione corrente e votarlo. La rotella apre le categorie da saltare automaticamente. Se disattivi SponsorBlock per il canale, la scelta resta nel browser.
+
+La ricerca dei segmenti usa i primi quattro caratteri dell’hash dell’ID video. Quando confermi una segnalazione, l’app invia direttamente a SponsorBlock l’ID completo del video, la durata, i tempi, la categoria, la versione del client e un identificativo casuale conservato nel browser o nell’app. Le segnalazioni sono pubbliche. Confermando un voto invii il voto, l’ID del segmento e il tuo identificativo casuale. Voti e segnalazioni sono disattivati in incognito e durante le dirette.
+
+## Menu del profilo sul web
+
+Fai clic su **Cronologia**, **Gestisci iscrizioni** o **Impostazioni** per aprirle nella scheda corrente. Premi la rotella del mouse sul collegamento per aprirlo in una nuova scheda.
 
 ## Home e Iscrizioni
 

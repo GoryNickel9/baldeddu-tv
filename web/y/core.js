@@ -445,6 +445,8 @@ export function popup(anchor, html, onClick, { align = "right" } = {}) {
   p.onclick = (e) => {
     const it = e.target.closest("[data-a]");
     if (!it) return;
+    // Let the router handle plain clicks and the browser handle modified clicks.
+    if (it.matches("a[href]")) { closePopup(tv); return; }
     e.stopPropagation();
     closePopup(tv);
     onClick(it.dataset.a, it);

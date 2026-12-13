@@ -571,7 +571,6 @@ function renderInfo(page, info) {
       mi("queue", "playlists", $t("현재 재생목록에 추가")),
       mi("watched", watched ? "replay" : "check", watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시")),
       settings.dearrow ? mi("da", "tune", "DeArrow") : "",
-      settings.sponsor && !incognito.on && !info.liveNow ? mi("sb", "skip", LANG === "it" ? "Segnala segmento a SponsorBlock" : "Submit segment to SponsorBlock") : "",
       mi("transcript", "notes", $t("스크립트 표시")),
       player.chapters.length ? mi("chapters", "sort", $t("챕터")) : "",
       mi("yt", "open", $t("YouTube 에서 열기")),
@@ -581,7 +580,6 @@ function renderInfo(page, info) {
       if (a === "queue") queue.add(v);
       if (a === "watched") await setWatched(v, !watched);
       if (a === "da") (await import("./dearrow-panel.js")).openDeArrow(v);
-      if (a === "sb") (await import("./sponsor-panel.js")).openSponsor(v);
       if (a === "transcript") openPanel("transcript");
       if (a === "chapters") openPanel("chapters");
       if (a === "yt") open(`https://www.youtube.com/watch?v=${v.id}`, "_blank", "noopener");
