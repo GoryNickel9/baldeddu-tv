@@ -3,6 +3,9 @@ package app.tubehaus.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -17,6 +20,7 @@ import app.tubehaus.engine.Net
 import app.tubehaus.engine.obj
 import app.tubehaus.engine.parse
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import kotlin.math.roundToInt
 
@@ -77,9 +81,10 @@ internal fun statsDevices(data: JsonObject?, local: String): List<Pair<String, S
     for (entry in data?.get("devices") as? JsonArray ?: emptyList()) {
         val row = entry.obj ?: continue
         val id = row.string("id")?.takeIf(statsDevicePattern::matches) ?: continue
-        if (id in devices) continue
+        if (id in devices && id != local) continue
         val name = row.string("name")?.trim()?.takeIf { it.isNotBlank() }?.take(48) ?: daText("Dispositivo", "Device")
-        devices[id] = "$name · ${id.take(4)}"
+        val here = if (id == local) " · " + daText("Questo dispositivo", "This device") else ""
+        devices[id] = "$name$here · ${id.take(4).uppercase()}"
     }
     return devices.toList()
 }
@@ -91,7 +96,7 @@ internal fun statsQuery(period: String, device: String): String {
 }
 
 /** Check the account before the request and again before publishing any returned data. */
-private suspend fun requestStats(app: AppState, s: Settings, period: String?, enabled: Boolean? = null, device: String = ""): JsonObject {
+private suspend fun requestStats(app: AppState, s: Settings, period: String?, enabled: Boolean? = null, device: String = "", alias: String? = null): JsonObject {
     val owner = checkNotNull(StatsConsent.account(s))
     val endpoint = checkNotNull(app.sync.endpoint())
     fun sameAccount() = !app.store.incognito.value && StatsConsent.account(app.store.settings.value) == owner &&
@@ -99,12 +104,16 @@ private suspend fun requestStats(app: AppState, s: Settings, period: String?, en
     require(sameAccount())
     val (base, headers) = endpoint
     val url = "$base/api/p/yt/stats"
-    val result = if (enabled == null) Net.get(if (period == null) "$url?control=1" else url + statsQuery(period, device), headers)
-    else Net.post(url, buildJsonObject { put("account", owner.third); put("enabled", enabled) }.toString(), headers)
+    val result = when {
+        alias != null -> Net.post(url, deviceAliasRequest(owner.third, device, alias).toString(), headers)
+        enabled != null -> Net.post(url, buildJsonObject { put("account", owner.third); put("enabled", enabled) }.toString(), headers)
+        else -> Net.get(if (period == null) "$url?control=1" else url + statsQuery(period, device), headers)
+    }
     val data = checkNotNull(parse(result).obj)
     check(sameAccount() && data.string("account") == owner.third)
     val active = checkNotNull(data.flag("enabled"))
-    if (enabled != null) check(active == enabled)
+    if (alias != null) check(data.flag("ok") == true)
+    else if (enabled != null) check(active == enabled)
     else if (period != null) check(data.string("period") == period && data.string("device").orEmpty() == device && data["totals"].obj != null)
     StatsConsent.update(s, active)
     return data
@@ -192,6 +201,58 @@ internal fun StatsPrivacy(app: AppState, s: Settings) = StatsSession(app, s) {
     }
 }
 
+internal fun deviceAliasRequest(account: String, device: String, name: String): JsonObject {
+    require(statsDevicePattern.matches(device) && name.length <= 48)
+    return buildJsonObject {
+        put("account", account)
+        put("device", device)
+        put("alias", name.trim())
+    }
+}
+
+@Composable
+internal fun DeviceAliasEditor(name: String, save: suspend (String) -> Unit) {
+    val title = daText("Rinomina dispositivo", "Rename device")
+    var editing by remember { mutableStateOf(false) }
+    TextButton(onClick = { editing = true }) { Text(title) }
+    if (!editing) return
+    var value by remember { mutableStateOf(name) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!busy) editing = false },
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(value, { if (it.length <= 48) value = it }, enabled = !busy, singleLine = true,
+                label = { Text(daText("Nome nelle statistiche", "Name in statistics")) },
+                isError = error,
+                supportingText = {
+                    Text(if (error) daText("Nome non salvato. Riprova.", "Could not save name. Try again.")
+                    else daText("Lascia vuoto per ripristinare il nome automatico.", "Leave blank to restore the automatic name."))
+                })
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        save(value.trim())
+                        editing = false
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        error = true
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text(tr("Save")) }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { editing = false }) { Text(tr("Cancel")) } },
+    )
+}
+
 @Composable
 internal fun HomeStatistics(app: AppState, s: Settings) = StatsSession(app, s) {
     var tab by rememberSaveable { mutableStateOf("overview") }
@@ -229,6 +290,15 @@ internal fun HomeStatistics(app: AppState, s: Settings) = StatsSession(app, s) {
                     "Raccolta disattivata. Restano visibili i dati precedenti. Per riattivarla, vai in I tuoi dati → Privacy.",
                     "Collection is off. Previous activity remains visible. To resume, go to Your data → Privacy.",
                 ))
+                val selected = (model["devices"] as? JsonArray).orEmpty().firstOrNull {
+                    device.isNotEmpty() && it.obj?.string("id") == device
+                }?.obj
+                if (selected != null) key(device) {
+                    DeviceAliasEditor(selected.string("name").orEmpty()) { name ->
+                        requestStats(app, s, null, device = device, alias = name)
+                        retry++
+                    }
+                }
                 StatsReport(model, tab)
             }
         }
@@ -276,7 +346,6 @@ private fun StatsReport(data: JsonObject, tab: String) {
             Metric(tr("Music"), duration(t.count("music")))
             Metric("Shorts", duration(t.count("shorts")))
             data["previous"].obj?.let { Metric(daText("Tempo nel periodo precedente", "Previous period watch time"), duration(it.count("seconds"))) }
-            data.string("since")?.let { Metric(daText("Dati dal", "Data since"), it) }
         }
         "habits" -> {
             Note(daText("Fuso orario di Roma. Dopo 30 minuti di pausa inizia una nuova sessione.",
@@ -291,7 +360,10 @@ private fun StatsReport(data: JsonObject, tab: String) {
             Metric(daText("Nuovi canali", "New channels"), t.count("newChannels").toString())
             Metric(tr("Subscriptions"), duration(t.count("subscribedSeconds")))
             Metric(daText("Altri canali", "Other channels"), duration(t.count("otherSeconds")))
-            for (record in (data["channels"] as? JsonArray).orEmpty().take(30)) {
+            Group(daText("Più guardati · solo video", "Most watched · videos only"))
+            val top = (data["channels"] as? JsonArray).orEmpty()
+            if (top.isEmpty()) Note(daText("Nessuna visione video distinta per canale nel periodo.", "No video-only channel data for this period."))
+            for (record in top.take(25)) {
                 val channel = record.obj ?: continue
                 val name = channel.string("name")?.takeIf { it.isNotBlank() } ?: channel.string("id") ?: continue
                 Metric(name.take(120), duration(channel.count("seconds")))

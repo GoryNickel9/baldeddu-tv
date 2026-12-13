@@ -1,5 +1,7 @@
 package app.tubehaus.android
 
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
@@ -18,12 +20,36 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.input.ImeAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import app.tubehaus.ui.DeviceAliasEditor
+import app.tubehaus.ui.L
 import app.tubehaus.ui.Screen
 import org.junit.Rule
 import org.junit.Test
 
 class SettingsInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun renameStatsDeviceAndResetName() {
+        val saved = mutableListOf<String>()
+        val language = L.lang
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    L.lang = "it"
+                    activity.setContent { DeviceAliasEditor("Android") { saved.add(it) } }
+                }
+                for (value in listOf("  Tablet di papà  ", "")) {
+                    compose.onNodeWithText("Rinomina dispositivo").performClick()
+                    compose.onNode(hasSetTextAction()).performTextReplacement(value)
+                    compose.onNodeWithText("Salva").performClick()
+                    compose.waitForIdle()
+                }
+                compose.runOnIdle { check(saved == listOf("Tablet di papà", "")) }
+            }
+        } finally {
+            L.lang = language
+        }
+    }
 
     @Test fun categoriesAndSearch() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
