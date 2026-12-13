@@ -1,5 +1,8 @@
 # TubeHaus server, part "engine_playlists_comments": loaded by tubehaus_server.py into its one namespace, in order
 # ---- playlists and mixes ----
+eng_pl_heads = {}        # (playlist, hl) -> (time, its page 1's header and metadata): what its later pages show on top
+
+
 def eng_playlist(plid, qs, hl, gl):
     bid = plid if plid.startswith("VL") else "VL" + plid
     plid = bid[2:]
@@ -10,6 +13,10 @@ def eng_playlist(plid, qs, hl, gl):
         if not d.get("contents"):
             raise EngError(_txt(_first(d.get("alerts") or {}, "text")) or "This playlist does not exist", 404)
         holder["d"] = d
+        with eng_pages_lk:
+            eng_pl_heads[(plid, hl)] = (time.time(), {"header": d.get("header"), "metadata": d.get("metadata")})
+            if len(eng_pl_heads) > 100:          # ~70 KB each, and only wanted for minutes
+                eng_pl_heads.clear()
         root = d.get("contents") or {}
         # the videos' "load more" ends their section; the section list's own one comes after it, last on the page
         holder["next"] = eng_cont(_first(root, "itemSectionRenderer") or root)
@@ -27,8 +34,10 @@ def eng_playlist(plid, qs, hl, gl):
     items = _paged("playlist", (plid, hl), page, first, more, 50)
     videos = [v for v in items if v.get("type") == "video"]
     d = holder.get("d")
-    if d is None:                         # a later page: the header from page 1 again (cached by YouTube's side cheaply)
-        d = it_call("browse", {"browseId": bid}, hl=hl, gl=gl)
+    if d is None:                         # a later page: page 1's header as kept (the web app asks for 2, 3, ... right
+        with eng_pages_lk:                # after 1); past api_cache's 900 s for a fresh page 1 it is asked for again
+            hit = eng_pl_heads.get((plid, hl))
+        d = hit[1] if hit and time.time() - hit[0] < 900 else it_call("browse", {"browseId": bid}, hl=hl, gl=gl)
     head = _first(d.get("header") or {}, "pageHeaderViewModel") or {}
     old = _first(d.get("header") or {}, "playlistHeaderRenderer") or {}
     meta = _dig(d, "metadata", "playlistMetadataRenderer") or {}
@@ -144,8 +153,9 @@ def _comments_token(vid, newest=False):
 
 
 # video id -> 1: its watch page had no comments. A 404 isn't kept in api_cache, so the warm after /videos and
-# the page's own request each asked YouTube twice, on every visit. 10 minutes, as the comments' API_TTL
-comments_off = Cache("comments-off", 0.25, 600)
+# the page's own request each asked YouTube twice, on every visit. 10 minutes, as the comments' API_TTL.
+# The key and the entry count: the value is 1 byte, the entry about 400
+comments_off = Cache("comments-off", 0.25, 600, count_keys=True)
 
 
 def eng_comments(vid, qs, hl, gl):

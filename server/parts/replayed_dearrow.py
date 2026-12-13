@@ -5,7 +5,8 @@
 # 6 hours; the web player draws it above the progress bar.
 HEAT_TTL, HEAT_MISS_TTL = 6 * 3600, 600
 # video id -> answer. An old answer is kept a week past its time: it's what's shown when YouTube fails.
-heat_cache = Cache("heat", 4, lambda out: HEAT_TTL if out["heat"] else HEAT_MISS_TTL, keep=7 * 86400)
+# The key and the entry count too: a miss is 32 bytes, its entry about 420 (6 MB hold as many heat lines as 4 did)
+heat_cache = Cache("heat", 6, lambda out: HEAT_TTL if out["heat"] else HEAT_MISS_TTL, keep=7 * 86400, count_keys=True)
 
 
 def yt_next(video_id, timeout=12):

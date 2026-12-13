@@ -243,7 +243,7 @@ def mem_gc():
     """Drop expired entries, report each cache's stats and return free glibc memory to the system."""
     now = time.time()
     for cache, lock, max_age in ((eng_ch_cache, eng_ch_lk, CH_TTL), (eng_ch_chips, eng_ch_lk, CH_TTL),
-                                 (vid_cache, vid_lk, VID_STALE)):
+                                 (vid_cache, vid_lk, VID_STALE), (eng_pl_heads, eng_pages_lk, 900)):
         with lock:
             for k in [k for k, v in cache.items() if now - v[0] > max_age]:
                 del cache[k]

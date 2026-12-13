@@ -77,6 +77,14 @@ SponsorBlock segment lookups send the first four characters of a hash of the vid
 
 DeArrow looks up suggestions by hash prefix. A remote thumbnail request shares the video ID and selected timestamp with the thumbnail service. Choose **Local only** to avoid external frame requests. If local extraction fails, the original thumbnail stays visible.
 
+When you open lyrics, the server searches LRCLIB using the song title and artist. Machine translation sends subtitle text or video titles and language codes to Google Translate. If Google cannot translate subtitles, the server can send them to a configured LibreTranslate instance.
+
+## Import video links
+
+Save one YouTube video link per line in a `.txt` file and select it in the library importer. The filename becomes the playlist name. Use `Video piaciuti.txt` for liked videos or `Guarda più tardi.txt` for Watch Later. Importing a playlist does not mark its videos as watched.
+
+See the [upstream review log](docs/UPSTREAM.md) for changes adopted from TubeHaus.
+
 ## Run from source
 
 The [root Compose file](docker-compose.yml) mounts the local web files and builds the server from the checkout. It uses different service names from the prebuilt ARM64 deployment.

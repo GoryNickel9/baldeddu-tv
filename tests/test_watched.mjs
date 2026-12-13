@@ -12,7 +12,7 @@ import {
   progressFraction,
   createPosStore,
 } from "../web/y/watched.js";
-import { libGet, libQuery, libPost, libAll } from "../web/y/locallib.js";
+import { libGet, libQuery, libPost, libAll, libMerge } from "../web/y/locallib.js";
 
 {
   const shown = new Set();
@@ -259,5 +259,34 @@ assert.deepEqual(libPost("rec", { home: true }), { ok: true });
 assert.equal(storage.get("yt.library"), beforeRec);
 assert.deepEqual(libQuery("rec", new URLSearchParams()), {});
 assert.equal("rec" in libGet(), false);
+
+// 10) An import merged in the browser counts the new videos in Watch later and liked videos, like the server
+const VID_A = "aaaaaaaaaa1", VID_B = "bbbbbbbbbb1";
+const wlBefore = libAll().wl.length, likesBefore = libAll().likes.length;
+const imp = { format: "video-list", wl: [{ id: VID_A }, { id: VID_WL }], likes: [{ id: VID_A }, { id: VID_B }, { id: VID_LIKE }] };
+assert.deepEqual(libMerge(imp), { format: "video-list", subs: 0, hist: 0, playlists: 0, wl: 1, likes: 2 });
+assert.equal(libAll().wl.length, wlBefore + 1);
+assert.equal(libAll().likes.length, likesBefore + 2);
+assert.deepEqual(libMerge(imp), { format: "video-list", subs: 0, hist: 0, playlists: 0, wl: 0, likes: 0 });   // the same file again
+// a video twice in one import is added and counted once, as on the server
+assert.deepEqual(libMerge({ format: "tubehaus-backup", wl: [{ id: VID_B }, { id: VID_B }], hist: [{ id: VID_B, at: 1 }, { id: VID_B, at: 2 }] }),
+  { format: "tubehaus-backup", subs: 0, hist: 1, playlists: 0, wl: 1, likes: 0 });
+assert.equal(libAll().wl.filter((x) => x.id === VID_B).length, 1);
+assert.equal(libAll().hist.filter((x) => x.id === VID_B).length, 1);
+const full = libAll();
+full.wl = Array.from({ length: 4999 }, (_, i) => ({ id: "w" + String(i).padStart(10, "0") }));
+storage.set("yt.library", JSON.stringify(full));
+assert.equal(libMerge({ format: "video-list", wl: [{ id: VID_A }, { id: VID_B }] }).wl, 1);   // Watch later keeps 5,000
+assert.equal(libAll().wl.length, 5000);
+
+// Reimporting a backup must not duplicate stored playlists.
+const plBackup = { format: "tubehaus-backup", playlists: [
+  { title: "", items: [{ id: VID_A }] },
+  { title: "Big", items: Array.from({ length: 5001 }, (_, i) => ({ id: "p" + String(i).padStart(10, "0") })) },
+  { title: "Twice", items: [{ id: VID_B }] }, { title: "Twice", items: [{ id: VID_B }] }] };
+const plBefore = Object.keys(libAll().playlists).length;
+assert.equal(libMerge(plBackup).playlists, 3);
+assert.equal(libMerge(plBackup).playlists, 0);
+assert.equal(Object.keys(libAll().playlists).length, plBefore + 3);
 
 console.log("watched state: ok");

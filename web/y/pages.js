@@ -802,7 +802,7 @@ export async function channelsMgr(page) {
       <input type="file" class="impfile" hidden multiple accept=".json,.csv,.opml,.xml,.db,.txt,.html">
       <form class="addch"><input placeholder="${$t("채널 주소나 @핸들 (예: @MBCNEWS11)")}"><button class="pill">${$t("추가")}</button></form></div>
       ${PUBLIC ? `<p class="sub pub-note">${GUEST ? $t("로그인하지 않았어요. 구독과 기록은 이 브라우저에만 저장돼요. 로그인하면 계정에 저장돼서 다른 기기에서도 이어져요.") + ` <a href="/login?r=${encodeURIComponent(location.pathname + location.search)}">${$t("로그인")}</a>` : $t("공개 서버예요. 구독과 기록은 이 브라우저에만 저장되고 서버에는 남지 않아요. 브라우저 데이터를 지우면 사라지니 가끔 내보내기로 백업해 두세요.")}</p>` : ""}
-      <p class="sub imp-hint">${$t("구글 Takeout (구독 CSV, 시청 기록), Invidious, NewPipe, FreeTube, OPML, TubeHaus 백업 파일을 가져올 수 있어요")}</p>
+      <p class="sub imp-hint">${esc($t("구글 Takeout (구독 CSV, 시청 기록), Invidious, NewPipe, FreeTube, OPML, TubeHaus 백업 파일과 영상 링크를 한 줄에 하나씩 적은 .txt 파일을 가져올 수 있어요"))}</p>
       ${subs.length ? `<div class="grp-head"><b>${$t("그룹")}</b><span class="sub">${l("I gruppi compaiono come filtri in Home e nelle Iscrizioni.","Groups appear as filters on Home and Subscriptions.")}</span></div>
       <div class="chips small grp-list">${(state.lib.groups || []).map((g) => `<span class="chip">${esc(g.name)} · ${g.channels.filter((c) => state.lib.subs[c]).length}<button class="grp-del" data-g="${esc(g.name)}" title="${$t("삭제")}">${icon("close")}</button></span>`).join("")}<button class="chip grp-new">+ ${$t("새 그룹")}</button></div>` : ""}
       <div class="chlist">${subs.map(([id, s]) => `<div class="chrow"><a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span dir="auto">${esc(s.name)}</span></a><span class="chrow-b"><button class="pill ghost grp-pick" data-c="${esc(id)}">${$t("그룹")}${groupCount(id)}</button>${subBtn(id, s.name, s.thumb)}</span></div>`).join("") || `<p class='sub'>${$t("아직 없어요")}</p>`}</div></div>`;
@@ -820,7 +820,8 @@ export async function channelsMgr(page) {
       draw();
     };
     $(".file", page).onclick = () => $(".impfile", page).click();
-    $(".impfile", page).onchange = async (e) => { if (await importFiles(e.target.files)) draw(); };
+    // the picker is emptied: picking the same file again (after a failed import, say) is a change too
+    $(".impfile", page).onchange = async (e) => { const f = [...e.target.files]; e.target.value = ""; if (await importFiles(f)) draw(); };
     $(".exp", page).onclick = exportDialog;
     $(".addch", page).onsubmit = async (e) => {
       e.preventDefault();
@@ -903,7 +904,7 @@ export async function importFiles(files) {
   files = [...(files || [])];
   if (!files.length) return false;
   toast($t("가져오는 중..."));
-  const sum = { subs: 0, playlists: 0, hist: 0 };
+  const sum = { subs: 0, playlists: 0, hist: 0, likes: 0, wl: 0 };
   let ok = 0, err = null;
   for (const file of files) {
     try {
@@ -915,7 +916,8 @@ export async function importFiles(files) {
   if (!ok) { toast(err ? err.message : ""); return false; }
   await loadLib();
   dropCache("/yt/");
-  toast($t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개", sum.subs, sum.playlists, sum.hist));
+  toast($t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개",
+    sum.subs, sum.playlists, sum.hist, sum.likes, sum.wl));
   return true;
 }
 // ---------------------------------------------------------------- history
@@ -1523,7 +1525,7 @@ export async function settingsPage(page, _match, alive = () => true) {
   }).catch(() => { });
   $(".sx-sound", page).onclick = async () => (await import("./soundui.js")).soundDialog();
   $(".simp", page).onclick = () => $(".simpfile", page).click();
-  $(".simpfile", page).onchange = (e) => importFiles(e.target.files);
+  $(".simpfile", page).onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; importFiles(f); };   // the same file again is a change too
   $(".sexp", page).onclick = exportDialog;
   $(".keys", page).onclick = async () => (await import("./core.js")).keysDialog();
 }

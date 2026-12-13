@@ -4,6 +4,8 @@ import { takeoutPayload } from "../web/y/takeout-history.js";
 const a = "aaaaaaaaaaa", b = "bbbbbbbbbbb";
 const url = (id) => "https://www.youtube.com/watch?v=" + id;
 const cell = (href) => `<div class="content-cell body-1"><a href="${href}">Video</a></div>`;
+const links = "# " + cell(url(b)) + "\n" + url(a);
+assert.deepEqual(takeoutPayload(links, true), { text: links });
 const text = cell(url(a)).repeat(20000) + cell("https://www.youtube.com/post/" + b) + cell(url(b));
 const data = takeoutPayload(text, true);
 assert.equal(data.takeoutIds, a + b);

@@ -40,7 +40,7 @@ export function takeoutPayload(text, extend) {
     } catch { }
     return { text };
   }
-  if (!text.includes('<div class="content-cell')) return { text };
+  if (!/^[\s\u0085]*</.test(text) || !text.includes('<div class="content-cell')) return { text };
   let pos = 0;
   while (extend || details.length < DETAILS) {
     const i = text.indexOf('<div class="content-cell', pos);
