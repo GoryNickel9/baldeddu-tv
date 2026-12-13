@@ -1,75 +1,126 @@
-<p align="center"><img src="brand/baldeddu-tv.svg" alt="" width="90"></p>
+<p align="center"><img src="brand/baldeddu-tv.svg" alt="" width="84"></p>
 
 # Baldeddu TV
 
-Baldeddu TV è un fork indipendente di [TubeHaus](https://github.com/biolend83/tubehaus) per browser, Android e Android TV. La versione 1.0.0 deriva da TubeHaus 2.9.0. Il server conserva la versione dell’API per i client esistenti.
+Baldeddu TV is a self-hosted YouTube client for web browsers, Android phones, tablets and Android TV. You can group subscriptions, manage playlists while watching a video and share a library across devices through your own server.
 
-Il ramo `main` contiene i sorgenti e i test di tutti i componenti.
+This project is an independent fork of TubeHaus. The first release was based on TubeHaus 2.9.0. Some configuration variables and service names still use the original project name for compatibility.
 
-| Componente | Sorgenti e configurazione |
+## Choose a setup
+
+| Goal | Start here |
 | --- | --- |
-| Interfaccia web | [web](web) |
-| Server | [server](server) e [tests](tests) |
-| Android e Android TV | [android](android) e [common](common) |
-| Desktop | [desktop](desktop) |
-| Raspberry Pi | [Compose ARM64](deploy/homelab/compose.yaml) e [test delle immagini](deploy/homelab/smoke.sh) |
+| Run a server and web player on an ARM64 host | [Deploy the prebuilt containers](#deploy-the-prebuilt-containers) |
+| Use a phone, tablet or TV | [Install the Android app](#install-the-android-app) |
+| Work on the web app or server | [Run from source](#run-from-source) |
+| Build the Android app or run the tests | [Development and testing](#development-and-testing) |
 
-## Web e server
+## Deploy the prebuilt containers
 
-La Home può escludere i video già visti nell’archivio esteso di Google Takeout. I consigli personali rispettano le preferenze dell’account. Negli Shorts puoi scegliere la traccia audio e usare il precaricamento adattivo fino a dieci video.
+You need a 64-bit ARM Linux host, Docker and Docker Compose. From the repository root, run the following commands.
 
-Il server riserva alla cache delle risposte API un massimo di 64 MiB, includendo nel conteggio le chiavi e una stima dello spazio occupato da ogni voce. Quando raggiunge il limite, rimuove le risposte usate meno di recente. Nei log del server, `[cache:api]` riporta lo spazio utilizzato e il numero di voci rimosse.
+```sh
+cd deploy/homelab
+docker compose pull
+docker compose up -d --wait
+docker compose ps
+```
 
-Per tradurre i sottotitoli il server usa la lingua della traccia selezionata. Se la lingua manca o il codice è invalido, chiede al traduttore di riconoscerla. Alla prima richiesta rigenera le traduzioni salvate con il vecchio metodo.
+Open [the web player](http://localhost:8080) on the host. On first launch, follow the setup screen. If it asks for a setup code, read it from `docker compose logs server`. Keep that code private.
 
-Dopo i controlli sulle modifiche web e server di `main`, GitHub Actions compila e prova le immagini ARM64 `ghcr.io/gorynickel9/baldeddu-tv` e `ghcr.io/gorynickel9/baldeddu-tv-web`. Usa tag con lo stesso identificativo Git per ripristinare una coppia precisa. Le modifiche di TubeHaus richiedono una verifica prima dell’integrazione.
+By default, the web service listens on the host's loopback interface. To use a different address, create a `.env` file next to [compose.yaml](deploy/homelab/compose.yaml). Set `TUBEHAUS_PORT` to the host address and port, and `TUBEHAUS_URL` to the URL users will open. For example, a reverse proxy on the same host can forward requests to the following local endpoint.
 
-Per un’installazione ARM64 con le immagini precompilate usa [deploy/homelab/compose.yaml](deploy/homelab/compose.yaml). Configura `TUBEHAUS_PORT` e `TUBEHAUS_URL` in un file `.env` accanto al Compose. I nomi delle variabili restano compatibili con le versioni precedenti. Il progetto `baldeddu-tv` usa i volumi `baldeddu-tv_data` e `baldeddu-tv_warp`. Prima di migrare un’installazione esistente, arresta il vecchio servizio e copia entrambi i volumi con i relativi permessi. Il file `docker-compose.yml` nella radice del repository serve per lo sviluppo con i sorgenti locali.
+```dotenv
+TUBEHAUS_PORT=127.0.0.1:8080
+TUBEHAUS_URL=https://video.example.org
+```
 
-## Impostazioni
+Replace the example URL with your own and run `docker compose up -d --wait` again. The proxy must already be configured to serve that URL.
 
-La barra della Home segue i gruppi dei canali che hai creato nelle Iscrizioni. Puoi usarla per leggere i caricamenti di un gruppo o tornare a **Tutti**. Sul web trovi anche il collegamento **Gestisci gruppi**.
+### Which container images do I need?
 
-Sul web e su Android vedi solo le opzioni della categoria selezionata. Il browser ricorda la categoria quando ricarichi la pagina o torni alle impostazioni con **Indietro**.
+The [ARM64 deployment](deploy/homelab/compose.yaml) uses two images. Compose pulls both from the registry.
 
-Su Android la ricerca copre tutte le categorie. Cancella il testo per tornare alla categoria precedente oppure selezionane un’altra per chiudere la ricerca. In **Informazioni** puoi controllare gli aggiornamenti, leggere la versione e copiare il registro degli errori.
+| Image | Service | Purpose |
+| --- | --- | --- |
+| `baldeddu-tv` | `server` | Handles video requests, accounts, libraries and playback history |
+| `baldeddu-tv-web` | `web` | Serves the browser interface and forwards API requests to the server |
 
-Con lo stesso account sullo stesso server, web e Android sincronizzano automaticamente le [preferenze comuni](docs/IMPOSTAZIONI.md). In **Impostazioni → I tuoi dati → Sincronizza impostazioni** puoi escludere il dispositivo in uso. L’interruttore non modifica la sincronizzazione della libreria.
+To update, run `docker compose pull` followed by `docker compose up -d --wait` in the same directory. To reproduce a particular build, pin both images to the same full Git commit tag. The [build workflow](.github/workflows/homelab.yml) tests the two images together before publishing them.
 
-Su Android ogni nuovo video o diretta delle iscrizioni ha la propria notifica. Tocca la notifica per aprire il video oppure **Guarda più tardi** per salvarlo senza aprire il player.
+Back up the `data` and `warp` volumes before migrating. Stop the old services before copying the volumes and preserve file ownership and permissions. Avoid `docker compose down -v` if you want to keep those volumes.
 
-## DeArrow
+## Install the Android app
 
-Apri **Impostazioni → DeArrow** sul web e su Android. Puoi attivare separatamente titoli e miniature. Dal menu **⋮ → DeArrow** confronti gli originali, imposti eccezioni per canale e proponi un titolo o un fotogramma. L’app chiede conferma prima di inviare un voto o una proposta.
+1. Open **Releases** in this repository and select the latest stable release tagged `app-v*`.
+2. Download `BaldedduTV.apk`. You can verify it against the accompanying `SHA256SUMS.txt`.
+3. Install the APK on the device. For an update, install the new signed APK over the previous release.
+4. To share your library, connect to the same server and sign in with the same account you use on the web.
 
-Se la comunità non ha scelto un titolo, l’app normalizza il testo di YouTube. Se manca la miniatura, sceglie un istante stabile per quel video, usando il suggerimento di SponsorBlock quando disponibile. Puoi mantenere gli originali dalle impostazioni.
+Baldeddu TV and TubeHaus can be installed side by side. They keep separate local data. Debug builds use a different signing key.
 
-Sul web, con il servizio miniature predefinito e una libreria sul server, Baldeddu TV cerca prima in cache il video e l’istante scelto. Se trova il fotogramma, lo mostra senza contattare il servizio miniature. Altrimenti interroga DeArrow con un timeout di rete di 2 secondi. In **Solo locale** salta la richiesta esterna. Le istanze pubbliche e gli ospiti non hanno accesso alla cache privata.
+## Watching videos
 
-Se occorre estrarre un fotogramma, il server cerca un flusso H.264 da 1280 × 720, legge l’indice MP4 e scarica solo il segmento necessario. FFmpeg estrae il fotogramma richiesto. Se manca il formato adatto, il server è occupato o l’estrazione fallisce, resta la miniatura originale. Il server esegue al massimo due estrazioni alla volta e conserva fino a 1024 JPEG in `dearrow-frames.sqlite3` nella cartella dati. Riutilizza ogni fotogramma per sette giorni.
+- **Subscriptions** lists regular uploads in chronological order. Shorts have their own feed. Use channel groups to narrow the Home feed.
+- **Playlists** can be edited while a video plays. Click the trash icon on the web or tap **×** on Android to remove a video from Watch Later, Liked videos or a playlist you own. The current video keeps playing. Removing a video from Liked videos also removes the like.
+- **Related videos** lists up to 50 distinct videos per watch page on the web, including results loaded as you scroll.
+- **SponsorBlock** opens from the shield marked **i** immediately before Autoplay in the web player. Review existing segments, change automatic skipping by category or mark a new segment. On Android, use the SponsorBlock action below the video. Preview your selection before confirming a submission.
+- **DeArrow** lets you compare community titles and thumbnails with the originals. You can enable titles and thumbnails separately or set exceptions for individual channels.
 
-La ricerca delle proposte invia al server dati i primi quattro caratteri dell’hash dell’ID del video. La generazione remota delle miniature comunica al servizio l’ID completo e l’istante scelto. I due indirizzi HTTPS hanno comandi **Salva** e **Reimposta** separati. Sul web, il server dati personalizzato deve consentire le richieste dal dominio dell’app tramite CORS.
+In the web profile menu, middle-click **History**, **Manage subscriptions** or **Settings** to open the destination in a new tab without interrupting playback.
 
-Su Android, quando DeArrow è occupato, l’app chiede il fotogramma al server collegato nelle impostazioni. Se il server manca o non supporta l’estrazione, conserva la miniatura originale. Per escludere il servizio esterno seleziona **Solo locale**. Sul web l’estrazione avviene sul server che ospita Baldeddu TV. Android la esegue sul dispositivo solo su reti che il sistema indica come non a consumo, con un limite di 8 MiB di dati video per fotogramma. In caso di errore mantiene l’originale.
+## Data and privacy
 
-## Android
+Library sync and settings sync are separate. You can turn off settings sync on one device and keep your library connected. The [settings guide](docs/IMPOSTAZIONI.md) describes the shared preferences and device-specific controls in Italian.
 
-L’app usa il pacchetto `cc.baldeddu.tv` e si può installare accanto a TubeHaus. Le due app conservano i dati locali separatamente. Per gli aggiornamenti usa il file `BaldedduTV.apk` delle versioni stabili `app-v*` su [GitHub Releases](https://github.com/GoryNickel9/baldeddu-tv/releases).
+SponsorBlock segment lookups send the first four characters of a hash of the video ID. Confirming a public segment submission sends the full video ID, duration, time range, category, client version and a random contributor ID stored on the device. A confirmed vote sends the segment ID, vote and contributor ID. See the [SponsorBlock guidelines](https://wiki.sponsor.ajay.app/w/Guidelines) before contributing.
 
-Le modifiche Android hanno controlli dedicati su `main`. Per eseguire i test usa JDK 21 e Android SDK 36.
+DeArrow looks up suggestions by hash prefix. A remote thumbnail request shares the video ID and selected timestamp with the thumbnail service. Choose **Local only** to avoid external frame requests. If local extraction fails, the original thumbnail stays visible.
+
+## Run from source
+
+The [root Compose file](docker-compose.yml) mounts the local web files and builds the server from the checkout. It uses different service names from the prebuilt ARM64 deployment.
+
+1. Copy [`.env.example`](.env.example) to `.env` if you do not already have one.
+2. Set `TUBEHAUS_SITE` and the public URL and port bindings for your environment. The example file covers local HTTP and reverse proxy setups.
+3. From the repository root, run `docker compose up -d --build`.
+4. Open your configured URL. If prompted for a setup code, run `docker compose logs tubehaus`.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| The web player cannot reach the server | Run `docker compose ps` in the deployment directory. For the ARM64 setup, inspect `docker compose logs web server` and check `/api/p/health` on your instance. |
+| Subtitles use the wrong source language | Select the intended caption track before translating. The server uses the track language when available and falls back to automatic detection. |
+| An Android update will not install | Check that the installed app and the downloaded APK are both stable builds signed with the same key. |
+| The Android app closes unexpectedly | Reopen the app and copy the error log from **Settings → About**. Review the log for private information before sharing it. |
+
+## Development and testing
+
+The [web client](web), [Python server](server) and [tests](tests) live alongside the [Android](android), [desktop](desktop) and [shared Kotlin](common) sources.
+
+### Web and server
+
+Use Node.js 22 and Python 3. Run these checks from the repository root.
+
+```sh
+node --test tests/*.mjs
+node scripts/i18n-check.mjs --strict
+python3 -m unittest discover -s tests
+```
+
+### Android and Android TV
+
+Use JDK 21 and Android SDK 36. On Windows, replace `./gradlew` with `.\gradlew.bat`.
 
 ```sh
 ./gradlew :android:testDebugUnitTest :android:assembleDebug
 ```
 
-Con un emulatore Android per telefoni avviato, esegui `./gradlew :android:connectedDebugAndroidTest` per verificare il cambio di categoria e la ricerca nelle impostazioni.
+With a phone emulator or test device connected, run `./gradlew :android:connectedDebugAndroidTest` to exercise the interface.
 
-Per distribuire una nuova versione aggiorna `app.version`, incrementa `app.versionCode` in `gradle.properties` e allinea `VERSION` in `SettingsScreen.kt`. La chiave privata di firma resta fuori dal repository. La build di distribuzione richiede `TUBEHAUS_KEYSTORE`, `TUBEHAUS_KEY_ALIAS` e `TUBEHAUS_KEYSTORE_PASSWORD`. Verifica il certificato della build con `apksigner verify --print-certs` prima di pubblicare una release stabile. Le build di debug non ricevono gli aggiornamenti firmati.
+## License and credits
 
-## Licenze e crediti
+Baldeddu TV builds on TubeHaus and the work of its contributors. The server and web client use [AGPL-3.0](LICENSE). The native apps and shared code use [GPL-3.0](LICENSE.android). The [SponsorBlock assets](web/y/lib/sponsorblock/README.md) include their own attribution and license.
 
-Progetto derivato da [TubeHaus](https://github.com/biolend83/tubehaus) di biolend83 e collaboratori. Le modifiche del 12 dicembre 2026 comprendono identità visiva, distribuzione, personalizzazione della Home, importazione estesa e funzioni web per gli Shorts. Il repository conserva le licenze dei due rami di origine, [AGPL-3.0 per il server e il web](LICENSE) e [GPL-3.0 per le app e il codice condiviso](LICENSE.android).
-
-## Disclaimer
-
-Baldeddu TV è indipendente da YouTube e Google. Non ospita video. Usa il software nel rispetto dei diritti sui contenuti e delle condizioni dei servizi a cui ti colleghi.
+Baldeddu TV is independent of YouTube and Google. It does not host a video catalog. Respect content rights and the terms of the services you use.
