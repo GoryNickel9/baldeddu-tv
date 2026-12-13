@@ -8,6 +8,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
 import kotlinx.serialization.json.*
 import kotlin.random.Random
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val BATCH_SIZE = 100
 private const val TICK_LIMIT_MS = 3000L
@@ -117,11 +119,14 @@ internal class AccountActivity(private val app: AppState) {
     private var session: Session? = null
     private var worker: Job? = null
     private var playback: ActivityPlayback? = null
+    var diagnostics: PlaybackDiagnostics? = null
+        private set
     private inner class Session(val settings: Settings, val person: String) {
         val pending = ArrayDeque<JsonObject>()
         val seen = ActivitySeen()
         val home = HomeActivity(settings.recAccount!!, if (app.platform.name == "android") "android" else "desktop")
         var verified = false
+        var androidPerformance = false
         fun matches(s: Settings, current: String): Boolean = current == person && s.recAccount == settings.recAccount &&
             s.server == settings.server && s.serverUser == settings.serverUser && s.serverToken == settings.serverToken &&
             s.serverPass == settings.serverPass && s.serverHeaders == settings.serverHeaders
@@ -139,6 +144,8 @@ internal class AccountActivity(private val app: AppState) {
         if (!enabled || session?.matches(s, store.people.value.current) == false) {
             worker?.cancel()
             worker = null
+            diagnostics?.close()
+            diagnostics = null
             playback = null
             session = null
         }
@@ -162,9 +169,10 @@ internal class AccountActivity(private val app: AppState) {
         while (owner.pending.isNotEmpty() && owner === session && checkSession()) {
             val events = List(minOf(BATCH_SIZE, owner.pending.size)) { owner.pending.removeFirst() }
             val account = owner.settings.recAccount ?: return
+            val compatible by lazy { compatibleEvents(events, owner.androidPerformance) }
             val body by lazy {
                 val name = if (app.platform.name == "android") "Android" else "Desktop"
-                activityBatch(account, events, store.statsDevice(owner.settings.server, account), name).toString()
+                activityBatch(account, compatible, store.statsDevice(owner.settings.server, account), name).toString()
             }
             for (attempt in 0..2) {
                 if (attempt > 0) delay(2000L * attempt)
@@ -180,8 +188,10 @@ internal class AccountActivity(private val app: AppState) {
                         val enabled = (control["enabled"] as? JsonPrimitive)?.booleanOrNull ?: return
                         StatsConsent.update(store.settings.value, enabled)
                         if (!enabled) { checkSession(); return }
+                        owner.androidPerformance = control["androidPerformance"] == JsonPrimitive(true)
                         owner.verified = true
                     }
+                    if (compatible.isEmpty()) break
                     val response = withTimeoutOrNull(8000) {
                         parse(Net.post("$base/api/p/yt/stats", body, headers)).obj
                     } ?: continue
@@ -204,9 +214,12 @@ internal class AccountActivity(private val app: AppState) {
         }
     }
 
-    fun start(v: Video, kind: String) {
+    fun start(v: Video, kind: String, since: TimeMark = TimeSource.Monotonic.markNow()) {
         stop()
         val owner = active() ?: return
+        if (app.platform.name == "android") {
+            diagnostics = PlaybackDiagnostics(if (v.live) "live" else kind, since) { submit(owner, it) }
+        }
         val impression = owner.home.playback(v.id, Sys.nowMs())
         playback = ActivityPlayback(v, kind) {
             submit(owner, if (impression == null) it else JsonObject(it + ("impression" to JsonPrimitive(impression))))
@@ -218,8 +231,16 @@ internal class AccountActivity(private val app: AppState) {
     }
 
     fun stop() {
+        diagnostics?.close()
+        diagnostics = null
         playback?.close()
         playback = null
+    }
+
+    fun trackPreload(): ((Boolean) -> Unit)? {
+        if (app.platform.name != "android") return null
+        val owner = active() ?: return null
+        return { used -> submit(owner, shortPreloadEvent(used)) }
     }
 
     fun visible(v: Video, slot: HomeSlot): (() -> Unit)? {

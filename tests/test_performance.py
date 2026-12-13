@@ -94,7 +94,8 @@ class Performance(unittest.TestCase):
     def test_consent_validation_and_retries(self):
         start = event(ms=100, method="sabr")
         for bad in [dict(start, video="private"), dict(start, ms=True), dict(start, ms=-1),
-                    dict(start, method="url"), event("used", "live"), event("stall", ms=0)]:
+                    dict(start, method="url"), event("used", "live"), event("stall", ms=0),
+                    dict(start, client=None), dict(start, client="phone-id"), dict(start, client=[])]:
             self.assertFalse(ts._stats_valid(bad))
         batch = dict(account="alice", batch="unique-batch-12345", events=[start])
         with patch.object(ts._req, "user", "alice", create=True):
@@ -104,6 +105,40 @@ class Performance(unittest.TestCase):
                     self.assertEqual(ts.account_stats_post(batch)[0], 200)
                 self.assertEqual(len(ts._perf_events), int(enabled))
             self.assertNotIn("alice", json.dumps(ts.performance_report(60)))
+
+    def test_android_and_browser_shared_batch_isolation(self):
+        events = [event(fmt="video", ms=100, method="direct"),
+                  event(ms=300, method="sabr", client="web"),
+                  event(fmt="video", ms=620, method="sabr", client="android"),
+                  event(ms=220, method="hls", client="android"),
+                  event("stall", ms=80, client="android", method="hls"), event("used", client="android"),
+                  event("stall", "video", ms=60, client="android", method="sabr"),
+                  event("stall", "video", ms=200),
+                  event("discarded"), dict(kind="shorts", views=1, seconds=17)]
+        batch = dict(account="alice", batch="unique-batch-12345", events=events)
+        with patch.object(ts._req, "user", "alice", create=True):
+            self.assertTrue(ts.account_stats_get({"control": "1"})[1]["androidPerformance"])
+            for _ in range(2):
+                self.assertEqual(ts.account_stats_post(batch)[0], 200)
+            self.assertEqual(ts.account_stats_get({"control": "1"})[1]["todaySeconds"], 17)
+            ts.account_stats_post(dict(account="alice", enabled=False))
+            self.assertNotIn("androidPerformance", ts.account_stats_get({"control": "1"})[1])
+            ts.account_stats_post(dict(batch, batch="new-ignored-batch-2"))
+        report = ts.performance_report(60)
+        web, app = (report["clients"][key] for key in ("web", "android"))
+        self.assertEqual((web["video"]["meanMs"], app["video"]["meanMs"]), (100, 620))
+        self.assertEqual((web["shorts"]["p95Ms"], app["shorts"]["p95Ms"]), (300, 220))
+        self.assertEqual((web["shorts"]["stallMs"], app["shorts"]["stallMs"]), (0, 80))
+        self.assertEqual((web["shorts"]["discarded"], app["shorts"]["used"]), (1, 1))
+        self.assertEqual((web["video"]["methods"]["sabr"], app["video"]["methods"]["sabr"]), (0, 1))
+        self.assertEqual(report["groups"]["all"]["starts"], 4)
+        self.assertEqual(report["groups"]["all"]["p95Ms"], 620)
+        sabr = report["sabrPlayback"]
+        self.assertEqual(sabr["groups"]["all"]["starts"], 2)
+        self.assertEqual(sabr["groups"]["all"]["stallMs"], 60)
+        self.assertEqual(sabr["clients"]["web"]["video"]["stallMs"], 0)
+        self.assertEqual(sabr["clients"]["android"]["video"]["stallMs"], 60)
+        self.assertNotIn("alice", json.dumps(report))
 
     def test_percentiles_formats_expiry_and_limits(self):
         with patch.object(ts.time, "monotonic", return_value=5000) as clock:
@@ -133,8 +168,8 @@ class Performance(unittest.TestCase):
         with patch.object(ts, "_perf_since", 50):
             ts._perf_capture(52, 1002)
             ts._perf_samples.append((60, dict(cpu=55, tx=130)))
-            ts._perf_events.extend([(51, "shorts", "start", 620, "sabr"),
-                                    (350, "video", "start", 500, "direct")])
+            ts._perf_events.extend([(51, "shorts", "start", 620, "sabr", "android"),
+                                    (350, "video", "start", 500, "direct", "web")])
             ts._perf_capture(352, 1302)
             ts._perf_capture(353, 1303)
             ts._perf_capture(650, 1600)
@@ -144,6 +179,9 @@ class Performance(unittest.TestCase):
         first = json.loads((folder / "1300.json").read_text())
         self.assertEqual(first["resources"]["cpu"]["mean"], 55)
         self.assertEqual(first["groups"]["shorts"]["starts"], 1)
+        self.assertEqual(first["clients"]["android"]["shorts"]["starts"], 1)
+        self.assertEqual(first["clients"]["web"]["shorts"]["starts"], 0)
+        self.assertEqual(first["sabrPlayback"]["clients"]["android"]["shorts"]["starts"], 1)
         self.assertEqual(first["groups"]["video"]["starts"], 0)
         second = json.loads((folder / "1600.json").read_text())
         self.assertEqual(second["groups"]["video"]["starts"], 1)

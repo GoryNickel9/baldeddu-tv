@@ -30,20 +30,30 @@ export async function diagnostics(box, call, locked, lang, password) {
     ["local", t("Locale", "Local"), "#dc8b37"], ["unknown", t("Altro", "Other"), "var(--fg2)"],
   ];
   const $ = id => box.querySelector("#" + id);
-  let report, timer, busy = false, period = 60, format = "all", generation = 0;
+  const clients = { all: t("Tutti i client", "All clients"), web: "Browser", android: "App Android" };
+  let report, timer, busy = false, period = 60, format = "all", client = "all", sabrOnly = false, generation = 0;
   function mount() {
     box.parentElement.classList.add("diagnostics");
     document.title = title + " · Baldeddu TV";
     box.innerHTML = `<a class="perf-link" href="/y/server.html">← ${t("Impostazioni del server", "Server settings")}</a>
       <div class="perf-row"><h1>${title}</h1>
-        <div class="perf-row"><select id="format" aria-label="${t("Formato", "Format")}">
+        <div class="perf-row"><select id="client" aria-label="Client">
+          ${Object.entries(clients).map(([id, name]) => `<option value="${id}">${name}</option>`).join("")}
+        </select><select id="format" aria-label="${t("Formato", "Format")}">
           <option value="all">${t("Tutti", "All")}</option><option value="video">Video</option>
           <option value="shorts">Shorts</option><option value="live">${t("Dirette", "Live")}</option>
+        </select><select id="method" aria-label="${t("Metodo di riproduzione", "Playback method")}">
+          <option value="all">${t("Tutti i metodi", "All methods")}</option>
+          <option value="sabr">${t("Solo SABR", "SABR only")}</option>
         </select><select id="period" aria-label="${t("Intervallo", "Time range")}">
           <option value="15">15 min</option><option value="60">60 min</option>
         </select><button id="refresh">${t("Aggiorna", "Refresh")}</button></div>
       </div>
       <small id="updated"></small><div id="results"></div>`;
+    $("client").value = client;
+    $("client").onchange = e => { client = e.target.value; render(); };
+    $("method").value = sabrOnly ? "sabr" : "all";
+    $("method").onchange = e => { sabrOnly = e.target.value === "sabr"; render(); };
     $("format").value = format;
     $("format").onchange = e => { format = e.target.value; render(); };
     $("period").value = period;
@@ -52,7 +62,13 @@ export async function diagnostics(box, call, locked, lang, password) {
   }
 
   function render() {
-    const { groups, samples } = report, g = groups[format];
+    const { samples } = report;
+    if (!report.clients) client = $("client").value = "all";
+    $("client").disabled = !report.clients;
+    if (!report.sabrPlayback) { sabrOnly = false; $("method").value = "all"; }
+    $("method").disabled = !report.sabrPlayback;
+    const data = sabrOnly ? report.sabrPlayback : report;
+    const groups = client === "all" ? data.groups : data.clients[client], g = groups[format];
     const { used, discarded } = groups.shorts, resolved = used + discarded;
     const figure = (label, value) => `<div><small>${label}</small><strong>${value}</strong></div>`;
     const bins = [t("< 0,5 s", "< 0.5 s"), t("0,5–1 s", "0.5–1 s"), "1–2 s", "2–4 s", "≥ 4 s"];
@@ -61,7 +77,22 @@ export async function diagnostics(box, call, locked, lang, password) {
     const resource = (label, keys, value, max) => `<div class="perf-resource"><b>${label}</b>
       ${trend(samples, keys, max)}<span>${value}</span></div>`;
     const rate = n => n == null ? "—" : bytes(n) + "/s";
-    $("results").innerHTML = `<h2>${t("Riproduzione web", "Web playback")} · ${number(g.starts)} ${g.starts === 1 ? t("avvio", "start") : t("avvii", "starts")}</h2>
+    const compare = report.clients && client === "all" ? `<div class="perf-compare">
+      <table><caption>${t("Confronto per client", "Client comparison")}</caption>
+      <thead><tr><th>Client</th><th>${t("Avvii", "Starts")}</th>${sabrOnly ? "" : "<th>SABR</th>"}
+      <th>${t("Avvio medio", "Mean start")}</th><th>P95</th><th>${t("Interruzioni", "Stalls")}</th><th>Buffering</th></tr></thead>
+      <tbody>${(format === "all" ? ["video", "shorts", "live"] : [format]).map(k =>
+        ["web", "android"].map(c => {
+          const row = data.clients[c][k];
+          const label = k === "video" ? "Video" : k === "shorts" ? "Shorts" : t("Dirette", "Live");
+          return `<tr><th scope="row">${clients[c]} · ${label}</th><td>${number(row.starts)}</td>
+            ${sabrOnly ? "" : `<td>${number(row.methods.sabr)}</td>`}<td>${duration(row.meanMs)}</td><td>${duration(row.p95Ms)}</td>
+            <td>${number(row.stalls)}</td><td>${duration(row.stallMs)}</td></tr>`;
+        }).join("")).join("")}</tbody></table></div>
+      <small>${sabrOnly ? t("Solo eventi identificati come SABR.", "Only events identified as SABR.") :
+        t("SABR indica quanti avvii hanno usato questo metodo. I tempi includono tutti i metodi.",
+        "SABR counts starts using that method. Timings include all methods.")}</small>` : "";
+    $("results").innerHTML = `<h2>${report.clients ? clients[client] : "Browser"} · ${number(g.starts)} ${g.starts === 1 ? t("avvio", "start") : t("avvii", "starts")}</h2>
       <small>${t("Solo account con statistiche attive. I dati possono arrivare con qualche secondo di ritardo.",
         "Only accounts with statistics enabled. Events may arrive with a short delay.")}</small>
       ${report.capped ? `<p>${t("Limite raggiunto. Mostro gli ultimi 8.192 eventi.", "Limit reached. Showing the latest 8,192 events.")}</p>` : ""}
@@ -71,6 +102,7 @@ export async function diagnostics(box, call, locked, lang, password) {
         ${figure(t("Interruzioni", "Stalls"), number(g.stalls))}
         ${figure(t("Tempo in buffering", "Total stall time"), duration(g.stallMs))}
       </div>
+      ${compare}
       ${g.starts ? `<div class="perf-charts">
         <div><h3>${t("Tempo di avvio", "Startup time")}</h3>
         ${g.bins.map((n, i) => `<div class="perf-bin"><span>${bins[i]}</span><div class="perf-track">
@@ -84,12 +116,16 @@ export async function diagnostics(box, call, locked, lang, password) {
         </div></div>` : `<p>${t("Nessun avvio registrato per questi filtri.", "No starts recorded for these filters.")}</p>`}
       <small>${t("Le interruzioni contano le attese concluse dopo l’avvio. Pause e spostamenti nel video sono esclusi.",
         "Stalls count completed waits after playback starts. Pauses and seeks are excluded.")}</small>
-      ${format === "shorts" || format === "all" ? `<h2>${t("Precaricamenti Shorts", "Shorts preloads")}</h2>
+      ${!sabrOnly && (format === "shorts" || format === "all") ? `<h2>${t("Precaricamenti Shorts", "Shorts preloads")}</h2>
+        ${report.clients && client !== "web" ? `<small>${t("Su Android il precaricamento riguarda i dati dello stream. Nel browser comprende i primi segmenti.",
+          "Android prefetches stream metadata. The browser also preloads initial segments.")}</small>` : ""}
         ${resolved ? `<div class="perf-row"><strong>${number(100 * used / resolved, 1)}% ${t("utilizzati", "used")}</strong>
           <small>${number(used)} ${t(used === 1 ? "usato" : "usati", "used")} · ${number(discarded)} ${t(discarded === 1 ? "scartato" : "scartati", "discarded")}</small></div>
           <div class="perf-track"><i style="background:${teal};width:${100 * used / resolved}%"></i></div>` :
           `<small>${t("Nessun precaricamento usato o scartato.", "No preloads used or discarded.")}</small>`}` : ""}
       ${report.sabr ? `<h2>SABR · ${t("dall’avvio del servizio", "since helper startup")}</h2>
+        <small>${t("Contatori globali del server. I filtri di riproduzione non si applicano qui.",
+          "Server totals across all clients and formats, independent of playback filters.")}</small>
         <div class="perf-figures">
           ${figure(t("Preparazioni", "Warm-ups"), number(report.sabr.warmed))}
           ${figure(t("Pagine complete", "Full pages"), number(report.sabr.standard))}

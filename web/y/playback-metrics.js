@@ -50,8 +50,7 @@ export class PlaybackMetrics {
     if (from == null) return;
     const ms = Math.round(this.clock() - from);
     if (!Number.isFinite(ms) || ms < 0 || ms > MAX_MS || (event === "stall" && !ms)) return;
-    const data = { kind: "performance", format: this.format, event, ms };
-    if (event === "start") data.method = this.method;
+    const data = { kind: "performance", format: this.format, event, ms, method: this.method };
     this.report(data);
   }
 }

@@ -67,6 +67,8 @@ test("consent, bounded retry, incognito transition and stale tabs", async () => 
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(statsToday(), {day:"2026-03-01", seconds:30});
   assert.equal(recordStat(event), true);
+  const stall = { kind: "performance", format: "video", event: "stall", ms: 310, method: "sabr" };
+  recordStat(stall);
   await flushStats();
   assert.equal(statsToday().seconds, 30, "an unsuccessful upload cannot add local time");
   await flushStats();
@@ -86,7 +88,7 @@ test("consent, bounded retry, incognito transition and stale tabs", async () => 
   assert.notEqual(statsDevice("bob", true), body.device);
   assert.equal(statsDevice("alice", true), body.device);
   assert.ok(body.deviceName.length > 0);
-  assert.deepEqual(body.events, [event]);
+  assert.deepEqual(body.events, [event, { kind: "performance", format: "video", event: "stall", ms: 310 }]);
   recordStat(event);
   privacy.on = true;
   assert.equal(statsDevice("alice", true), "");
@@ -101,6 +103,10 @@ test("consent, bounded retry, incognito transition and stale tabs", async () => 
   assert.equal(statsToday(), null, "wait for a new server total after incognito");
   await flushStats();
   assert.equal(sent.length, 2);
+  setStatsConsent("alice", true, { ...snapshot, androidPerformance: true });
+  recordStat(stall);
+  await flushStats();
+  assert.deepEqual(JSON.parse(sent.at(-1)).events, [stall]);
   status = 403;
   recordStat(event);
   await flushStats();

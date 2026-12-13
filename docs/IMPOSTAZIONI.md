@@ -194,10 +194,14 @@ Modalità TV, mini player e invio a un altro schermo esistono su entrambe le pia
 ## Prestazioni del server
 
 1. Apri **Impostazioni → Impostazioni del server → Prestazioni** con l’account proprietario. Se il server usa una password amministrativa, inseriscila e premi **Aggiorna** per ogni lettura. Senza account né credenziali amministrative, la diagnostica resta disabilitata.
-2. Scegli **15 min** o **60 min** e filtra per Video, Shorts o Dirette. La pagina si aggiorna ogni 5 secondi con l’account proprietario. Il player web invia gli eventi in gruppi, di norma ogni 20 secondi. Ospiti, incognito, account con statistiche disattivate e app Android nativa restano esclusi dalle misure del player.
+2. Scegli **15 min** o **60 min**. Con **Tutti i client** la tabella affianca i dati di Browser e App Android per Video, Shorts e Dirette. Seleziona un client per vederne i grafici. La pagina si aggiorna ogni 5 secondi con l’account proprietario. Il browser invia gli eventi ogni 20 secondi circa. L’app attende 3 secondi prima di inviare un gruppo di eventi. Servono un account con statistiche attive e la modalità normale. L’app esclude anche i profili locali, la modalità bambini e la cronologia disattivata.
 3. Confronta **Avvio medio** e **Avvio al 95° percentile**. Il tempo va dalla richiesta del video o dall’attivazione dello Short al primo evento di riproduzione. Almeno il 95% degli avvii misurati rientra nel secondo valore. Un avvio fallito non produce una misura. Il buffering conta le attese che terminano con la ripresa del video, escluse le pause e le ricerche nella barra di avanzamento.
-4. Per gli Shorts, la percentuale divide i precaricamenti caricati dal player per la somma di quelli usati e scartati. I video ancora in coda non entrano nel calcolo. Il server conserva in RAM fino a 8.192 eventi per un’ora dalla ricezione. La diagnostica non conserva titoli, indirizzi video o identificativi degli account. Al riavvio riparte da zero.
+4. Scegli **Solo SABR** per isolare gli avvii e le interruzioni con metodo SABR. Le vecchie pagine web inviano interruzioni senza metodo, visibili solo in **Tutti i metodi**. L’app Android 1.0.18 e le versioni precedenti non inviano dati diagnostici. Aggiorna sia il server sia l’app. Un browser su Android compare in **Browser**.
 5. Leggi i grafici delle risorse sugli ultimi 5 minuti, indipendentemente dai filtri. Su Linux CPU e RAM si riferiscono all’host. La rete esclude il traffico locale di loopback e, con Docker in modalità bridge, misura solo il container del server. Lo spazio libero riguarda il volume dei dati. Un trattino indica una misura non disponibile.
+
+Con **Tutti i metodi**, la percentuale di precaricamenti Shorts indica quanti sono stati usati sul totale di quelli usati e scartati. Android prepara i dati dello stream e conta quelli pronti ma inutilizzati quando esci dagli Shorts. Il browser precarica anche i primi segmenti. Confronta i tempi di avvio per valutare l’attesa effettiva. I precaricamenti non hanno ancora un metodo di riproduzione assegnato.
+
+Il server conserva in RAM fino a 8.192 eventi per un’ora dalla ricezione. La diagnostica non conserva titoli, indirizzi video o identificativi degli account. Al riavvio riparte da zero.
 
 ## Riproduzione SABR
 
@@ -205,7 +209,7 @@ In **Impostazioni → Impostazioni del server → SABR** trovi due opzioni speri
 
 1. **Preparazione anticipata SABR** contatta YouTube all’avvio del servizio e ogni ora. Prepara il player anche se nessuno sta guardando video. Se la preparazione fallisce, riprova dopo 5 minuti.
 2. **Richieste rapide SABR** prova a ottenere i dati di riproduzione con una richiesta più piccola. Se la preparazione anticipata è disattivata, la prima pagina completa fornisce i dati necessari. In caso di timeout, errore o risposta incompleta, il servizio torna alla pagina completa.
-3. In **Prestazioni → SABR** puoi leggere i contatori dall’avvio del servizio. Una richiesta rapida fallita incrementa sia il contatore dei ritorni sia quello delle pagine complete. Le sessioni già in cache non richiedono una nuova preparazione. I contatori SABR sono indipendenti dai filtri temporali del player web.
+3. In **Prestazioni → SABR** puoi leggere i contatori dall’avvio del servizio. Una richiesta rapida fallita incrementa sia il contatore dei ritorni sia quello delle pagine complete. Le sessioni già in cache non richiedono una nuova preparazione. I filtri della pagina agiscono solo sui dati dei lettori. L’app può gestire SABR direttamente sul dispositivo, quindi un avvio SABR su Android può lasciare invariati i contatori del Raspberry.
 
 Per confrontare le opzioni, prova prima entrambe spente, poi ciascuna da sola, infine entrambe accese. Usa lo stesso insieme di video, separa gli avvii a freddo da quelli a caldo e verifica che il player abbia usato SABR. Per evitare effetti sui consigli personali usa un account di prova con statistiche attive. Il numero di richieste da solo non misura il tempo di avvio.
 
@@ -227,4 +231,4 @@ Le variabili `HT_SABR_WARM`, `HT_SABR_FAST` e `HT_SMART_DOWNLOADS` accettano `0`
 
 La pagina Prestazioni continua a mostrare i dati in RAM. Per una prova di 24 ore, chi amministra il Raspberry può creare una cartella privata `performance-24h` nel volume dati e scrivere nel file `start` l’ora di inizio in secondi Unix. Senza quel file la raccolta su disco è disattivata.
 
-Il server salva un riepilogo iniziale e fino a 288 intervalli di 5 minuti. Registra i contatori cumulativi SABR, le risorse del sistema, le opzioni attive e le statistiche aggregate del player per formato. Non registra titoli, indirizzi video o account. Il riavvio mantiene la scadenza originale e può lasciare intervalli mancanti o parziali. La raccolta si ferma dopo 24 ore. I riepiloghi restano sul volume per il confronto e non sono disponibili via HTTP.
+Il server salva un riepilogo iniziale e fino a 288 intervalli di 5 minuti. Registra i contatori cumulativi SABR, le risorse del sistema, le opzioni attive e le statistiche aggregate per formato e client, anche per il solo metodo SABR. Non registra titoli, indirizzi video o account. Il riavvio mantiene la scadenza originale e può lasciare intervalli mancanti o parziali. La raccolta si ferma dopo 24 ore. I riepiloghi restano sul volume per il confronto e non sono disponibili via HTTP.

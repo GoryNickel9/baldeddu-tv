@@ -21,7 +21,7 @@ test("one startup including metadata, one completed wait, no private identifiers
   emit("playing");
   assert.deepEqual(events, [
     { kind: "performance", format: "video", event: "start", ms: 500, method: "sabr" },
-    { kind: "performance", format: "video", event: "stall", ms: 300 },
+    { kind: "performance", format: "video", event: "stall", ms: 300, method: "sabr" },
   ]);
 });
 

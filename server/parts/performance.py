@@ -1,4 +1,4 @@
-"""Short-lived, process-wide web metrics. Never store account or media identifiers here."""
+"""Short-lived playback metrics. Never store account or media identifiers here."""
 from collections import deque as _PerfQueue
 import shutil as _perf_disk
 import http.client as _perf_http
@@ -8,6 +8,7 @@ _PERF_TTL = 3600
 _PERF_INTERVAL = 5
 _PERF_METHODS = ("direct", "hls", "sabr", "local", "unknown")
 _PERF_KINDS = ("video", "shorts", "live")
+_PERF_CLIENTS = ("web", "android")
 _perf_events = _PerfQueue(maxlen=_PERF_CAP)
 _perf_samples = _PerfQueue(maxlen=61)
 _perf_lock = threading.Lock()
@@ -18,6 +19,11 @@ def _perf_valid(e):
     if e.get("format") not in _PERF_KINDS:
         return False
     fields = {"kind", "format", "event"}
+    # Older browsers omit client. Never infer it from device names or user agents.
+    if "client" in e:
+        if e["client"] not in _PERF_CLIENTS:
+            return False
+        fields.add("client")
     if e["format"] == "shorts" and e.get("event") in ("used", "discarded"):
         return set(e) == fields
     if type(e.get("ms")) is not int or not 0 <= e["ms"] <= 3600000:
@@ -25,6 +31,10 @@ def _perf_valid(e):
     fields.add("ms")
     if e.get("event") == "start":
         return set(e) == fields | {"method"} and e["method"] in _PERF_METHODS
+    if "method" in e:
+        if e["method"] not in _PERF_METHODS:
+            return False
+        fields.add("method")
     return e.get("event") == "stall" and set(e) == fields and e["ms"] > 0
 
 
@@ -38,14 +48,15 @@ def perf_record(events):
     with _perf_lock:
         now = time.monotonic()
         _perf_trim(now)
-        _perf_events.extend((now, e["format"], e["event"], e.get("ms"), e.get("method")) for e in events)
+        _perf_events.extend((now, e["format"], e["event"], e.get("ms"), e.get("method"),
+                             e.get("client", "web")) for e in events)
 
 
 def _perf_summary(events):
     starts, stalls = [], []
     methods = dict.fromkeys(_PERF_METHODS, 0)
     used = discarded = 0
-    for _, _, event, ms, method in events:
+    for _, _, event, ms, method, _ in events:
         if event == "start":
             starts.append(ms)
             methods[method] += 1
@@ -64,6 +75,26 @@ def _perf_summary(events):
                 p95Ms=starts[(95 * n - 1) // 100] if n else None,  # nearest rank
                 stalls=len(stalls), stallMs=sum(stalls), methods=methods,
                 used=used, discarded=discarded)
+
+
+def _perf_groups(rows):
+    return {k: _perf_summary(r for r in rows if r[1] == k) for k in _PERF_KINDS}
+
+
+def _perf_clients(rows):
+    result = {}
+    for client in _PERF_CLIENTS:
+        subset = [r for r in rows if r[5] == client]
+        result[client] = dict(_perf_groups(subset), all=_perf_summary(subset))
+    return result
+
+
+def _perf_sabr_playback(rows):
+    # Legacy stall events lack a method. Never attribute those to the last
+    # start in a process-wide queue shared by concurrent players.
+    selected = [r for r in rows if r[4] == "sabr"]
+    return dict(groups=dict(_perf_groups(selected), all=_perf_summary(selected)),
+                clients=_perf_clients(selected))
 
 
 def _perf_read(path):
@@ -164,10 +195,10 @@ def _perf_capture(now, wall):
         values = [s[key] for s in samples if s.get(key) is not None]
         if values:
             resources[key] = dict(mean=round(sum(values) / len(values), 2), peak=max(values), minimum=min(values))
-    groups = {k: _perf_summary(r for r in rows if r[1] == k) for k in _PERF_KINDS}
     jsave(path, dict(start=start, end=start + end, uptime=round(now - _perf_since),
                      partial=bool(end and lower < _perf_since), capped=capped, samples=len(samples),
-                     resources=resources, sabr=_perf_sabr, groups=groups,
+                     resources=resources, sabr=_perf_sabr, groups=_perf_groups(rows), clients=_perf_clients(rows),
+                     sabrPlayback=_perf_sabr_playback(rows),
                      warm=env("HT_SABR_WARM") == "1", fast=env("HT_SABR_FAST") == "1",
                      smart=env("HT_SMART_DOWNLOADS") == "1"))
 
@@ -194,9 +225,9 @@ def performance_report(minutes):
         _perf_trim(now)
         events = [row for row in _perf_events if now - row[0] < minutes * 60]
         samples = [dict(s, age=round(now - t)) for t, s in _perf_samples if now - t <= 300]
-    groups = {k: _perf_summary(row for row in events if row[1] == k) for k in _PERF_KINDS}
     return dict(minutes=minutes, uptime=round(now - _perf_since), capped=len(events) == _PERF_CAP,
-                groups=dict(groups, all=_perf_summary(events)), samples=samples, sabr=_perf_sabr)
+                groups=dict(_perf_groups(events), all=_perf_summary(events)), clients=_perf_clients(events),
+                samples=samples, sabr=_perf_sabr, sabrPlayback=_perf_sabr_playback(events))
 
 
 def performance_configured():

@@ -528,6 +528,7 @@ class Playback(private val app: AppState) {
             // Settings → Frame rate (#411): the tracks it allows under the limit
             if (set.fpsPref.isEmpty()) s else s.copy(video = FrameRate.filter(s.video, cap, set.fpsPref)),
             PlayOptions(
+                diagnostics = app.accountActivity.diagnostics,
                 startMs = (startSec ?: 0) * 1000,
                 maxHeight = cap,
                 autoplay = autoplay,

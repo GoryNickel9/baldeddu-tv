@@ -217,6 +217,7 @@ data class PlayOptions(
     val title: String = "",
     val artist: String = "",
     val artwork: String = "",
+    val diagnostics: PlaybackDiagnostics? = null,
 )
 
 interface VideoPlayer {

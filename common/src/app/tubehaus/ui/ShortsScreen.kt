@@ -84,6 +84,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
 
 /**
  * Shorts, one after another. The Shorts engine learns from every one: swiping away early,
@@ -136,6 +137,7 @@ fun ShortsScreen(app: AppState) {
     val pager = remember(lazy) { Pages(lazy) { list.size } }
     val streams = remember { mutableStateMapOf<String, Stream>() }
     val fetching = remember { HashMap<String, Deferred<Result<Stream>>>() }
+    val preloads = remember { mutableMapOf<String, (Boolean) -> Unit>() }
     var current by remember { mutableStateOf<Video?>(null) }
     var watchStart by remember { mutableStateOf(0L) }
 
@@ -150,7 +152,11 @@ fun ShortsScreen(app: AppState) {
     fun ahead(page: Int) {
         for (p in listOf(page + 1, page + 2, page - 1)) {
             val n = list.getOrNull(p) ?: continue
-            if (n.id !in streams && n.id !in fetching) scope.launch { runCatching { streamOf(n.id) } }
+            if (n.id !in streams && n.id !in fetching) scope.launch {
+                if (n.id in streams || n.id in fetching) return@launch
+                app.accountActivity.trackPreload()?.let { preloads[n.id] = it }
+                runCatching { streamOf(n.id) }.onFailure { preloads.remove(n.id) }
+            }
         }
     }
 
@@ -184,6 +190,7 @@ fun ShortsScreen(app: AppState) {
         snapshotFlow { pager.currentPage to list.getOrNull(pager.currentPage) }.collect { (page, got) ->
             val v = got ?: return@collect
             if (current?.id == v.id) return@collect
+            val since = TimeSource.Monotonic.markNow()
             current?.let { runCatching { learnFrom(it) } }
             app.accountActivity.stop()
             current = v
@@ -194,9 +201,15 @@ fun ShortsScreen(app: AppState) {
                 if (current?.id != v.id) return@collect
                 watchStart = Sys.nowMs()
                 app.accountActivity.start(v.copy(channelId = s.channelId.ifBlank { v.channelId }, author = s.author.ifBlank { v.author },
-                    lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec), "shorts")
+                    lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec), "shorts", since)
                 val set = app.store.settings.value
-                player.load(s, PlayOptions(maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight), codec = set.codec, loop = true, volume = app.store.settings.value.volume, title = shownTitle(null, v.title, s.title), artist = s.author, artwork = if (set.hideThumbs) "" else v.thumb))
+                player.load(s, PlayOptions(
+                    diagnostics = app.accountActivity.diagnostics,
+                    maxHeight = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight),
+                    codec = set.codec, loop = true, volume = set.volume, title = shownTitle(null, v.title, s.title),
+                    artist = s.author, artwork = if (set.hideThumbs) "" else v.thumb,
+                ))
+                preloads.remove(v.id)?.invoke(true)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) { if (current?.id == v.id) current = null; throw e }
                 app.toast(if ((e as? YtError)?.kind == YtError.Kind.LOGIN) tr(BOT_CHECK) else e.message ?: tr("This video can't be played"))
@@ -218,6 +231,8 @@ fun ShortsScreen(app: AppState) {
         }
         onDispose {
             app.shortsKeys = null
+            for ((id, report) in preloads) if (id in streams) report(false)
+            preloads.clear()
             app.accountActivity.stop()
             current?.let { runCatching { learnFrom(it) } }
             player.stop()

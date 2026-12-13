@@ -191,6 +191,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private var sabrHeight = 0
     private var sabrLang: String? = null
     private var opts = PlayOptions()
+    private var playbackMethod = "unknown"
     private var caption: Caption? = null
     private var translateTo: String? = null
     /** the subtitle track inside the media item (shown or not): toggling it never reloads the video */
@@ -348,7 +349,23 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(netCallback)
         }
         exo.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) { if (exo.isPlaying) lastPos = exo.currentPosition; sync() }
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (exo.isPlaying) lastPos = exo.currentPosition
+                sync()
+                val metrics = opts.diagnostics ?: return
+                val s = stream ?: return
+                if (player.currentMediaItem?.mediaId != s.id) return
+                if (!player.playWhenReady || player.playerError != null ||
+                    player.playbackState == Player.STATE_ENDED || player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                    metrics.interrupt()
+                    return
+                }
+                metrics.state(player.isPlaying, player.playbackState == Player.STATE_BUFFERING, playbackMethod)
+            }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)
+                    opts.diagnostics?.interrupt()
+            }
             override fun onCues(cueGroup: CueGroup) { captions?.setCues(placed(cueGroup.cues)) }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { hdrWindow() }
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
@@ -429,6 +446,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     }
 
     override fun load(s: Stream, o: PlayOptions) {
+        if (!o.autoplay || (o.diagnostics != null && opts.diagnostics === o.diagnostics)) o.diagnostics?.interrupt()
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
         if (stream?.id != s.id) { sabrHeight = 0; sabrLang = null }
@@ -468,7 +486,17 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         sabr?.close(); sabr = null
         val host = app.tubehaus.engine.Sabr.host as? WebSabr
         val a = if (host != null && !s.live && s.video.isNotEmpty()) sabrAudio(s) else null
-        if (host == null || a == null) { exo.setMediaItem(item(s), pos); return }
+        if (host == null || a == null) {
+            playbackMethod = when {
+                s.hls?.startsWith("file:") == true || app.tubehaus.engine.ServerVideo.isKept(s.hls) -> "local"
+                s.live || s.video.isEmpty() -> "hls"
+                s.video.any { "/companion/sabr" in it.url } -> "sabr"
+                else -> "direct"
+            }
+            exo.setMediaItem(item(s), pos)
+            return
+        }
+        playbackMethod = "sabr"
         val v = if (opts.audioOnly) null else sabrVideo(s)
         val p = SabrPlay(host, s.id, a, v, sabrIndex(a) ?: return, v?.let { sabrIndex(it) } ?: -1, s.lengthSec * 1000L, pos)
         sabr = p

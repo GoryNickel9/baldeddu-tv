@@ -3,6 +3,7 @@ const endpoint = "/api/p/yt/stats";
 const pending = [], trackers = [];
 let account = "", allowed = false, incognito, activeBatch, sending, generation = 0;
 let today = null;
+let stallMethods = false;
 
 export const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   x => x.toString(16).padStart(2, "0")).join("");
@@ -57,6 +58,12 @@ function updateToday(data) {
 
 export function recordStat(event) {
   if (!statsEnabled() || pending.length >= 300) return false;
+  // Servers predating Android diagnostics reject a method on a stall, including
+  // all unrelated statistics sharing that batch.
+  if (!stallMethods && event.kind === "performance" && event.event === "stall") {
+    event = { ...event };
+    delete event.method;
+  }
   pending.push(event);
   if (pending.length === 100) void flushStats();
   return true;
@@ -80,6 +87,7 @@ export function setStatsConsent(user, enabled, data) {
   const wasAllowed = allowed;
   generation++;
   allowed = enabled === true && !incognito.on;
+  stallMethods = allowed && data?.account === account && data.androidPerformance === true;
   if (!allowed) {
     destination = null;
     pending.length = 0;
