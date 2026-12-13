@@ -1,0 +1,139 @@
+"""Verify the admin API, opt-in ingestion and process-local performance counters."""
+from collections import deque
+from http.client import HTTPConnection
+import json
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from test_server import ts
+
+
+def event(kind="start", fmt="shorts", **data):
+    return dict(kind="performance", format=fmt, event=kind, **data)
+
+
+class Performance(unittest.TestCase):
+    def setUp(self):
+        state = tempfile.TemporaryDirectory()
+        self.addCleanup(state.cleanup)
+        config = patch.multiple(ts, STATE=state.name, ACCOUNTS=True, PUBLIC_MODE=False,
+                                GUESTS=True, setup={"needed": False}, _perf_samples=deque(),
+                                _perf_events=deque(maxlen=ts._PERF_CAP), _CFG={},
+                                USERS=state.name + "/users.json", SESSION_KEY=state.name + "/session.key")
+        config.start()
+        self.addCleanup(config.stop)
+
+    def test_api_checks_every_read(self):
+        users = {"alice": {"gen": 1, "created": 10}, "bob": {"gen": 1, "created": 20}}
+        Path(ts.USERS).write_text(json.dumps(users), encoding="utf-8")
+
+        def headers(user):
+            return {"Cookie": f"{ts.COOKIE}={ts.session_make(user, 1)}"} if user else {}
+
+        def get(user, query=""):
+            c = HTTPConnection(*server.server_address, timeout=5)
+            try:
+                c.request("GET", "/api/p/server/performance" + query,
+                          headers=headers(user))
+                r = c.getresponse()
+                self.assertIn("no-store", r.getheader("Cache-Control", ""))
+                data = json.loads(r.read())
+                if r.status != 200:
+                    self.assertNotIn("samples", data)
+                    self.assertNotIn("groups", data)
+                return r.status, data
+            finally:
+                c.close()
+
+        with ts.Server(("127.0.0.1", 0), ts.H) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                self.assertEqual(get(None)[0], 401)
+                self.assertEqual(get("bob")[0], 403)
+                self.assertEqual(get("alice", "?minutes=999")[0], 400)
+                status, data = get("alice", "?minutes=15")
+                self.assertEqual((status, data["minutes"]), (200, 15))
+                self.assertIsNone(data["groups"]["all"]["p95Ms"])
+                # A non-owner can contribute a consented batch, but never read the report.
+                c = HTTPConnection(*server.server_address, timeout=5)
+                try:
+                    body = dict(account="bob", batch="unique-batch-12345",
+                                events=[event(ms=250, method="sabr"), dict(kind="shorts", views=1)])
+                    c.request("POST", "/api/p/yt/stats", json.dumps(body),
+                              {**headers("bob"), "Content-Type": "application/json"})
+                    r = c.getresponse()
+                    self.assertEqual(r.status, 200, r.read())
+                finally:
+                    c.close()
+                self.assertEqual(get("alice")[1]["groups"]["shorts"]["meanMs"], 250)
+                ts._CFG["owner"] = "bob"
+                self.assertEqual(get("alice")[0], 403)
+                self.assertEqual(get("bob")[0], 200)
+                with patch.object(ts, "ACCOUNTS", False):
+                    self.assertEqual(get(None)[0], 403)
+            finally:
+                server.shutdown()
+
+    def test_admin_identity_required(self):
+        def access(password=""):
+            return ts.performance_access(None, password, "127.0.0.1")
+        with patch.multiple(ts, ACCOUNTS=False, _too_many=lambda *a: False):
+            self.assertEqual(access("anything"), "owner")
+            with patch.multiple(ts, PUBLIC_MODE=True, ADMIN_TOKEN="test-secret"):
+                self.assertEqual(access("wrong"), "password")
+                self.assertEqual(access("test-secret"), "ok")
+            salt = "ab" * 16
+            ts._CFG.update(admin_hash=ts._admin_hash("test", salt), admin_salt=salt)
+            self.assertEqual(access(), "password")
+            self.assertEqual(access("bad"), "wrong")
+            self.assertEqual(access("test"), "ok")
+
+    def test_consent_validation_and_retries(self):
+        start = event(ms=100, method="sabr")
+        for bad in [dict(start, video="private"), dict(start, ms=True), dict(start, ms=-1),
+                    dict(start, method="url"), event("used", "live"), event("stall", ms=0)]:
+            self.assertFalse(ts._stats_valid(bad))
+        batch = dict(account="alice", batch="unique-batch-12345", events=[start])
+        with patch.object(ts._req, "user", "alice", create=True):
+            for enabled in (False, True):
+                self.assertEqual(ts.account_stats_post(dict(account="alice", enabled=enabled))[0], 200)
+                for _ in range(2):
+                    self.assertEqual(ts.account_stats_post(batch)[0], 200)
+                self.assertEqual(len(ts._perf_events), int(enabled))
+            self.assertNotIn("alice", json.dumps(ts.performance_report(60)))
+
+    def test_percentiles_formats_expiry_and_limits(self):
+        with patch.object(ts.time, "monotonic", return_value=5000) as clock:
+            ts.perf_record([event(ms=i * 250, method="direct") for i in range(1, 21)])
+            ts.perf_record([event("stall", "live", ms=330), event("used"), event("discarded")])
+            groups = ts.performance_report(15)["groups"]
+            g = groups["shorts"]
+            self.assertEqual((g["meanMs"], g["p95Ms"], g["bins"]), (2625, 4750, [1, 2, 4, 8, 5]))
+            self.assertEqual((g["used"], g["discarded"], g["methods"]["direct"]), (1, 1, 20))
+            self.assertEqual((g["stalls"], groups["all"]["stallMs"]), (0, 330))
+            clock.return_value += 900
+            self.assertEqual(ts.performance_report(15)["groups"]["all"]["starts"], 0)
+            self.assertEqual(ts.performance_report(60)["groups"]["all"]["starts"], 20)
+            clock.return_value += 2700
+            self.assertEqual(ts.performance_report(60)["groups"]["all"]["starts"], 0)
+            self.assertFalse(ts._perf_events)
+            ts.perf_record([event("used")] * (ts._PERF_CAP + 1))
+            self.assertTrue(ts.performance_report(60)["capped"])
+            self.assertEqual(len(ts._perf_events), ts._PERF_CAP)
+
+    def test_resources(self):
+        mem = "MemTotal: 100 kB\nMemAvailable: 45 kB"
+        prev = dict(at=10, total=100, idle=30, rx=10, tx=20)
+        net = "lo: 600 0 0 0 0 0 0 0 900\neth0: 160 0 0 0 0 0 0 0 120"
+        with patch.object(ts.time, "monotonic", return_value=15), patch.object(
+                ts, "_perf_read", side_effect=["cpu 90 0 20 85 5 0 0 0", mem, net]):
+            _, s = ts._perf_sample(prev)
+        self.assertEqual((s["cpu"], s["ram"], s["rx"], s["tx"]), (40, 55 * 1024, 30, 20))
+        self.assertGreater(s["disk"], 0)
+        with patch.object(ts, "_perf_read", side_effect=OSError):
+            _, s = ts._perf_sample()
+            for k in ("cpu", "ram", "rx", "tx"):
+                self.assertIsNone(s[k])

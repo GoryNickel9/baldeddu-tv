@@ -1,0 +1,148 @@
+// Mounted only after the server authorizes a fresh report. No persistent browser storage.
+const blue = "var(--blue)", teal = "var(--teal)";
+function trend(samples, keys, ceiling) {
+  const scale = ceiling || Math.max(1, ...samples.flatMap(s => keys.map(k => s[k] || 0)));
+  return `<svg aria-hidden="true" viewBox="0 0 300 40" preserveAspectRatio="none">
+    ${keys.map((k, i) => {
+      let path = "", last;
+      for (const s of samples) {
+        if (s[k] == null) { last = null; continue; }
+        const move = last == null || last - s.age > 10;
+        path += `${move ? "M" : "L"}${300 - s.age},${(38 - s[k] / scale * 36).toFixed(1)} `;
+        last = s.age;
+      }
+      return `<path d="${path}" stroke="${i ? teal : blue}" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/>`;
+    }).join("")}</svg>`;
+}
+
+export async function diagnostics(box, call, locked, lang, password) {
+  const t = (it, en) => lang === "it" ? it : en;
+  const number = (n, digits = 0) => n == null ? "—" : n.toLocaleString(lang, { maximumFractionDigits: digits });
+  const duration = n => n == null ? "—" : n < 1000 ? number(n) + " ms" : number(n / 1000, 2) + " s";
+  const bytes = n => {
+    if (n == null) return "—";
+    const i = Math.min(4, Math.floor(Math.log2(Math.max(1, n)) / 10));
+    return number(n / 1024 ** i, 1) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][i];
+  };
+  const title = t("Prestazioni", "Performance");
+  const methods = [
+    ["direct", t("Diretto", "Direct"), blue], ["hls", "HLS", teal], ["sabr", "SABR", "#aa86ee"],
+    ["local", t("Locale", "Local"), "#dc8b37"], ["unknown", t("Altro", "Other"), "var(--fg2)"],
+  ];
+  const $ = id => box.querySelector("#" + id);
+  let report, timer, busy = false, period = 60, format = "all", generation = 0;
+  function mount() {
+    box.parentElement.classList.add("diagnostics");
+    document.title = title + " · Baldeddu TV";
+    box.innerHTML = `<a class="perf-link" href="/y/server.html">← ${t("Impostazioni del server", "Server settings")}</a>
+      <div class="perf-row"><h1>${title}</h1>
+        <div class="perf-row"><select id="format" aria-label="${t("Formato", "Format")}">
+          <option value="all">${t("Tutti", "All")}</option><option value="video">Video</option>
+          <option value="shorts">Shorts</option><option value="live">${t("Dirette", "Live")}</option>
+        </select><select id="period" aria-label="${t("Intervallo", "Time range")}">
+          <option value="15">15 min</option><option value="60">60 min</option>
+        </select><button id="refresh">${t("Aggiorna", "Refresh")}</button></div>
+      </div>
+      <small id="updated"></small><div id="results"></div>`;
+    $("format").value = format;
+    $("format").onchange = e => { format = e.target.value; render(); };
+    $("period").value = period;
+    $("period").onchange = e => { period = Number(e.target.value); refresh(); };
+    $("refresh").onclick = refresh;
+  }
+
+  function render() {
+    const { groups, samples } = report, g = groups[format];
+    const { used, discarded } = groups.shorts, resolved = used + discarded;
+    const figure = (label, value) => `<div><small>${label}</small><strong>${value}</strong></div>`;
+    const bins = [t("< 0,5 s", "< 0.5 s"), t("0,5–1 s", "0.5–1 s"), "1–2 s", "2–4 s", "≥ 4 s"];
+    const active = methods.filter(([key]) => g.methods[key]);
+    const s = samples[samples.length - 1] || {};
+    const resource = (label, keys, value, max) => `<div class="perf-resource"><b>${label}</b>
+      ${trend(samples, keys, max)}<span>${value}</span></div>`;
+    const rate = n => n == null ? "—" : bytes(n) + "/s";
+    $("results").innerHTML = `<h2>${t("Riproduzione web", "Web playback")} · ${number(g.starts)} ${g.starts === 1 ? t("avvio", "start") : t("avvii", "starts")}</h2>
+      <small>${t("Solo account con statistiche attive. I dati possono arrivare con qualche secondo di ritardo.",
+        "Only accounts with statistics enabled. Events may arrive with a short delay.")}</small>
+      ${report.capped ? `<p>${t("Limite raggiunto. Mostro gli ultimi 8.192 eventi.", "Limit reached. Showing the latest 8,192 events.")}</p>` : ""}
+      <div class="perf-figures">
+        ${figure(t("Avvio medio", "Mean start"), duration(g.meanMs))}
+        ${figure(t("Avvio al 95° percentile", "95th percentile start"), duration(g.p95Ms))}
+        ${figure(t("Interruzioni", "Stalls"), number(g.stalls))}
+        ${figure(t("Tempo in buffering", "Total stall time"), duration(g.stallMs))}
+      </div>
+      ${g.starts ? `<div class="perf-charts">
+        <div><h3>${t("Tempo di avvio", "Startup time")}</h3>
+        ${g.bins.map((n, i) => `<div class="perf-bin"><span>${bins[i]}</span><div class="perf-track">
+          <i style="width:${100 * n / g.starts}%"></i></div><span>${number(n)}</span></div>`).join("")}</div>
+        <div><h3>${t("Metodo di riproduzione", "Playback method")}</h3>
+          <div class="perf-track">${active.map(([k,, color]) =>
+            `<i style="width:${100 * g.methods[k] / g.starts}%;background:${color}"></i>`).join("")}</div>
+          <div class="perf-legend">${active.map(([k, label, color]) =>
+            `<span><i style="background:${color}"></i>${label} ${number(g.methods[k])}</span>`).join("")}</div>
+          <small>${t("Almeno il 95% degli avvii ha richiesto al massimo", "At least 95% of starts took at most")} ${duration(g.p95Ms)}.</small>
+        </div></div>` : `<p>${t("Nessun avvio registrato per questi filtri.", "No starts recorded for these filters.")}</p>`}
+      <small>${t("Le interruzioni contano le attese concluse dopo l’avvio. Pause e spostamenti nel video sono esclusi.",
+        "Stalls count completed waits after playback starts. Pauses and seeks are excluded.")}</small>
+      ${format === "shorts" || format === "all" ? `<h2>${t("Precaricamenti Shorts", "Shorts preloads")}</h2>
+        ${resolved ? `<div class="perf-row"><strong>${number(100 * used / resolved, 1)}% ${t("utilizzati", "used")}</strong>
+          <small>${number(used)} ${t(used === 1 ? "usato" : "usati", "used")} · ${number(discarded)} ${t(discarded === 1 ? "scartato" : "scartati", "discarded")}</small></div>
+          <div class="perf-track"><i style="background:${teal};width:${100 * used / resolved}%"></i></div>` :
+          `<small>${t("Nessun precaricamento usato o scartato.", "No preloads used or discarded.")}</small>`}` : ""}
+      <h2>${t("Risorse del server", "Server resources")} · 5 min</h2>
+      <small>${t("CPU e RAM dell’host, rete del container o dell’host e disco dei dati. Campioni ogni 5 secondi.",
+        "Host CPU and RAM, server network and data volume. Sampled every 5 seconds.")}</small>
+      ${resource("CPU", ["cpu"], s.cpu == null ? "—" : number(s.cpu, 1) + "%", 100)}
+      ${resource("RAM", ["ram"], bytes(s.ram) + " / " + bytes(s.ramTotal), s.ramTotal)}
+      ${resource(t("Rete", "Network"), ["rx", "tx"], `<b style="color:${blue}">↓</b> ${rate(s.rx)} · <b style="color:${teal}">↑</b> ${rate(s.tx)}`)}
+      ${resource(t("Spazio libero", "Free disk"), ["free"], bytes(s.free) + " / " + bytes(s.disk), s.disk)}
+      <p class="hint">${t("I dati si azzerano al riavvio del server. Tempo attivo", "Data resets on server restart. Uptime")} · ${number(Math.floor(report.uptime / 60))} min</p>`;
+  }
+
+  function clear() {
+    generation++;
+    clearTimeout(timer);
+    busy = false;
+    report = null;
+    box.replaceChildren();
+    box.parentElement.classList.remove("diagnostics");
+  }
+  function visibility() {
+    if (document.hidden) clear();
+    else if (!report) refresh();
+  }
+  async function refresh() {
+    if (busy) return;
+    clearTimeout(timer);
+    busy = true;
+    const request = generation;
+    if (report) $("period").disabled = $("refresh").disabled = true;
+    try {
+      const data = await call("/api/p/server/performance?minutes=" + period);
+      if (request !== generation) return;
+      if (!report) mount();
+      report = data;
+      render();
+      $("updated").textContent = t("Aggiornato alle ", "Updated at ") + new Date().toLocaleTimeString(lang)
+        + (password ? "" : t(" · ogni 5 s", " · every 5 s"));
+    } catch (e) {
+      if (request !== generation) return;
+      clear();
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", clear);
+      window.removeEventListener("pageshow", visibility);
+      if (e.status === 401) e.need = "sign-in";
+      return locked(e);
+    } finally {
+      if (request === generation) {
+        busy = false;
+        $("period").disabled = $("refresh").disabled = false;
+        if (!password && !document.hidden) timer = setTimeout(refresh, 5000);
+      }
+    }
+  }
+  document.addEventListener("visibilitychange", visibility);
+  window.addEventListener("pagehide", clear);
+  window.addEventListener("pageshow", visibility);
+  await refresh();
+}

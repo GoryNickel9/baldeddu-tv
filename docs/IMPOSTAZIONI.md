@@ -190,3 +190,11 @@ La tabella confronta le schermate delle impostazioni. Alcune voci dipendono dal 
 | Dispositivo e account | Scorciatoie da tastiera, gestione degli accessi e delle sessioni, impostazioni del server e valori iniziali dei nuovi browser per il proprietario | Notifiche di sistema, download intelligenti, dispositivi vicini e sincronizzazione Wi-Fi con frase, persone sul dispositivo, modalità bambini, controllo aggiornamenti, aggiornamento del motore e registro errori |
 
 Modalità TV, mini player e invio a un altro schermo esistono su entrambe le piattaforme. Ogni dispositivo mantiene le proprie scelte per queste funzioni.
+
+## Prestazioni del server
+
+1. Apri **Impostazioni → Impostazioni del server → Prestazioni** con l’account proprietario. Se il server usa una password amministrativa, inseriscila e premi **Aggiorna** per ogni lettura. Senza account né credenziali amministrative, la diagnostica resta disabilitata.
+2. Scegli **15 min** o **60 min** e filtra per Video, Shorts o Dirette. La pagina si aggiorna ogni 5 secondi con l’account proprietario. Il player web invia gli eventi in gruppi, di norma ogni 20 secondi. Ospiti, incognito, account con statistiche disattivate e app Android nativa restano esclusi dalle misure del player.
+3. Confronta **Avvio medio** e **Avvio al 95° percentile**. Il tempo va dalla richiesta del video o dall’attivazione dello Short al primo evento di riproduzione. Almeno il 95% degli avvii misurati rientra nel secondo valore. Un avvio fallito non produce una misura. Il buffering conta le attese che terminano con la ripresa del video, escluse le pause e le ricerche nella barra di avanzamento.
+4. Per gli Shorts, la percentuale divide i precaricamenti caricati dal player per la somma di quelli usati e scartati. I video ancora in coda non entrano nel calcolo. Il server conserva in RAM fino a 8.192 eventi per un’ora dalla ricezione. La diagnostica non conserva titoli, indirizzi video o identificativi degli account. Al riavvio riparte da zero.
+5. Leggi i grafici delle risorse sugli ultimi 5 minuti, indipendentemente dai filtri. Su Linux CPU e RAM si riferiscono all’host. La rete esclude il traffico locale di loopback e, con Docker in modalità bridge, misura solo il container del server. Lo spazio libero riguarda il volume dei dati. Un trattino indica una misura non disponibile.

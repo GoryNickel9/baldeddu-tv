@@ -10,7 +10,8 @@ import { SB_CATS, HIGHLIGHT, HIGHLIGHT_COLOR, SponsorControls, sponsorButtons } 
 import { installDashCapabilities } from "./dash-capabilities.js";
 import { SPEEDS, startRate, isPick } from "./speed.js";
 import { thumbSlot } from "./dearrow.js";
-import { recordStat } from "./stats-events.js";
+import { recordStat, statsEnabled } from "./stats-events.js";
+import { PlaybackMetrics, playbackMethod } from "./playback-metrics.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
 export { SB_CATS };
@@ -220,6 +221,8 @@ export class Player {
     this.sponsor = new SponsorControls(this);
     // iOS offers no Picture-in-Picture to an app installed on the home screen (webkitSupportsPresentationMode is false there)
     if ((!document.pictureInPictureEnabled && !IPHONE) || (IPHONE && navigator.standalone)) this.q(".b-pip").remove();
+    this.metrics = new PlaybackMetrics(this.video, recordStat);
+    document.addEventListener("stats-consent", () => this.metrics.reset());
     this.bindVideo();
     this.bindControls();
     this.bindProgress();
@@ -257,7 +260,8 @@ export class Player {
   }
 
   // ------------------------------------------------------------ load
-  async load(info, { start = 0, autoplay = true, preloads = null } = {}) {
+  async load(info, { start = 0, autoplay = true, preloads = null, requestedAt = performance.now() } = {}) {
+    this.metrics.reset();
     this.snd?.level(info.loudnessDb ?? NaN);
     this.rateLoading = true;   // loading resets the rate: no pick until this video's speed is set (below)
     this.root.classList.remove("held2x");   // and a hold for 2x ends: letting go doesn't put the old video's speed on this one
@@ -326,7 +330,9 @@ export class Player {
           const { abr, streaming, abrFactory, preferredAudioLanguage } = this.sp.getConfiguration();
           try {
             await this.sp.load(prepared, 0);
+            preloads.outcome?.(true);
           } catch (err) {
+            preloads.outcome?.(false);
             if (err?.code === 7000 || this.info !== info) return;
             await this.sp.load(src, 0);
           } finally {
@@ -369,7 +375,14 @@ export class Player {
       fetch(`/api/p/yt/heat?v=${encodeURIComponent(info.videoId)}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))
         .then((h) => { if (this.info === info && h && h.heat && h.heat.length) { this.heat = h; this.drawHeat(); } }).catch(() => { });
     }
-    if (autoplay) this.play();
+    if (this.info !== info) return;
+    if (autoplay) {
+      if (statsEnabled()) {
+        this.metrics.arm(preloads ? "shorts" : this.live ? "live" : "video",
+          playbackMethod(info, native, this.keptFile), requestedAt);
+      }
+      this.play();
+    }
   }
 
   // native path (see load): the browser's own player. VOD comes as the HLS the server builds from the MP4 streams
@@ -407,16 +420,26 @@ export class Player {
   }
 
   play() {
+    const source = this.info;
     const p = this.video.play();
     if (p) p.catch((err) => {
-      if (err && err.name === "AbortError") return;
+      if (source !== this.info) return;
+      if (err && err.name === "AbortError") {
+        this.metrics.cancelStart();
+        return;
+      }
       // if autoplay with sound is blocked, start muted and say so
       // (this mute is not saved; one tap on the video lifts it)
       if (!this.video.muted) {
         this.autoMuted = true;
         this.video.muted = true;
-        this.video.play().then(() => this.root.classList.add("automuted")).catch(() => { this.autoMuted = false; this.video.muted = false; });
-      }
+        this.video.play().then(() => this.root.classList.add("automuted")).catch(() => {
+          if (source !== this.info) return;
+          this.metrics.cancelStart();
+          this.autoMuted = false;
+          this.video.muted = false;
+        });
+      } else this.metrics.cancelStart();
     });
   }
   toggle() {
@@ -448,6 +471,7 @@ export class Player {
     return [0, this.video.duration || this.info?.lengthSeconds || 0];
   }
   stop() {
+    this.metrics.reset();
     this.video.pause();
     if (this.sp) this.sp.unload().catch(() => { });
     this.releaseNative();

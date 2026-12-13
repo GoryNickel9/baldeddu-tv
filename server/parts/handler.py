@@ -376,11 +376,21 @@ class H(BaseHTTPRequestHandler):
             if not who:
                 return self.send(401, {"error": "Please sign in"})
             return self.send(200, {"user": who, "signins": signin_list(who)})
+        if p == "/api/p/server/performance":
+            acc = performance_access(_req.user, self.admin_password(), self.client_ip())
+            if acc != "ok":
+                return self.send(429 if acc == "busy" else 403, {"error": "Admin only", "need": acc})
+            minutes = self.qs().get("minutes", "60")
+            if minutes not in ("15", "60"):
+                return self.send(400, {"error": "Invalid time window"})
+            return self.send(200, performance_report(int(minutes)))
         if p.endswith("/api/p/server/settings"):
             acc = settings_access(_req.user, self.admin_password(), self.client_ip())
             if acc != "ok":
                 return self.send(429 if acc == "busy" else 403, {"error": "Only the server's owner can change its settings", "need": acc})
-            return self.send(200, settings_view())
+            view = settings_view()
+            view["performance"] = performance_configured()
+            return self.send(200, view)
         if self.over_limit(p):
             return
         if p.endswith("/api/p/admin/stats"):

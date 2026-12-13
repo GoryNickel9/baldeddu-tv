@@ -101,6 +101,8 @@ def _stats_enabled(db):
 def _stats_valid(e):
     if not isinstance(e, dict):
         return False
+    if e.get("kind") == "performance":
+        return _perf_valid(e)
     if "impression" in e:
         if not isinstance(e["impression"], str) or not re.fullmatch("[a-f0-9]{32}", e["impression"]):
             return False
@@ -377,6 +379,7 @@ def account_stats_post(body):
     directory = _udir(user)
     if not directory or not isinstance(body, dict) or body.get("account") != user:
         return 403, {"error": "Sign in to the same account"}
+    diagnostics = []
     toggle = set(body) == {"account", "enabled"} and type(body["enabled"]) is bool
     rename = set(body) == {"account", "device", "alias"}
     if rename:
@@ -424,12 +427,18 @@ def account_stats_post(body):
                 db.execute("DELETE FROM batches WHERE received < ?", (now - _STATS_RETRY,))
                 if db.execute("INSERT OR IGNORE INTO batches VALUES(?,?)", (batch, now)).rowcount:
                     _stats_expire_links(db, now)
-                    _stats_accumulate(db, events, now, device, name.strip())
+                    diagnostics = [e for e in events if e["kind"] == "performance"]
+                    events = [e for e in events if e["kind"] != "performance"]
+                    if events:
+                        _stats_accumulate(db, events, now, device, name.strip())
                     # Write all hourly windows before attributing same-batch opens.
                     for event in events:
                         if "impression" in event and not event.get("shown"):
                             _stats_follow_link(db, event, device)
-            return 200, dict(_stats_control(db, user, now), ok=True)
+            result = dict(_stats_control(db, user, now), ok=True)
+        if diagnostics:
+            perf_record(diagnostics)
+        return 200, result
     except (OSError, _sql.Error):
         return 503, {"error": "Statistics temporarily unavailable"}
 

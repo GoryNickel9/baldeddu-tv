@@ -1,0 +1,143 @@
+"""Short-lived, process-wide web metrics. Never store account or media identifiers here."""
+from collections import deque as _PerfQueue
+import shutil as _perf_disk
+
+_PERF_CAP = 8192
+_PERF_TTL = 3600
+_PERF_INTERVAL = 5
+_PERF_METHODS = ("direct", "hls", "sabr", "local", "unknown")
+_PERF_KINDS = ("video", "shorts", "live")
+_perf_events = _PerfQueue(maxlen=_PERF_CAP)
+_perf_samples = _PerfQueue(maxlen=61)
+_perf_lock = threading.Lock()
+_perf_since = time.monotonic()
+
+
+def _perf_valid(e):
+    if e.get("format") not in _PERF_KINDS:
+        return False
+    fields = {"kind", "format", "event"}
+    if e["format"] == "shorts" and e.get("event") in ("used", "discarded"):
+        return set(e) == fields
+    if type(e.get("ms")) is not int or not 0 <= e["ms"] <= 3600000:
+        return False
+    fields.add("ms")
+    if e.get("event") == "start":
+        return set(e) == fields | {"method"} and e["method"] in _PERF_METHODS
+    return e.get("event") == "stall" and set(e) == fields and e["ms"] > 0
+
+
+def _perf_trim(now):
+    while _perf_events and now - _perf_events[0][0] >= _PERF_TTL:
+        _perf_events.popleft()
+
+
+def perf_record(events):
+    # Called only after a consented, validated batch has committed exactly once.
+    with _perf_lock:
+        now = time.monotonic()
+        _perf_trim(now)
+        _perf_events.extend((now, e["format"], e["event"], e.get("ms"), e.get("method")) for e in events)
+
+
+def _perf_summary(events):
+    starts, stalls = [], []
+    methods = dict.fromkeys(_PERF_METHODS, 0)
+    used = discarded = 0
+    for _, _, event, ms, method in events:
+        if event == "start":
+            starts.append(ms)
+            methods[method] += 1
+        elif event == "stall":
+            stalls.append(ms)
+        elif event == "used":
+            used += 1
+        elif event == "discarded":
+            discarded += 1
+    starts.sort()
+    bins = [0] * 5
+    for ms in starts:
+        bins[sum(ms >= edge for edge in (500, 1000, 2000, 4000))] += 1
+    n = len(starts)
+    return dict(starts=n, bins=bins, meanMs=round(sum(starts) / n) if n else None,
+                p95Ms=starts[(95 * n - 1) // 100] if n else None,  # nearest rank
+                stalls=len(stalls), stallMs=sum(stalls), methods=methods,
+                used=used, discarded=discarded)
+
+
+def _perf_read(path):
+    with open(path, encoding="ascii", errors="replace") as f:
+        return f.read(65536)
+
+
+def _perf_sample(prev=None):
+    # /proc/stat and meminfo describe the Linux host. Network counters are
+    # limited to the process network namespace (the server container in Docker).
+    now = time.monotonic()
+    sample = dict(cpu=None, ram=None, ramTotal=None, rx=None, tx=None, free=None, disk=None)
+    raw = {"at": now}
+    try:
+        ticks = list(map(int, _perf_read("/proc/stat").splitlines()[0].split()[1:9]))
+        raw.update(total=sum(ticks), idle=ticks[3] + ticks[4])
+        if prev and "total" in prev:
+            elapsed = raw["total"] - prev["total"]
+            idle = raw["idle"] - prev["idle"]
+            if elapsed > 0 and 0 <= idle <= elapsed:
+                sample["cpu"] = round(100 * (elapsed - idle) / elapsed, 1)
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        mem = {line.split(":")[0]: int(line.split()[1]) * 1024
+               for line in _perf_read("/proc/meminfo").splitlines()
+               if line.startswith(("MemTotal:", "MemAvailable:"))}
+        sample.update(ram=mem["MemTotal"] - mem["MemAvailable"], ramTotal=mem["MemTotal"])
+    except (OSError, IndexError, KeyError, ValueError):
+        pass
+    try:
+        rows = [line.split(":")[1].split() for line in _perf_read("/proc/net/dev").splitlines()
+                if ":" in line and line.split(":")[0].strip() != "lo"]
+        for key, col in (("rx", 0), ("tx", 8)):
+            raw[key] = sum(int(row[col]) for row in rows)
+            if prev and key in prev and now > prev["at"] and raw[key] >= prev[key]:
+                sample[key] = round((raw[key] - prev[key]) / (now - prev["at"]))
+    except (OSError, IndexError, ValueError):
+        pass
+    try:
+        disk = _perf_disk.disk_usage(STATE)
+        sample.update(free=disk.free, disk=disk.total)
+    except OSError:
+        pass
+    return raw, sample
+
+
+def performance_loop():
+    prev = None
+    while True:
+        prev, sample = _perf_sample(prev)
+        with _perf_lock:
+            _perf_trim(prev["at"])
+            _perf_samples.append((prev["at"], sample))
+        time.sleep(_PERF_INTERVAL)
+
+
+def performance_report(minutes):
+    with _perf_lock:
+        now = time.monotonic()
+        _perf_trim(now)
+        events = [row for row in _perf_events if now - row[0] < minutes * 60]
+        samples = [dict(s, age=round(now - t)) for t, s in _perf_samples if now - t <= 300]
+    groups = {k: _perf_summary(row for row in events if row[1] == k) for k in _PERF_KINDS}
+    return dict(minutes=minutes, uptime=round(now - _perf_since), capped=len(events) == _PERF_CAP,
+                groups=dict(groups, all=_perf_summary(events)), samples=samples)
+
+
+def performance_configured():
+    return bool(ACCOUNTS or (_CFG.get("admin_hash") and _CFG.get("admin_salt")) or (PUBLIC_MODE and ADMIN_TOKEN))
+
+
+def performance_access(user, password, ip):
+    # The settings page can be open on a private installation without login.
+    # A missing admin identity must never grant diagnostics access.
+    if not performance_configured():
+        return "owner"
+    return settings_access(user, password, ip)

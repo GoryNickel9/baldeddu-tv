@@ -78,7 +78,8 @@ const release = (manager) => { if (manager) manager.destroy().catch(() => {}); }
 // Each PreloadManager belongs to the existing Shaka player. Once handed to load(), Shaka
 // takes ownership. Never start a second player or record a view for an upcoming Short.
 export class ShortPreloads {
-  constructor(videoInfo, sample) {
+  constructor(videoInfo, sample, outcome) {
+    this.outcome = outcome;
     this.videoInfo = videoInfo;
     this.sample = sample;
     this.entries = new Map();
@@ -91,6 +92,7 @@ export class ShortPreloads {
       if (!ids.includes(id) || (sp && (entry.sp !== sp || entry.limit !== limit))) {
         this.entries.delete(id);
         clearTimeout(entry.timer);
+        if (entry.manager) this.outcome?.(false);
         release(entry.manager);
       }
     }
@@ -104,6 +106,7 @@ export class ShortPreloads {
     this.entries.delete(id);
     clearTimeout(entry.timer);
     if (entry.sp !== sp || entry.limit !== limit) {
+      if (entry.manager) this.outcome?.(false);
       release(entry.manager);
       return null;
     }
@@ -174,7 +177,10 @@ export class ShortPreloads {
       }
       const ready = manager.waitForFinish();
       if (current()) entry.manager = manager;
-      else release(manager);
+      else {
+        this.outcome?.(false);
+        release(manager);
+      }
       await ready;
       // load() inherits this config. Use the normal ABR factory once selection is complete.
       manager.configure?.("abrFactory", baseFactory);
@@ -186,6 +192,7 @@ export class ShortPreloads {
       // A skipped or unavailable video must not disrupt the playing one.
       if (current()) {
         this.entries.delete(id);
+        if (entry.manager) this.outcome?.(false);
         release(entry.manager);
       }
     } finally {

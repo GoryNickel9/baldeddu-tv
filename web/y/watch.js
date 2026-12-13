@@ -1,3 +1,4 @@
+import { recordStat } from "./stats-events.js";
 import { relayed } from "./avatars.js";
 import { trackHints } from "./personal.js";
 import { isShortVideo, isRegularVideo, mediaFlags, isVideoItem } from "./media-kind.js";
@@ -284,6 +285,7 @@ function layoutWatch() {
 addEventListener("resize", () => { if (state.route === "watch") layoutWatch(); });
 
 export async function watch(page, m, alive) {
+  const requestedAt = performance.now();
   const sp = new URLSearchParams(location.search);
   const id = sp.get("v");
   if (!id || !/^[\w-]{11}$/.test(id)) return navigate("/", { replace: true });
@@ -437,7 +439,7 @@ export async function watch(page, m, alive) {
     if (!alive()) return;
     player.next = nextItem()?.v || null;
     player.hasPrev = !!prevItem();
-    player.load(info, { start: start || 0 });
+    player.load(info, { start: start || 0, requestedAt });
   } else {
     player.next = nextItem()?.v || null;
     player.hasPrev = !!prevItem();
@@ -1106,7 +1108,7 @@ export async function shorts(page, m, alive) {
   const preloads = new ShortPreloads(videoInfo, (ms) => {
     lookahead.sample(ms, performance.now());
     syncDepth();
-  });
+  }, used => recordStat({ kind: "performance", format: "shorts", event: used ? "used" : "discarded" }));
   // what this viewing tells the recommender: seconds watched (loops count), like / dislike
   let watched = 0, lastT = 0, cur = null;
   const onTime = () => {
@@ -1252,6 +1254,7 @@ export async function shorts(page, m, alive) {
     for (const e of es) if (e.isIntersecting && e.intersectionRatio > 0.6) activate(e.target);
   }, { root: sc, threshold: [0.6] });
   async function activate(s) {
+    const requestedAt = performance.now();
     if (active === s) return;
     const seq = ++loadSeq;
     removeAudio?.();
@@ -1289,7 +1292,7 @@ export async function shorts(page, m, alive) {
     W.sigId = null;
     W.id = id; W.info = info; W.v = remember([{...normVideo(info),...reasons.get(id),short:true}])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null; W.plWait = false; W.plEnded = null; W.plSeq++;
     player.next = null; player.hasPrev = false;
-    await player.load(info, { start: 0, preloads });
+    await player.load(info, { start: 0, preloads, requestedAt });
     if (!alive() || seq !== loadSeq) return;
     W.shortReady = true;
     removeAudio = shortAudioPicker(media, () => seq === loadSeq && showing(id), warm);
