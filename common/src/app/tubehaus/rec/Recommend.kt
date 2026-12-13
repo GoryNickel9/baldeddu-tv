@@ -11,8 +11,10 @@ import app.tubehaus.data.Taste
 import app.tubehaus.data.storeJson
 import kotlinx.serialization.Serializable
 import app.tubehaus.data.meta
+import app.tubehaus.engine.Diag
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -424,16 +426,50 @@ object Profiles {
 private const val LIVE_ASK_MAX = 20
 private const val LIVE_PER_CHANNEL = 3
 
+/** Sort by date first. Across equal or unknown dates, take one upload per channel per round.
+ * The input is grouped by channel, so a plain stable sort can otherwise keep whole pages together. */
+internal fun newestUploads(items: List<Video>): List<Video> {
+    val sorted = items.sortedByDescending { it.publishedAt }
+    if (sorted.size < 2) return sorted
+    val result = ArrayList<Video>(sorted.size)
+    var start = 0
+    while (start < sorted.size) {
+        var end = start + 1
+        while (end < sorted.size && sorted[end].publishedAt == sorted[start].publishedAt) end++
+        if (end == start + 1) {
+            result.add(sorted[start])
+        } else {
+            val rounds = mutableListOf<MutableList<Video>>()
+            val counts = mutableMapOf<String, Int>()
+            for (i in start until end) {
+                val v = sorted[i]
+                val round = counts[v.channelId] ?: 0
+                counts[v.channelId] = round + 1
+                if (round == rounds.size) rounds.add(mutableListOf())
+                rounds[round].add(v)
+            }
+            rounds.forEach { result.addAll(it) }
+        }
+        start = end
+    }
+    return result
+}
+
 class Feed(private val store: Store) {
     private val cache = Sys.concurrentMap<String, Pair<Long, List<Video>>>()
+    // The bell, Home and Subscriptions may refresh together. Share the request limit.
+    private val gate = Semaphore(8)
     @Volatile var updated = 0L
         private set
 
-    suspend fun channel(cid: String, maxAge: Long = 900): List<Video> {
+    suspend fun channel(cid: String, maxAge: Long = 900, referenceTime: Long = now()): List<Video> {
         cache[cid]?.let { (t, v) -> if (now() - t < maxAge) return v }
         return try {
-            YouTube.feed(cid).also { cache[cid] = now() to it }
+            YouTube.feed(cid, referenceTime).also { cache[cid] = now() to it }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            Diag.note("feed", "channel failed (${e::class.simpleName}), cached=${cache.containsKey(cid)}")
             cache[cid]?.second ?: emptyList()
         }
     }
@@ -441,13 +477,20 @@ class Feed(private val store: Store) {
     suspend fun all(force: Boolean = false, channels: Set<String>? = null): List<Video> = withContext(Sys.IO) {
         val all = store.lib.value.subs
         val subs = if (channels == null) all else all.filterKeys { it in channels }
-        val gate = Semaphore(8)
+        // Two "1 day ago" labels are tied even if the second request finishes later.
+        val referenceTime = now()
         val lists = coroutineScope {
-            subs.keys.map { cid -> async { gate.withPermit { channel(cid, if (force) 60 else 900) } } }.awaitAll()
+            subs.keys.map { cid -> async { gate.withPermit { channel(cid, if (force) 60 else 900, referenceTime) } } }.awaitAll()
         }
-        lives(subs.keys.toList(), gate)
+        val uploads = newestUploads(lists.flatten())
+        val undated = uploads.count { it.publishedAt == 0L }
+        val empty = lists.count { it.isEmpty() }
+        if (undated > 0 || empty > 0 || uploads.any { it.publishedText.isNotEmpty() }) {
+            Diag.note("feed", "channels=${subs.size}, empty=$empty, uploads=${uploads.size}, undated=$undated")
+        }
+        lives(subs.keys.toList())
         if (channels == null) updated = now()
-        withLive(lists.flatten().sortedByDescending { it.publishedAt }, subs.keys).map { v ->
+        withLive(uploads, subs.keys).map { v ->
             // the feed has no avatar; the subscription remembers one
             if (v.avatar.isEmpty()) v.copy(avatar = subs[v.channelId]?.thumb ?: "") else v
         }
@@ -466,7 +509,7 @@ class Feed(private val store: Store) {
         return t - s.at > if (s.recent || s.live.isNotEmpty()) 840 else 86400
     }
 
-    private suspend fun lives(cids: List<String>, gate: Semaphore) {
+    private suspend fun lives(cids: List<String>) {
         val t = now()
         val due = cids.filter { liveDue(it, t) }.sortedBy { liveTried[it] ?: 0L }.take(LIVE_ASK_MAX)
         coroutineScope { due.map { cid -> async { gate.withPermit { readLive(cid) } } }.awaitAll() }
@@ -475,7 +518,9 @@ class Feed(private val store: Store) {
     private suspend fun readLive(cid: String) {
         val t = now()
         liveTried[cid] = t
-        val page = try { YouTube.channel(cid, YouTube.Tab.LIVE) } catch (e: Exception) { return }
+        val page = try { YouTube.channel(cid, YouTube.Tab.LIVE) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { return }
         val vs = page.items.items.filterIsInstance<Video>()
         val old = live[cid]?.seen.orEmpty()
         val on = vs.filter { it.live }.sortedByDescending { it.views }
@@ -503,7 +548,7 @@ class Feed(private val store: Store) {
     fun cached(): List<Video> {
         if (updated == 0L) return emptyList()
         val subs = store.lib.value.subs
-        return cache.entries.filter { it.key in subs }.flatMap { it.value.second }.sortedByDescending { it.publishedAt }
+        return newestUploads(subs.keys.flatMap { cache[it]?.second.orEmpty() })
     }
 }
 

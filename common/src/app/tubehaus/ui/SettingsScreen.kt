@@ -1,7 +1,6 @@
 package app.tubehaus.ui
 
 import app.tubehaus.data.AppTheme
-import app.tubehaus.engine.Diag
 import app.tubehaus.data.Store
 import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Sys
@@ -76,7 +75,7 @@ val UNDER_PARTS = listOf(
     "description" to "Description",
 )
 
-const val VERSION = "1.0.14"
+const val VERSION = "1.0.15"
 
 /** Default YouTube markets for the offered UI languages. Mainland China is not a supported gl. */
 internal fun regionForLanguage(language: String): String = when (language) {
@@ -1183,11 +1182,13 @@ private fun SettingsRows(
         r.row("about", tr("Copy error log") + " log errors debug bug report diagnostics") {
             val clip = androidx.compose.ui.platform.LocalClipboardManager.current
             SItem(tr("Copy error log"), tr("The errors TubeHaus got past lately, to paste into a bug report. It stays on this device")) {
-                val log = Diag.text()
-                if (log.isEmpty()) app.toast(tr("No errors so far"))
-                else {
-                    clip.setText(androidx.compose.ui.text.AnnotatedString("Baldeddu TV $VERSION · ${app.platform.name}\n$log"))
-                    app.toast(tr("Copied"))
+                app.scope.launch {
+                    val log = app.errorLog()
+                    if (log.isEmpty()) app.toast(tr("No errors so far"))
+                    else {
+                        clip.setText(androidx.compose.ui.text.AnnotatedString("Baldeddu TV $VERSION · ${app.platform.name}\n$log"))
+                        app.toast(tr("Copied"))
+                    }
                 }
             }
         }

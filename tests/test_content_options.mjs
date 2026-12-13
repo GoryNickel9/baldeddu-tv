@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import { subscriptionView, acceptsVideo, homeView, homeSelection, words, parseIds, startViewingClock, loadChannelLists } from "../web/y/content-options.js";
 import { sharedSettings, preferenceRequest } from "../web/y/preferences.js";
 
+for (const short of [{short:true}, {isShort:true}, {url:"/shorts/abcdefghijk"}, {title:"Clip #Shorts"}]) {
+  assert.equal(acceptsVideo(short, {}, "subs", {}, new Set()), false);
+  assert.equal(acceptsVideo(short, {}, "home", {}, new Set()), true);
+}
+assert.equal(acceptsVideo({lengthSeconds:45}, {}, "subs", {}, new Set()), true);
+
 {
   const groups = [{name: "A"}, {name: "B"}];
   assert.deepEqual(subscriptionView([], "", {subsHideAll:true}), {group:null, groupsOnly:false});

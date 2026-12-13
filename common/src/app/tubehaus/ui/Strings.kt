@@ -19235,7 +19235,7 @@ private val IT by lazy { mapOf(
     "Theater mode" to "Modalità cinema",
     "Only the video" to "Solo il video",
     "Copy error log" to "Copia registro errori",
-    "The errors TubeHaus got past lately, to paste into a bug report. It stays on this device" to "Gli errori recenti che TubeHaus ha gestito, da incollare in una segnalazione. Il registro resta su questo dispositivo",
+    "The errors TubeHaus got past lately, to paste into a bug report. It stays on this device" to "Copia gli errori recenti e l’ultimo rapporto di arresto disponibile. Il registro resta sul dispositivo.",
     "No errors so far" to "Nessun errore finora",
     "Moments from comments" to "Momenti citati nei commenti",
     "Times people mention in the top comments show as dots on the seek bar with what they said, and a comment that lists the parts gives chapters" to "I punti citati nei commenti più popolari appaiono sulla barra di avanzamento con il relativo testo. Se un commento elenca le parti del video, queste diventano capitoli",

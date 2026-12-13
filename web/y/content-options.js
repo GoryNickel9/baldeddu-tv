@@ -1,8 +1,11 @@
+import { isShortVideo } from "./media-kind.js";
+
 export function words(input) {
   return [...new Set(input.split(/[,\n]/).map(s => s.trim().toLowerCase()).filter(Boolean))];
 }
 
 export function acceptsVideo(v, settings, scope, subscriptions, blocked) {
+  if (scope === "subs" && isShortVideo(v)) return false;
   if (!["home", "subs", "search", "related"].includes(scope)) return true;
   if (settings.aiSlop && scope !== "subs" && blocked.has(v.authorId) && !Object.hasOwn(subscriptions, v.authorId)) return false;
   const title = (v.title || "").toLowerCase(), author = (v.author || "").toLowerCase();

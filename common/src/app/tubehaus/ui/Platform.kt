@@ -22,6 +22,8 @@ interface Platform {
     val name: String               // "android" / "desktop" / "ios"
     val community: Community? get() = null
     val dataDir: Path
+    /** System exit history can also cover native crashes and memory pressure. Called on IO. */
+    fun recentAbnormalExit(): String? = null
     val cacheDir: Path
     /** phones get the bottom bar and portrait layouts; desktops a wider grid */
     val touch: Boolean

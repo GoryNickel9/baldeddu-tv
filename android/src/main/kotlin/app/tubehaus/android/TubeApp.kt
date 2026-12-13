@@ -23,6 +23,8 @@ import app.tubehaus.engine.Net
 import app.tubehaus.engine.Cipher
 import app.tubehaus.engine.Sabr
 import android.app.Application
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -52,7 +54,6 @@ class TubeApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        platform = AndroidPlatform(this)
         // an error that ends the app: written down first, and offered to copy the next time it opens (CrashDialog)
         val before = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -60,11 +61,12 @@ class TubeApp : Application() {
                 val dir = File(filesDir, "tubehaus").apply { mkdirs() }
                 File(dir, "crash.txt").writeText(
                     "Baldeddu TV ${app.tubehaus.ui.VERSION} · Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}\n" +
-                        "thread ${t.name}\n" + e.stackTraceToString().take(12_000),
+                        "${java.util.Date()} · thread ${t.name}\n" + e.stackTraceToString().take(12_000),
                 )
             }
             before?.uncaughtException(t, e)
         }
+        platform = AndroidPlatform(this)
         // new video notifications, also while TubeHaus is closed (not on a TV)
         if (!platform.tv) runCatching { UploadAlerts.schedule(this) }
     }
@@ -77,6 +79,27 @@ private const val RELEASE_KEY_SHA256 = "fd6b41ef2cc91c0783e350d7aa4560395b504d77
 
 class AndroidPlatform(private val app: Application) : Platform {
     override val name = "android"
+
+    override fun recentAbnormalExit(): String? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val am = app.getSystemService(ActivityManager::class.java) ?: return null
+        val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        // Only our main process. Do not copy raw process traces, user actions or system descriptions.
+        for (exit in am.getHistoricalProcessExitReasons(app.packageName, 0, 10)) {
+            if (exit.processName != app.packageName || exit.timestamp < since) continue
+            val reason = when (exit.reason) {
+                ApplicationExitInfo.REASON_CRASH -> "CRASH"
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
+                ApplicationExitInfo.REASON_ANR -> "ANR"
+                ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
+                ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE_USAGE"
+                ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+                else -> continue
+            }
+            return "Android exit ${java.util.Date(exit.timestamp)} · $reason · status=${exit.status} · PSS=${exit.pss} KiB"
+        }
+        return null
+    }
     override val notifiesUploads: Boolean get() = !tv
     override fun readableImage(b: coil3.request.ImageRequest.Builder) = b.allowHardware(false)
 

@@ -52,6 +52,7 @@ import app.tubehaus.data.ImportResult
 import app.tubehaus.data.SubGroup
 import androidx.compose.material3.HorizontalDivider
 import app.tubehaus.engine.Video
+import app.tubehaus.engine.Diag
 import app.tubehaus.engine.Sys
 import androidx.compose.foundation.background
 import androidx.compose.ui.layout.onSizeChanged
@@ -62,20 +63,35 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------- subscriptions
+// Filter before computing group winners, channel order and unread dots. Home has its own Shorts lane.
+internal fun subscriptionVideos(items: List<Video>): List<Video> = items.filterNot { it.short }
+
+/** Keep the last visible feed on a failed refresh, including on TV. */
+internal suspend fun AppState.loadSubscriptionVideos(force: Boolean): List<Video>? = try {
+    subscriptionVideos(feed.all(force))
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Diag.note("subscriptions", e)
+    toast(tr("Couldn't load your subscriptions"))
+    null
+}
+
 @Composable
 fun SubsScreen(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
     val scope = rememberCoroutineScope { Quiet }
-    var items by remember { mutableStateOf(app.feed.cached().filter { it.channelId in lib.subs }) }
+    var items by remember { mutableStateOf(subscriptionVideos(app.feed.cached())) }
     var loading by remember { mutableStateOf(false) }
     suspend fun load(force: Boolean) {
         loading = true
-        try { items = app.feed.all(force) } finally { loading = false }
+        try { app.loadSubscriptionVideos(force)?.let { items = it } } finally { loading = false }
     }
-    LaunchedEffect(lib.subs.size) { if (!app.store.settings.value.subsFeedOff) load(false) }
+    LaunchedEffect(lib.subs.keys) { if (!app.store.settings.value.subsFeedOff) load(false) }
     // groups: one tab each; "All" first unless it's switched off
     val set by app.store.settings.state.collectAsState()
     val hideAll = set.subsHideAll && lib.groups.isNotEmpty()
@@ -130,7 +146,7 @@ fun SubsScreen(app: AppState) {
         }
         return
     }
-    val base = items.filter { (!it.short || !app.noShorts) && it.channelId in shown }
+    val base = items.filter { it.channelId in shown }
     // Groups keep the latest video per channel, including watched uploads.
     val feed = if (group != null) groupFeed(base, app.store.settings.value.groupDays) else base
     // the row of pictures in the order YouTube keeps it: who uploaded last first; a dot for an unwatched upload of the last 3 days
@@ -143,7 +159,6 @@ fun SubsScreen(app: AppState) {
     }
     val strip = lib.subs.entries.filter { it.key in shown }
         .sortedWith(compareByDescending<Map.Entry<String, app.tubehaus.data.Sub>> { latest[it.key] ?: 0L }.thenByDescending { it.value.at }).toList()
-    val kinds = SUB_KINDS.filter { it != "Shorts" || !app.noShorts }
     val today = Sys.today()
     val compact = LocalCompact.current
     ItemGrid(
@@ -193,7 +208,7 @@ fun SubsScreen(app: AppState) {
                             .padding(horizontal = 14.dp, vertical = 10.dp))
                 }
                 if (group == null) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(kinds) { k -> Chip(kind == k, { kind = k }, tr(k)) }
+                    items(SUB_KINDS) { k -> Chip(kind == k, { kind = k }, tr(k)) }
                 }
                 // the picked channel: its name, the way to its page, and back to everyone
                 val pickedSub = only?.let { lib.subs[it] }
@@ -208,7 +223,7 @@ fun SubsScreen(app: AppState) {
 }
 
 /** the chips over the subscription feed, as YouTube's */
-private val SUB_KINDS = listOf("All", "Today", "Unwatched", "Continue watching", "Videos", "Shorts", "Live")
+private val SUB_KINDS = listOf("All", "Today", "Unwatched", "Continue watching", "Videos", "Live")
 
 /** whether [v] belongs under the chip [kind]: uploaded [today], not watched, half watched, or of a kind */
 private fun subKind(v: Video, kind: String, today: String, watched: Set<String>,
@@ -220,7 +235,6 @@ private fun subKind(v: Video, kind: String, today: String, watched: Set<String>,
         t > 10 && !pastResumeLimit(p, v.lengthSec)
     } == true
     "Videos" -> !v.short && !v.live
-    "Shorts" -> v.short
     "Live" -> v.live
     else -> true
 }

@@ -764,7 +764,7 @@ export async function subscriptions(page, m, alive) {
     `<a class="chip ${group === g ? "on" : ""}" href="/feed/subscriptions?g=${encodeURIComponent(g.name)}" data-nav>${esc(g.name)}</a>`).join("")}</div>` : "";
   page.innerHTML = `<div class="feedhead"><h2>${$t("최신순")}</h2><a class="pill ghost" href="/feed/channels" data-nav>${$t("관리")}</a></div>${tabs}
     <div class="sub-strip">${subs.slice(0, 30).map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span dir="auto">${esc(s.name)}</span></a>`).join("")}</div>
-    <div class="shorts-shelf" hidden></div>${grid()}`;
+    ${grid()}`;
   const box = $(".vgrid", page);
   if (!subs.length) {
     box.outerHTML = group ? empty("subs", $t("이 그룹에 채널이 없어요"), `<a class="pill" href="/feed/channels" data-nav>${$t("그룹 관리")}</a>`)
@@ -783,17 +783,8 @@ export async function subscriptions(page, m, alive) {
   box.innerHTML = "";
   await loadChannelLists(settings, local, incognito.on);
   if (!alive()) return;
-  const all = feedNorm(f.items).filter(v => inGroup(v.authorId) &&
+  const vids = feedNorm(f.items).filter(v => inGroup(v.authorId) &&
     acceptsVideo(v,settings,"subs",state.lib.subs,channelLists().block));
-  const vids = all.filter((v) => !v.short);
-  const shorts = all.filter((v) => v.short).slice(0, 12);
-  if (shorts.length) {
-    const sh = $(".shorts-shelf", page);
-    sh.hidden = false;
-    sh.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${shorts.map((v) => card(v, "short")).join("")}</div>`;
-    fillProgress(sh);
-    sessionStorage.setItem("yt.shortsCtx", JSON.stringify(shorts.map((v) => v.id)));
-  }
   let i = 0;
   const step = () => { append(box, vids.slice(i, i + 30), "grid"); i += 30; return i < vids.length; };
   step();

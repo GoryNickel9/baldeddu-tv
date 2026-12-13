@@ -4,7 +4,8 @@ import app.tubehaus.engine.linkedVideo
 
 import kotlin.concurrent.Volatile
 import app.tubehaus.engine.Sys
-import app.tubehaus.engine.readTextOrNull
+import app.tubehaus.engine.CrashReports
+import app.tubehaus.engine.Diag
 import app.tubehaus.engine.YouTube
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
@@ -198,14 +199,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     var reminder by mutableStateOf<String?>(null)
     /** files picked to import: what they hold, on screen for a yes or no before anything is added (importFiles) */
     var importAsk by mutableStateOf<ImportAsk?>(null)
-    /**
-     * What ended the app last time, when it closed on an error (Android writes it to crash.txt as it ends):
-     * offered once, to copy into a bug report, then deleted
-     */
-    var crash by mutableStateOf(runCatching {
-        val f = platform.dataDir / "crash.txt"
-        f.readTextOrNull()?.also { okio.FileSystem.SYSTEM.delete(f) }?.takeIf { it.isNotBlank() }
-    }.getOrNull())
+    private val reports = CrashReports(platform.dataDir)
+    var crash by mutableStateOf(reports.takePending())
+
+    internal suspend fun errorLog(): String = kotlinx.coroutines.withContext(Sys.IO) {
+        val exit = runCatching { platform.recentAbnormalExit() }
+            .onFailure { Diag.note("exit history", it) }.getOrNull()
+        reports.errorLog(Diag.text(), exit)
+    }
 
     /** the release notes on screen (WhatsNewDialog); empty while they load */
     var whatsNew by mutableStateOf<List<Remote.Notes>?>(null)

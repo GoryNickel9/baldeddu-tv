@@ -278,7 +278,7 @@ fun TvHome(app: AppState) {
     val off = settings.homeHidden.toSet()
     val local = homeVisibility(app)
     val latest = if ("subs" in off) emptyList() else subsFeed.asSequence()
-        .filter { local(it) && (!it.short || !noShorts) && it.channelId in lib.subs }.take(24).toList()
+        .filter { !it.short && local(it) && it.channelId in lib.subs }.take(24).toList()
     val candidates = TvHomeCache.rec + latest + TvHomeCache.topics.flatMap { it.second }
     val excluded = accountExclusions(app, candidates)
     val allow = { video: Video -> video.id !in excluded && local(video) }
@@ -427,16 +427,16 @@ private fun TvSearchPill(app: AppState, modifier: Modifier) {
 fun TvSubs(app: AppState) {
     val lib by app.store.lib.state.collectAsState()
     if (lib.subs.isEmpty() || app.store.settings.value.subsFeedOff) { SubsScreen(app); return }
-    var items by remember { mutableStateOf(app.feed.cached().filter { it.channelId in lib.subs }) }
+    var items by remember { mutableStateOf(subscriptionVideos(app.feed.cached())) }
     var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(lib.subs.size) {
+    LaunchedEffect(lib.subs.keys) {
         loading = true
-        try { items = app.feed.all(false) } catch (_: Exception) {} finally { loading = false }
+        try { app.loadSubscriptionVideos(false)?.let { items = it } } finally { loading = false }
     }
     // the channels that posted last first, as YouTube's row
     val last = remember(items) { items.groupBy { it.channelId }.mapValues { (_, l) -> l.maxOf { it.publishedAt } } }
     val chans = remember(lib.subs, last) { lib.subs.entries.sortedByDescending { last[it.key] ?: it.value.at }.toList() }
-    val feed = items.filter { (!it.short || !app.noShorts) && it.channelId in lib.subs }
+    val feed = items.filter { it.channelId in lib.subs }
     ItemGrid(
         feed, app, loading = loading,
         header = {

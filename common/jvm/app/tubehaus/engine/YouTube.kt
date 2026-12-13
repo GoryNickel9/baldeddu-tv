@@ -587,46 +587,52 @@ object YouTube {
     }
 
     // ------------------------------------------------------------------ feeds
-    /** A channel's latest 15 uploads from its public RSS feed (cheap: one small request). */
-    /** RSS failed lately (YouTube takes it down for hours now and then): go straight to the channel page */
-    @Volatile private var rssDownUntil = 0L
+    /** A single missing feed must not disable exact RSS dates for other subscriptions. */
+    suspend fun feed(channelId: String, referenceTime: Long = Sys.nowMs() / 1000): List<Video> = channelFeed(
+        rss = { rss(channelId) },
+        videos = {
+            val c = channel(channelId, Tab.VIDEOS)
+            datedUploads(c.items.items.filterIsInstance<Video>(), channelId, c.name, referenceTime)
+        },
+    )
 
-    /**
-     * A channel's latest uploads: its RSS feed (exact times, one small request), or when that
-     * fails its Videos tab, with the times worked out from "3 days ago".
-     */
-    suspend fun feed(channelId: String): List<Video> {
-        if (Sys.nowMs() > rssDownUntil) {
-            try {
-                return rss(channelId)
-            } catch (e: okio.IOException) {
-                if (e is HttpError && e.code !in 500..599 && e.code != 404) throw e
-                rssDownUntil = Sys.nowMs() + 3_600_000
-            }
+    internal suspend fun channelFeed(rss: suspend () -> List<Video>, videos: suspend () -> List<Video>): List<Video> {
+        try {
+            return rss()
+        } catch (e: okio.IOException) {
+            if (e is HttpError && e.code !in 500..599 && e.code != 404) throw e
+            Diag.note("feed", "RSS ${(e as? HttpError)?.code ?: e::class.simpleName}, using Videos")
         }
-        val c = channel(channelId, Tab.VIDEOS)
-        val now = Sys.nowMs() / 1000
-        // the channel's Videos tab (when the RSS feed is down) also lists members-only videos, which won't play here
-        return c.items.items.filterIsInstance<Video>().filter { !it.members }.map { v ->
-            v.copy(author = v.author.ifEmpty { c.name }, channelId = channelId, publishedAt = ago(v.publishedText)?.let { now - it } ?: 0)
-        }
+        return videos()
     }
 
-    /** "3 days ago" / "3일 전" → seconds; null when it can't be read */
+    internal fun datedUploads(items: List<Video>, channelId: String, name: String, now: Long): List<Video> =
+        items.filterNot { it.members }.map { v ->
+            val date = v.publishedAt.takeIf { it > 0 } ?: ago(v.publishedText)?.let { (now - it).coerceAtLeast(0) } ?: 0
+            v.copy(author = v.author.ifEmpty { name }, channelId = channelId, publishedAt = date)
+        }
+
+    private val relativeTime = Regex(
+        """(\d+|un['’]?|una)\s*((?:seconds?|secs?|second[oi]|minutes?|mins?|minut[oi]|hours?|hrs?|or[ae]|days?|giorn[oi]|weeks?|wks?|settiman[ae]|months?|mos?|mes[ei]|years?|yrs?|ann[oi])(?!\p{L})|초|분|시간|일|주|개월|달|년)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "3 giorni fa", "3 days ago", "3일 전" → approximate age in seconds. */
     fun ago(text: String): Long? {
-        // also the short spellings YouTube uses in some lists ("5 min ago", "2 hr", "3 wk", "1 mo", "2 yr")
-        val m = Regex("(\\d+)\\s*(second|sec|minute|min|hour|hr|day|week|wk|month|mo|year|yr|초|분|시간|일|주|개월|달|년)", RegexOption.IGNORE_CASE).find(text) ?: return null
-        val n = m.groupValues[1].toLong()
+        if (text.equals("ieri", ignoreCase = true)) return 86400L
+        val m = relativeTime.find(text.replace('\u00a0', ' ').replace('\u202f', ' ')) ?: return null
+        val count = m.groupValues[1]
+        val n = if (count.startsWith("un", ignoreCase = true)) 1L else count.toLongOrNull() ?: return null
         val unit = when (m.groupValues[2].lowercase()) {
-            "second", "sec", "초" -> 1L
-            "minute", "min", "분" -> 60L
-            "hour", "hr", "시간" -> 3600L
-            "day", "일" -> 86400L
-            "week", "wk", "주" -> 7 * 86400L
-            "month", "mo", "개월", "달" -> 30 * 86400L
+            "second", "seconds", "sec", "secs", "secondo", "secondi", "초" -> 1L
+            "minute", "minutes", "min", "mins", "minuto", "minuti", "분" -> 60L
+            "hour", "hours", "hr", "hrs", "ora", "ore", "시간" -> 3600L
+            "day", "days", "giorno", "giorni", "일" -> 86400L
+            "week", "weeks", "wk", "wks", "settimana", "settimane", "주" -> 7 * 86400L
+            "month", "months", "mo", "mos", "mese", "mesi", "개월", "달" -> 30 * 86400L
             else -> 365 * 86400L
         }
-        return n * unit
+        return if (n <= Long.MAX_VALUE / unit) n * unit else null
     }
 
     private suspend fun rss(channelId: String): List<Video> {

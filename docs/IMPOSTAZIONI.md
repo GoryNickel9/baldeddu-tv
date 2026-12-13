@@ -56,12 +56,18 @@ Il conteggio parte con l’aggiornamento. Le statistiche precedenti non vengono 
 
 ## Home e Iscrizioni
 
+**Iscrizioni → Tutti** e i gruppi escludono gli Shorts anche quando sono attivi nella Home. I video brevi in formato normale restano visibili.
+
+Su Android le dirette in corso compaiono in alto. Per gli altri video l’app usa la data di pubblicazione del feed RSS. Se il feed di un canale non risponde, l’app prova la sua scheda **Video** e stima la data da indicazioni come «23 ore fa». A parità di data alterna i canali. I video senza data compaiono in fondo, anch’essi alternati per canale.
+
 1. **Home solo ricerca** sostituisce le righe della Home con la ricerca. Le scelte sulle righe restano salvate.
 2. **Solo i miei gruppi in Iscrizioni** nasconde Tutti quando esiste almeno un gruppo. Se il gruppo scelto scompare, si apre il primo disponibile. Entrambe le preferenze seguono la sincronizzazione dell’account.
 3. Sul web, in **Contenuti e pause**, puoi nascondere la campanella o mostrare solo i canali in Iscrizioni. Queste due scelte restano nel browser.
 4. Su Android le notifiche dei video e delle dirette usano le preferenze delle miniature al momento dell’invio. Se DeArrow è attivo, una sostituzione assente o troppo lenta lascia la notifica senza immagine. Le notifiche già consegnate conservano il loro aspetto.
 
 ## Impostazioni su web e Android
+
+Se l’app si chiude mentre consulti le Iscrizioni, riaprila e scegli **Impostazioni → Informazioni → Copia registro errori**. Il registro include gli errori della sessione e l’ultimo rapporto di arresto salvato sul dispositivo, anche se hai già chiuso l’avviso. Controlla la data del rapporto prima di condividerlo. Su Android 11 o successivo l’app cerca anche la chiusura anomala più recente tra le ultime dieci chiusure degli ultimi sette giorni. Il sistema può indicare il motivo senza fornire dettagli sul punto del codice.
 
 Su Android usa **Cerca nelle impostazioni** per trovare un’opzione in tutte le categorie. In **Aspetto → Generale** trovi lingua, tema, dimensioni del testo e animazione iniziale. **Schede** regola le liste, gli angoli e i suggerimenti accanto al lettore. **Navigazione** regola la visibilità degli Shorts, le barre e i collegamenti. La regione segue la lingua dell’app. Italiano usa IT, inglese US e portoghese PT. Per il cinese semplificato la regione è HK e per quello tradizionale TW. **Audio** e **Sottotitoli** hanno ciascuno una propria pagina. Per controllare la versione installata apri **Informazioni**.
 
