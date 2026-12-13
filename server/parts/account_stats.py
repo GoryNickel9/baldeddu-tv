@@ -44,6 +44,13 @@ def _stats_db(directory):
         -- rows contribute to the account without guessing their installation.
         CREATE TABLE IF NOT EXISTS devices(
             id TEXT PRIMARY KEY, name TEXT NOT NULL, last_play INTEGER);
+        CREATE TABLE IF NOT EXISTS device_aliases(
+            id TEXT PRIMARY KEY, alias TEXT NOT NULL);
+        -- Historical plays combine formats and cannot be split retrospectively.
+        -- One row per device/day/channel. Empty device means a legacy client.
+        CREATE TABLE IF NOT EXISTS video_plays(
+            day TEXT NOT NULL, device TEXT NOT NULL, id TEXT NOT NULL,
+            seconds INTEGER NOT NULL, views INTEGER NOT NULL, PRIMARY KEY(day,device,id));
         CREATE TABLE IF NOT EXISTS device_hourly(
             device TEXT NOT NULL, day TEXT NOT NULL, hour INTEGER NOT NULL, {counters},
             PRIMARY KEY(device,day,hour));
@@ -87,7 +94,7 @@ def _stats_accumulate(db, events, now, device="", device_name=""):
     local = _dt.datetime.fromtimestamp(now, _stats_zone())
     day = local.date().isoformat()
     totals = dict.fromkeys(_STATS_COLUMNS, 0)
-    by_channel = {}
+    by_channel, videos = {}, {}
     for event in events:
         kind, cid = event["kind"], event.get("channel")
         for key in (*_STATS_COUNTS, "sponsor"):
@@ -104,9 +111,17 @@ def _stats_accumulate(db, events, now, device="", device_name=""):
                 row[0] = event.get("name", "").strip() or row[0]
                 row[1] += seconds
                 row[2] += views
+                if kind == "video":
+                    video = videos.setdefault(cid, [0, 0])
+                    video[0] += seconds
+                    video[1] += views
     if not any(totals.values()):
         return
     _stats_add_window(db, totals, by_channel, now, day, local.hour)
+    db.executemany("""INSERT INTO video_plays VALUES(?,?,?,?,?)
+                       ON CONFLICT(day,device,id) DO UPDATE SET
+                       views=views+excluded.views, seconds=seconds+excluded.seconds""",
+                   ((day, device, cid, seconds, views) for cid, (seconds, views) in videos.items()))
     if device:
         db.execute("""INSERT INTO devices(id,name) VALUES(?,?)
                       ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE name!=excluded.name""",
@@ -159,7 +174,15 @@ def account_stats_post(body):
     if not directory or not isinstance(body, dict) or body.get("account") != user:
         return 403, {"error": "Sign in to the same account"}
     toggle = set(body) == {"account", "enabled"} and type(body["enabled"]) is bool
-    if not toggle:
+    rename = set(body) == {"account", "device", "alias"}
+    if rename:
+        device, alias = body["device"], body["alias"]
+        if (not isinstance(device, str) or not re.fullmatch(r"[a-f0-9]{32}", device)
+                or not isinstance(alias, str) or len(alias) > 48
+                or any(not c.isprintable() for c in alias)):
+            return 400, {"error": "Invalid device name"}
+        alias = alias.strip()
+    elif not toggle:
         batch, events = body.get("batch"), body.get("events")
         fields = {"account", "batch", "events"}
         device, name = body.get("device", ""), body.get("deviceName", "")
@@ -177,7 +200,15 @@ def account_stats_post(body):
         with _closing(_stats_db(directory)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
-            if toggle:
+            if rename:
+                if not db.execute("SELECT 1 FROM devices WHERE id=?", (device,)).fetchone():
+                    return 404, {"error": "Unknown device"}
+                if alias:
+                    db.execute("""INSERT INTO device_aliases VALUES(?,?)
+                                  ON CONFLICT(id) DO UPDATE SET alias=excluded.alias""", (device, alias))
+                else:
+                    db.execute("DELETE FROM device_aliases WHERE id=?", (device,))
+            elif toggle:
                 if not body["enabled"]:
                     db.execute("UPDATE devices SET last_play=NULL")
                 db.execute("""INSERT INTO collection VALUES(1,?,NULL)
@@ -221,9 +252,12 @@ def _stats_window(db, start, end, subs, device=""):
         totals["channels"] += 1
         totals["newChannels"] += int(row["first_day"] >= begin)
         totals["subscribedSeconds" if subscribed else "otherSeconds"] += row["duration"]
-        if len(top) < 25:
-            top.append(dict(id=row["id"], name=row["name"] or row["id"], seconds=row["duration"],
-                            views=row["started"], subscribed=subscribed))
+    for row in db.execute(f"""SELECT id,name,SUM(seconds) AS duration,SUM(views) AS started
+            FROM video_plays JOIN {prefix}channels USING({device_key}id)
+            WHERE {scope}day>=? AND day<? GROUP BY id
+            ORDER BY duration DESC,started DESC,id LIMIT 25""", args):
+        top.append(dict(id=row["id"], name=row["name"] or row["id"], seconds=row["duration"],
+                        views=row["started"], subscribed=row["id"] in subs))
     return dict(totals=totals, hours=hours, weekdays=weekdays, channels=top)
 
 
@@ -246,7 +280,9 @@ def account_stats_get(qs):
             enabled = _stats_enabled(db)
             today = _dt.datetime.fromtimestamp(time.time(), _stats_zone()).date()
             end = today + _dt.timedelta(days=1)
-            devices = [dict(row) for row in db.execute("SELECT id,name FROM devices ORDER BY name,id")]
+            devices = [dict(row) for row in db.execute("""
+                SELECT id,COALESCE(alias,name) AS name FROM devices
+                LEFT JOIN device_aliases USING(id) ORDER BY 2,id""")]
             if device:
                 since = db.execute("SELECT MIN(day) FROM device_hourly WHERE device=?", (device,)).fetchone()[0]
             else:

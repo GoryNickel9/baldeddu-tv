@@ -36,9 +36,7 @@ function report(data, tab) {
       return row(l("Tempo di visione e ascolto", "Watch and listening time"), duration(t.seconds), before("seconds", duration))
         + row(l("Media giornaliera", "Daily average"), duration(t.seconds / Math.max(1, data.days)))
         + row(l("Riproduzioni", "Plays"), number(t.views), before("views"))
-        + row("Video", duration(t.video)) + row("Shorts", duration(t.shorts)) + row(l("Musica", "Music"), duration(t.music))
-        + note(l("Il tempo conta solo durante la riproduzione. Le pause e i minuti saltati sono esclusi.",
-          "Time includes active playback only. Pauses and skipped minutes are excluded."));
+        + row("Video", duration(t.video)) + row("Shorts", duration(t.shorts)) + row(l("Musica", "Music"), duration(t.music));
     case 1: {
       const blocks = Array.from({ length: 6 }, (_, i) => data.hours.slice(4 * i, 4 * i + 4).reduce((a, b) => a + b, 0));
       return row(l("Sessioni", "Sessions"), number(t.sessions), l("Una nuova sessione inizia dopo 30 minuti di pausa.", "After 30 minutes idle a new session starts."))
@@ -53,7 +51,8 @@ function report(data, tab) {
         + row(l("Nuovi canali", "New channels"), number(t.newChannels), l("Prima registrazione nel periodo.", "First recorded during this period."))
         + row(l("Canali a cui sei iscritto", "Current subscriptions"), duration(t.subscribedSeconds))
         + row(l("Altri canali", "Other channels"), duration(t.otherSeconds))
-        + (data.channels.length ? '<h4>' + l("Più guardati", "Most watched") + '</h4>' : "")
+        + '<h4>' + l("Più guardati · solo video", "Most watched · videos only") + '</h4>'
+        + (data.channels.length ? "" : note(l("Nessuna visione video distinta per canale nel periodo.", "No video-only channel data for this period.")))
         + data.channels.map(c => row(c.name, duration(c.seconds), number(c.views) + l(" riproduzioni", " plays")
           + (c.subscribed ? l(" · Iscritto", " · Subscribed") : ""))).join("");
     case 3:
@@ -98,7 +97,9 @@ export function mountAccountStats(root, cleanup) {
     const options = [new Option(l("Tutti i dispositivi", "All devices"), "")];
     const current = statsDevice(ACCOUNT, result.enabled);
     const label = (name, id) => name + " · " + id.slice(0, 4).toUpperCase();
-    if (current) options.push(new Option(label(l("Questo dispositivo", "This device"), current), current));
+    const selected = result.devices?.find(item => item.id === device);
+    const here = result.devices?.find(item => item.id === current);
+    if (current) options.push(new Option(label((here ? here.name + " · " : "") + l("Questo dispositivo", "This device"), current), current));
     for (const item of result.devices || []) {
       if (item.id !== current && /^[a-f0-9]{32}$/.test(item.id))
         options.push(new Option(label(item.name, item.id), item.id));
@@ -107,17 +108,51 @@ export function mountAccountStats(root, cleanup) {
     select.value = device;
     select.disabled = options.length === 1;
     select.onchange = () => { device = select.value; void load(); };
+    const area = root.querySelector("[data-stat-edit]");
+    area.replaceChildren();
+    if (!selected || !device) return;
+    const rename = document.createElement("button");
+    rename.type = "button";
+    rename.className = "pill ghost";
+    rename.textContent = l("Rinomina dispositivo", "Rename device");
+    area.append(rename);
+    rename.onclick = () => {
+      const form = document.createElement("form");
+      form.innerHTML = '<label><b>' + l("Nome nelle statistiche", "Name in statistics")
+        + '</b><input class="sx-in" maxlength="48" autocomplete="off"></label>'
+        + '<button class="pill" type="submit">' + l("Salva", "Save") + '</button>'
+        + '<button class="pill ghost" type="button">' + l("Annulla", "Cancel") + '</button>'
+        + '<small>' + l("Lascia vuoto per ripristinare il nome automatico.", "Leave blank to restore the automatic name.") + '</small>';
+      const input = form.querySelector("input");
+      input.value = selected.name;
+      form.querySelector('[type=button]').onclick = () => { area.replaceChildren(rename); rename.focus(); };
+      form.onsubmit = async e => {
+        e.preventDefault();
+        if (signal.aborted || incognito.on || data !== result || device !== selected.id || result.account !== ACCOUNT) return;
+        const id = request;
+        for (const el of form.elements) el.disabled = true;
+        try {
+          const saved = await api(endpoint, { method: "POST", quiet: true, signal,
+            body: {account: ACCOUNT, device: selected.id, alias: input.value.trim()} });
+          if (saved.account !== ACCOUNT || !saved.ok) throw new Error();
+          if (!signal.aborted && id === request && !incognito.on) await load();
+        } catch {
+          if (signal.aborted || id !== request) return;
+          for (const el of form.elements) el.disabled = false;
+          form.querySelector("small").textContent = l("Nome non salvato. Riprova.", "Could not save name. Try again.");
+          input.focus();
+        }
+      };
+      area.replaceChildren(form);
+      input.select();
+    };
   }
   function show() {
     const body = root.querySelector("[data-stat-report]");
     if (!body || !data) return;
-    const date = data.since && new Date(data.since + "T12:00:00Z").toLocaleDateString(LOCALE, { timeZone: "UTC" });
     body.innerHTML = (data.enabled ? "" : note(l("Raccolta sospesa. Puoi riattivarla in I tuoi dati → Privacy.", "Collection paused. Resume it in Your data → Privacy.")))
-      + (date ? "" : note(l("Nessuna attività registrata per questa selezione.", "No recorded activity for this selection.")))
-      + report(data, tab)
-      + note(l("Le attività precedenti al filtro sono incluse solo in Tutti i dispositivi.",
-        "Activity from before device filtering appears only under All devices."))
-      + note(ACCOUNT + (date ? l(" · Dati dal ", " · Since ") + date : "") + " · Europe/Rome");
+      + (data.since ? "" : note(l("Nessuna attività registrata per questa selezione.", "No recorded activity for this selection.")))
+      + report(data, tab);
   }
   function failed(node) {
     node.innerHTML = note(l("Statistiche non disponibili.", "Statistics unavailable."))
@@ -152,6 +187,7 @@ export function mountAccountStats(root, cleanup) {
     await modeReady;
     if (signal.aborted || id !== request) return;
     data = null;
+    root.querySelector("[data-stat-edit]")?.replaceChildren();
     if (!ACCOUNT || incognito.on) {
       device = "";
       control.replaceChildren();
@@ -168,6 +204,7 @@ export function mountAccountStats(root, cleanup) {
         + '</select>' + icon("down", "sm") + '</span></label>'
         + '<label class="sx-row"><b>' + l("Dispositivo", "Device") + '</b><span class="sx-sel">'
         + '<select data-stat-device disabled></select>' + icon("down", "sm") + '</span></label>'
+        + '<div data-stat-edit></div>'
         + '<div data-stat-report aria-live="polite"></div>';
       const buttons = root.querySelectorAll(".sx-subnav button");
       buttons.forEach((button, i) => button.onclick = () => {

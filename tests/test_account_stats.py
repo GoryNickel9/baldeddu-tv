@@ -156,6 +156,45 @@ class AccountStatistics(unittest.TestCase):
         self.assertEqual(self.read(device=device, period="all")["totals"]["seconds"], 32)
         self.assertEqual(self.read()["devices"][0]["name"], "Edge (Windows)")
 
+    def test_device_alias_uses_account_id_and_survives_new_batches(self):
+        pc = "a" * 32
+        body = {"account": "alice", "device": pc, "alias": "  Tablet di papà  "}
+        self.assertEqual(ts.account_stats_post(body)[0], 404)
+        event = {"kind": "video", "seconds": 2}
+        self.send(event, device=pc)
+        for bad in [None, 42, "a" * 49, "x\ny", "a\u202eb"]:
+            self.assertEqual(ts.account_stats_post(dict(body, alias=bad))[0], 400)
+        self.assertEqual(ts.account_stats_post(body)[0], 200)
+        self.send(event, device=pc, name="Android")
+        self.assertEqual(self.read()["devices"], [{"id": pc, "name": "Tablet di papà"}])
+        self.assertEqual(self.read(device=pc)["totals"]["seconds"], 4)
+        ts._req.user = "bob"
+        self.assertEqual(ts.account_stats_post(body)[0], 403)
+        self.assertEqual(ts.account_stats_post(dict(body, account="bob"))[0], 404)
+        self.send(event, device=pc)
+        self.assertEqual(self.read()["devices"][0]["name"], "Edge (Windows)")
+        ts._req.user = "alice"
+        self.assertEqual(ts.account_stats_post(dict(body, alias=""))[0], 200)
+        self.assertEqual(self.read()["devices"][0]["name"], "Android")
+
+    def test_top_only_counts_video_for_each_device_without_guessing_history(self):
+        a, b = "UC" + "a"*22, "UC" + "b"*22
+        phone, tablet = "1" * 32, "2" * 32
+        video = dict(kind="video", seconds=20, channel=a, views=1)
+        self.send(video, device=phone)
+        with sqlite3.connect(os.path.join(ts._udir("alice"), "statistics.sqlite3")) as db:
+            db.execute("DROP TABLE video_plays")
+        self.assertEqual(self.read()["channels"], [])
+        self.send(dict(video, kind="shorts", seconds=200), device=phone)
+        self.send(dict(video, kind="music", channel=b), device=tablet)
+        self.send(video, device=phone)
+        self.send(video, device=tablet)
+        self.send(video)
+        self.assertEqual(self.read()["totals"]["seconds"], 300)
+        self.assertEqual(self.read()["channels"], [dict(id=a, name=a, views=3, seconds=60, subscribed=False)])
+        for device in [phone, tablet]:
+            self.assertEqual(self.read(device=device)["channels"][0]["seconds"], 20)
+
     def test_device_validation(self):
         valid = dict(account="alice", batch="accepted-batch-id", events=[{"kind": "video", "seconds": 1}])
         for bad in (False, None, "../users", "a" * 33, "Z" * 32):
@@ -274,8 +313,7 @@ class AccountStatistics(unittest.TestCase):
         self.assertEqual((totals["channels"], totals["newChannels"]), (2, 1))
         self.assertEqual((totals["seconds"], totals["subscribedSeconds"], totals["otherSeconds"]), (101, 65, 26))
         self.assertEqual(data["channels"], [
-            dict(id=a, name="Renamed", seconds=65, views=2, subscribed=True),
-            dict(id=b, name=b, seconds=26, views=1, subscribed=False)])
+            dict(id=a, name="Renamed", seconds=50, views=1, subscribed=True)])
         self.assertEqual(self.read(period="all")["totals"]["newChannels"], 2)
         self.send(*[{"kind": "video", "channel": f"UC{i:022d}", "seconds": 1} for i in range(30)])
         ranked = self.read()
