@@ -495,18 +495,42 @@ def ytlib_import(b):
             else:
                 d["groups"].append(g)
         d["groups"] = _yt_groups(d["groups"])
-        # a playlist already here is not added again: compared as it is kept (the title "Imported" when it has none,
-        # 5,000 videos at most), so the same backup imported twice adds nothing
-        def same(title, items):
-            return title or "Imported", tuple(x["id"] for x in items[:5000])
-        titles = {same(pl.get("title"), pl.get("items", [])) for pl in d["playlists"].values()}
+        # Preserve stable IDs. Only infer an anonymous list's identity when its title is
+        # unambiguous and it shares a video. A repeated backup adds no exact copies.
+        def uniq(items):
+            seen = set()
+            return [x for x in items if not (x["id"] in seen or seen.add(x["id"]))]
+        by_title = {}
+        for k, have in d["playlists"].items():
+            by_title.setdefault(have.get("title") or "Imported", []).append(k)
         for pl in p["playlists"]:
-            if same(pl["title"], pl["items"]) in titles or not pl["items"]:
+            items = uniq(pl["items"])[:5000]
+            if not items:
                 continue
-            titles.add(same(pl["title"], pl["items"]))
-            pid = pl.get("id") if re.fullmatch(r"HP[0-9a-f]{16}", str(pl.get("id"))) and pl.get("id") not in d["playlists"] \
-                else "HP" + secrets.token_hex(8)
-            d["playlists"][pid] = {"title": pl["title"] or "Imported", "items": pl["items"][:5000], "updated": now}
+            title = pl["title"] or "Imported"
+            pid = pl.get("id") if re.fullmatch(r"HP[0-9a-f]{16}", str(pl.get("id"))) else None
+            into = pid if pid in d["playlists"] else None
+            if not into:
+                matches = by_title.get(title, [])
+                incoming = [x["id"] for x in items]
+                if any([x["id"] for x in d["playlists"][k]["items"]] == incoming for k in matches):
+                    continue
+                if not pid and len(matches) == 1:
+                    ids = {x["id"] for x in d["playlists"][matches[0]]["items"]}
+                    if not ids.isdisjoint(incoming):
+                        into = matches[0]
+            if into:
+                have = d["playlists"][into]
+                previous = uniq(have["items"])
+                combined = uniq(previous + items)[:5000]
+                if combined != have["items"]:
+                    have["items"] = combined
+                    have["updated"] = now
+                    n["merged"] = n.get("merged", 0) + max(0, len(combined) - len(previous))
+                continue
+            pid = pid or "HP" + secrets.token_hex(8)
+            d["playlists"][pid] = {"title": title, "items": items, "updated": now}
+            by_title.setdefault(title, []).append(pid)
             n["playlists"] += 1
         if index:
             _takeout_index(add=index)

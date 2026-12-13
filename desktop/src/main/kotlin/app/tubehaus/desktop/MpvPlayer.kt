@@ -535,7 +535,7 @@ class MpvPlayer : VideoPlayer {
         if (s.live || s.video.isEmpty()) {
             url = s.hls?.let { if (it.startsWith("file:")) source(it) else it } ?: return
         } else if (opts.audioOnly && s.audio.isNotEmpty()) {
-            // music: the sound alone (the app shows the cover)
+            // Audio-only playback
             val a = pickAudio(s) ?: return
             st.update { it.copy(videoItag = 0, audioItag = a.itag) }
             url = source(a.url)

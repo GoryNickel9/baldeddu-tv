@@ -106,7 +106,7 @@ internal val androidSettingsOrder = listOf(
 private fun cats(app: AppState): List<Cat> {
     val android = app.platform.name == "android"
     val order = if (android) androidSettingsOrder else listOfNotNull(
-        "display", "language", "player", "music", "focus", "home", "cast", "sponsor", "integrations",
+        "display", "language", "player", "focus", "home", "cast", "sponsor", "integrations",
         "dearrow", "stats", "data", "system".takeIf { app.platform.hasTray || app.platform.canStayOnTop }, "about",
     )
     return order.map { key ->
@@ -116,7 +116,6 @@ private fun cats(app: AppState): List<Cat> {
             "language" -> "The app's language, the region of videos"
             "player" -> if (android) daText("Velocità, qualità e controlli", "Speed, quality and controls")
                 else "Speed, autoplay, captions, background play"
-            "music" -> "Sound only, lyrics"
             "sound" -> daText("Qualità audio ed effetti", "Sound quality and effects")
             "cc" -> daText("Traduzione, dimensioni e posizione", "Translation, size and position")
             "focus" -> daText("Filtri video e tempo di visione", "Video filters and watch time")
@@ -142,7 +141,7 @@ fun catTitleOf(key: String) = catTitle(key)
 
 private fun catIcon(key: String): Symbol = when (key) {
     "look", "display" -> Sym.Palette; "language" -> Sym.Language; "player" -> Sym.PlayCircle; "quality" -> Sym.HighQuality
-    "music" -> Sym.Music; "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "cast" -> Sym.Cast; "dearrow" -> Sym.Tune
+    "focus" -> Sym.Feed; "integrations" -> Sym.Extension; "cast" -> Sym.Cast; "dearrow" -> Sym.Tune
     "sound" -> Sym.VolumeUp; "cc" -> Sym.ClosedCaption
     "sponsor" -> Sym.Extension; "stats" -> Sym.BarChart
     "data" -> Sym.Database; "home" -> Sym.Home; "system" -> Sym.Tune; else -> Sym.Info
@@ -151,7 +150,7 @@ private fun catIcon(key: String): Symbol = when (key) {
 private fun catTitle(key: String): String = when (key) {
     "look" -> daText("Aspetto", "Appearance"); "sound" -> tr("Sound"); "cc" -> tr("Captions")
     "display" -> tr("Display & theme"); "language" -> tr("Language & region"); "player" -> daText("Riproduci", "Playback")
-    "quality" -> tr("Quality"); "transfer" -> tr("Import and export"); "music" -> tr("Music"); "focus" -> daText("Contenuti e pause", "Content and breaks"); "home" -> tr("Home"); "integrations" -> tr("Integrations"); "dearrow" -> "DeArrow"
+    "quality" -> tr("Quality"); "transfer" -> tr("Import and export"); "focus" -> daText("Contenuti e pause", "Content and breaks"); "home" -> tr("Home"); "integrations" -> tr("Integrations"); "dearrow" -> "DeArrow"
     "cast" -> tr("TV mode"); "sponsor" -> "SponsorBlock"; "stats" -> daText("Statistiche", "Statistics")
     "wellbeing" -> tr("Wellbeing"); "data" -> tr("Your data"); "system" -> tr("System"); "about" -> tr("About"); else -> tr("Settings")
 }
@@ -201,7 +200,6 @@ fun SettingsPageScreen(app: AppState, key: String) {
 
 internal fun categoryFor(start: String?, android: Boolean) = when (start) {
     "display", "language" -> if (android) "look" else start
-    "music" -> if (android) "sound" else start
     "wellbeing" -> "focus"
     "quality" -> "player"
     "transfer" -> "data"
@@ -501,11 +499,6 @@ private fun SettingsRows(
                 SItem(tr("Region"), s.region.ifEmpty { app.platform.deviceRegion() + " (" + tr("from this device") + ")" }) { dialog = "region" }
             }
         }
-        fun musicTab() {
-            r.row("display", tr("Music tab") + " music tabs") {
-                Toggle(tr("Music tab"), tr("Music in the tabs"), !s.hideMusicTab) { b -> set { it.copy(hideMusicTab = !b) } }
-            }
-        }
         fun shortsVisibility(section: String) {
             r.row(section, tr("Hide Shorts")) { Toggle(tr("Hide Shorts"), tr("No Shorts tab, no Shorts in lists"), s.hideShorts || s.calm) { b -> set { it.copy(hideShorts = b) } } }
         }
@@ -575,7 +568,6 @@ private fun SettingsRows(
             }
         }
         // things some people would rather not see (#57)
-        if (!android) musicTab()
         if (activeLook == null || activeLook == "nav") {
             // wherever there is a side menu (a computer, a tablet; not a phone or a TV): pages of the library added to it, below its tabs
             if (!compact && !app.platform.tv) for (key in RAIL_EXTRAS) {
@@ -675,7 +667,7 @@ private fun SettingsRows(
             }
             if (app.platform.player.canSound) {
                 r.row(audio, tr("Loudness matching") + " volume loudness normalize") {
-                    Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
+                    Toggle(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos are turned down so everything plays at a similar level"), s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
                 }
             }
         }
@@ -725,11 +717,11 @@ private fun SettingsRows(
                 Toggle(tr("Progress line under the video"), tr("A thin line shows how far the video has played while the controls are hidden"),
                     progressLine(s.progressLine, app.platform.touch)) { b -> set { it.copy(progressLine = b) } }
             }
-            if (android && !app.platform.tv) {
+            if (!app.platform.tv && (android || !app.platform.touch)) {
                 if (!app.platform.touch) r.row("player", tr("Theater mode")) {
                     Toggle(tr("Theater mode"), tr("The video across the window, everything else under it (T)"), s.theater) { b -> set { it.copy(theater = b) } }
                 }
-                r.row("player", tr("Only the video")) {
+                r.row("player", tr("Only the video") + " up next comments focus") {
                     Toggle(tr("Only the video"), tr("No up next beside it; the comments open with a button"), s.watchFocus) { b -> set { it.copy(watchFocus = b) } }
                 }
             }
@@ -786,27 +778,9 @@ private fun SettingsRows(
                 SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
             }
         }
-        // ------------------------------------------------------------------ music
         if (app.platform.player.canSound) {
-            r.row("music", tr("Equalizer & effects") + " equalizer eq bass sound night stereo balance") {
+            r.row(if (android) "sound" else "player", tr("Equalizer & effects") + " equalizer eq bass sound night stereo balance") {
                 SItem(tr("Equalizer & effects"), tr("Presets and a 10-band equalizer, stereo width, balance, night mode")) { app.playback.soundOpen = true }
-            }
-        }
-        if (!android) {
-            r.row("music", tr("Sound only for music") + " audio data") {
-                Toggle(tr("Sound only for music"), tr("Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back."), s.musicAudioOnly) { b -> set { it.copy(musicAudioOnly = b) } }
-            }
-            r.row("music", tr("Lyrics position") + " lyrics position") {
-                val opts = listOf(25, 35, 45, 55, 65).map { "$it" to (if (it == 45) "$it% (" + tr("Default") + ")" else "$it%") }
-                Choice(tr("Lyrics position"), opts.firstOrNull { it.first == "${s.lyricsAt}" }?.second ?: "${s.lyricsAt}%", opts) { c -> set { it.copy(lyricsAt = c.toInt()) } }
-            }
-            r.row("music", tr("Lyrics") + " lyrics lrclib") {
-                Note(tr("Lyrics are looked for first on YouTube Music (only the song's video id is sent), then on LRCLIB (lrclib.net), a free database of lyrics (the song's title and artist are sent). Only when you open the lyrics."))
-            }
-            r.row("music", tr("Clear music history") + " recent") {
-                SItem(tr("Clear music history"), tr("Recently played songs, searches and opened albums")) {
-                    app.store.music.update { it.copy(recent = emptyList(), searches = emptyList(), opened = emptyList()) }; app.toast(tr("Done"))
-                }
             }
         }
         // ------------------------------------------------------------------ focus
@@ -926,11 +900,6 @@ private fun SettingsRows(
                 Toggle(daText("Tendenze nella Home", "Trending on Home"),
                     daText("Disattivate nella Home mirata. Scopri resta disponibile.", "Off in Focused Home. Discover stays available."),
                     s.homeTrending, !s.homeFocused) { b -> set { it.copy(homeTrending = b) }; clearHome() }
-            }
-            r.row("home", daText("Video musicali nella Home", "Music videos on Home")) {
-                Toggle(daText("Video musicali nella Home", "Music videos on Home"), "", s.homeMusic) { b ->
-                    set { it.copy(homeMusic = b) }; clearHome()
-                }
             }
             if (!android) focusedHome()
         }
@@ -1107,8 +1076,8 @@ private fun SettingsRows(
             }
         }
         if (activeData == null || activeData == "transfer") {
-            r.row("data", tr("Import") + " takeout newpipe freetube invidious opml") { SItem(tr("Import"), tr("Subscriptions, history and playlists from YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus or OPML")) { importFile(app) } }
-            r.row("data", tr("Import from Google Takeout") + " takeout youtube music songs history playlists liked watch later") { SItem(tr("Import from Google Takeout"), tr("Pick which file it is, so it works in any language")) { dialog = "takeout" } }
+            r.row("data", tr("Import") + " takeout newpipe freetube invidious opml txt links") { SItem(tr("Import"), tr("Subscriptions, history and playlists from YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus, OPML or a list of video links")) { importFile(app) } }
+            r.row("data", tr("Import from Google Takeout") + " takeout youtube history playlists liked watch later") { SItem(tr("Import from Google Takeout"), tr("Pick which file it is, so it works in any language")) { dialog = "takeout" } }
             r.row("data", tr("Export") + " backup") { SItem(tr("Export"), tr("A backup you can import here, into TubeHaus on a server, or into other apps")) { dialog = "export" } }
         }
         if (activeData == null || activeData == "privacy") {
@@ -1276,7 +1245,6 @@ private fun SettingsRows(
                         Triple("playlist", tr("Playlists"), tr("One CSV per playlist; pick several")),
                         Triple("liked", tr("Liked videos"), "Liked videos.csv"),
                         Triple("later", tr("Watch later"), "Watch later.csv"),
-                        if (!android) Triple("music", tr("YouTube Music library"), "music library songs.csv") else null,
                     )) {
                         Column(Modifier.fillMaxWidth().clickable { dialog = null; importTakeout(app, kind) }.padding(vertical = 10.dp)) {
                             Text(label, style = MaterialTheme.typography.bodyLarge)

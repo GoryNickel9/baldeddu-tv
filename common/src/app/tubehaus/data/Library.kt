@@ -32,8 +32,7 @@ fun Video.meta(at: Long = 0) = Meta(id, title, author, channelId, lengthSec, pub
 data class Sub(val name: String = "", val thumb: String = "", val at: Long = 0)
 
 @Serializable
-/** [music]: made or imported in Music, listed there apart from the video playlists */
-data class PlaylistData(val title: String, val items: List<Meta> = emptyList(), val updated: Long = 0, val music: Boolean = false)
+data class PlaylistData(val title: String, val items: List<Meta> = emptyList(), val updated: Long = 0)
 
 /** A named set of subscribed channels (like PocketTube's), shown as its own tab in Subscriptions. */
 @Serializable
@@ -136,7 +135,6 @@ data class Settings(
     val fpsPref: String = "",
     /** Home → Focused (#410): no starter topics, no exploration slots or limit per topic; Discover is one tap away */
     val homeFocused: Boolean = false,
-    val homeMusic: Boolean = true,
     val homeTrending: Boolean = true,
     val resumePlayback: Boolean = true,
     val autoTranslate: Boolean = true,
@@ -167,8 +165,7 @@ data class Settings(
     val haptics: Boolean = true,
     /** phones: turning sideways while a video plays goes full screen, upright leaves it (#58) */
     val rotateFull: Boolean = true,
-    /** hidden by choice (#57): the Music tab, the AirPlay/cast button on the player, the logo in the top bar */
-    val hideMusicTab: Boolean = false,
+    /** hidden by choice (#57): the AirPlay/cast button on the player, the logo in the top bar */
     val hideCastButton: Boolean = false,
     /** the opening animation (the house and the name, about two seconds over the page) is left out: the app opens
      *  straight on its page */
@@ -378,12 +375,6 @@ data class Settings(
     val codec: String = "",
     /** sound (#175): "" the best there is, "opus" or "m4a" the best of that kind, "low" the smallest */
     val audioQuality: String = "",
-    /** music: only the sound is downloaded (less data), the picture comes back with "Watch video" */
-    val musicAudioOnly: Boolean = true,
-    /** where the sung line sits, percent from the top of the lyrics */
-    val lyricsAt: Int = 45,
-    /** lyrics: each line's translation into the app's language under it */
-    val lyricsTranslate: Boolean = false,
     /** feeds made from a few words each, in the top row's "More" (and as tabs on a TV) */
     val feeds: List<CustomFeed> = emptyList(),
     /** wellbeing: a reminder after this many minutes of watching in a row; 0 off */
@@ -396,7 +387,7 @@ data class Settings(
     /** Inactive accounts' reminder options, indexed by server and account hash. */
     val savedReminders: Map<String, ReminderOptions> = emptyMap(),
     /** kids mode (ui/Kids.kt): only [kidsChannels], [kidsMinutes] a day (0 no limit), [kidsPin] to leave it;
-     *  [kidsSaved] the Music tab, Shorts and comments switches as they were before it */
+     *  [kidsSaved] Shorts and comments switches as they were before it */
     val kids: Boolean = false,
     val kidsPin: String = "",
     val kidsChannels: List<String> = emptyList(),
@@ -417,7 +408,7 @@ data class Settings(
     /** extra CA / server certificates (PEM) trusted when connecting to a TubeHaus server over HTTPS,
      *  for self-hosted instances with their own certificate authority (internal / local SSL) */
     val serverCerts: List<String> = emptyList(),
-    /** the sound (ui/Sound.kt): loudness matching; the equalizer and effects, for music and (with [soundVideo]) videos */
+    /** the sound (ui/Sound.kt): loudness matching; the equalizer and effects, for videos with [soundVideo] */
     val soundNorm: Boolean = true,
     val soundVideo: Boolean = false,
     val eqOn: Boolean = false,
@@ -433,36 +424,3 @@ data class Settings(
 
     fun withHiddenThumbnails(hidden: Boolean) = copy(dearrow = hidden && dearrow, hideOriginals = hidden)
 }
-
-/** a song as the music tab remembers it */
-@Serializable
-data class SongMeta(
-    val id: String,
-    val title: String = "",
-    val artist: String = "",
-    val artistId: String = "",
-    val album: String = "",
-    val albumId: String = "",
-    val len: Int = 0,
-    val art: String = "",
-)
-
-/** an album or an artist as the music tab remembers it */
-@Serializable
-data class CardMeta(val id: String, val title: String = "", val subtitle: String = "", val art: String = "", val kind: String = "")
-
-/** The music tab's memory, on this device: songs played, searches, albums and artists opened, newest first. */
-@Serializable
-data class MusicData(
-    val recent: List<SongMeta> = emptyList(),
-    val searches: List<String> = emptyList(),
-    val opened: List<CardMeta> = emptyList(),
-    /** songs liked in the music player (also in Liked videos) */
-    val liked: List<SongMeta> = emptyList(),
-    /** songs saved for offline from the music tab: they sit in its library, apart from the downloaded videos */
-    val saved: List<SongMeta> = emptyList(),
-    /** the songs saved before that list (2.2.0) moved into it */
-    val savedSorted: Boolean = false,
-    /** true when the last playback session was Music (for Android Auto playback resumption) */
-    val lastWasMusic: Boolean = false,
-)

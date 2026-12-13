@@ -8,22 +8,46 @@ ytdl_lock = threading.Lock()
 def _ytdl_part(vid, itag, path, prog, url=None):
     """one stream into path: by default the itag YouTube serves first (the original audio); url = one exact stream
     (another audio track)"""
+    own_url = bool(url)
     if not url:
         url = eng_format_url(vid, itag)
-    m = re.search(r"clen=(\d+)", url)
-    if not m:
+    size = eng_format_size(vid, itag, url)
+    if not size:
         raise IOError(f"itag {itag}: size unknown")
-    size = int(m.group(1))
     prog[itag] = [0, size]
     with open(path, "wb") as f:
         f.truncate(size)
     step = 8_000_000
 
+    cur = {"url": url, "renewed": 0}
+    renew_lk = threading.Lock()
+
+    def renew(old, start):
+        """the address stopped working (403: expired, made for the address WARP had before, or a plain stream YouTube
+        cuts off past its start without a token): a new one, once for all; a cut-off one turns the video to SABR"""
+        with renew_lk:
+            if cur["url"] != old:
+                return
+            if own_url or cur["renewed"] >= 3:
+                raise IOError("YouTube refused the stream (403)")
+            cur["renewed"] += 1
+            # a 403 past the start, or again at the start on a fresh address: cut off (a short file is one piece from 0)
+            cut = (start or cur["renewed"] > 1) and old.startswith("https://")
+            if not (cut and gv_cut_off(old, "bytes=%d-" % max(start, 1))):
+                with vid_lk:
+                    for k in [k for k in vid_cache if k.split("?")[0] == "/api/v1/videos/" + vid]:
+                        vid_cache.pop(k, None)
+            new = eng_format_url(vid, itag)
+            if eng_format_size(vid, itag, new) != size:
+                raise IOError("the stream changed while it was saved")
+            cur["url"] = new
+
     def get(start):
         end = min(start + step, size) - 1
         for attempt in range(5):
+            u = cur["url"]
             try:
-                data = gv_open(f"{url}&range={start}-{end}", timeout=90).read()
+                data = gv_open(f"{u}&range={start}-{end}", timeout=90).read()
                 if len(data) != end - start + 1:
                     raise IOError("short read")
                 with open(path, "r+b") as f:
@@ -32,6 +56,11 @@ def _ytdl_part(vid, itag, path, prog, url=None):
                 with ytdl_lock:
                     prog[itag][0] += len(data)
                 return
+            except urllib.error.HTTPError as e:
+                if e.code in (403, 410) and attempt < 4:
+                    renew(u, start)
+                    continue
+                raise
             except Exception:
                 if attempt == 4:
                     raise

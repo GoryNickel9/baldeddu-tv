@@ -36,9 +36,6 @@ function channelAvatar(id) {
   if (!asking.has(id)) {
     asking.set(id, limited(() => api(`/api/v1/channels/${id}?fields=authorThumbnails`, { ttl: 86400000, quiet: true })
       .then((c) => pickThumb(c && c.authorThumbnails, 88), () => "")
-      // Invidious can't open YouTube's "- Topic" (auto-generated artist) channels; YouTube Music has them as artists
-      .then((u) => u || api(`/api/p/yt/music/artist?id=${id}`, { ttl: 86400000, quiet: true })
-        .then((a) => (a && a.art ? "/api/p/yt/music/img?u=" + encodeURIComponent(a.art) : ""), () => ""))
       .then((u) => { if (u) keep(id, u); return u; })));
   }
   return asking.get(id);
@@ -72,11 +69,12 @@ function toPh(img) {
   ph.innerHTML = icon("account");
   img.replaceWith(ph);
 }
-// the same picture through this server's own image relay (/api/p/yt/music/img), straight from
+// the same picture through this server's own image relay (/api/p/yt/avatar), straight from
 // yt3.googleusercontent.com: Invidious' /ggpht/ turns some newer picture addresses away
-function relayed(src) {
+export function relayed(src) {
+  if (/^https:\/\/(?:lh3\.googleusercontent|i\.ytimg)\.com\//.test(src)) return "/api/p/yt/avatar?u=" + encodeURIComponent(src);
   const m = /^(?:https?:\/\/[^/]+)?\/ggpht\/(.+)$/.exec(src) || /^https:\/\/yt3\.(?:ggpht|googleusercontent)\.com\/(.+)$/.exec(src);
-  return m ? "/api/p/yt/music/img?u=" + encodeURIComponent("https://yt3.googleusercontent.com/" + m[1]) : "";
+  return m ? "/api/p/yt/avatar?u=" + encodeURIComponent("https://yt3.googleusercontent.com/" + m[1]) : "";
 }
 /** a background picture (channel banners): if it doesn't load, the same detour */
 export function bgFallback(node, src) {

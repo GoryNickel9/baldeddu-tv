@@ -1,5 +1,6 @@
+import { relayed } from "./avatars.js";
 import { trackHints } from "./personal.js";
-import { isShortVideo, isRegularVideo, mediaFlags, mediaKind } from "./media-kind.js";
+import { isShortVideo, isRegularVideo, mediaFlags, isVideoItem } from "./media-kind.js";
 import { thumbSlot } from "./dearrow.js";
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
@@ -302,7 +303,7 @@ export async function watch(page, m, alive) {
         <div class="w-info"><div class="sk-title"></div></div>
         <div class="w-comments"></div>
       </div>
-      <div class="w-secondary"><div class="w-panel"></div><div class="w-plpanel"></div><div class="w-related"></div></div>
+      <div class="w-secondary"><div class="w-chat"></div><div class="w-panel"></div><div class="w-plpanel"></div><div class="w-related"></div></div>
     </div></div>`;
   layoutWatch();
   const ambient = $("#ambient", page);
@@ -465,7 +466,10 @@ export async function watch(page, m, alive) {
     }
     if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
     renderRelated(page, f, alive);
-    if (!document.documentElement.classList.contains("tv")) renderInfo(page, f);
+    if (!document.documentElement.classList.contains("tv")) {
+      renderInfo(page, f);
+      renderChat(page, f);
+    }
   }).catch(() => { });
   // like / dislike as the library has it (it can still be on its way when the app opened on this video)
   await state.libReady;
@@ -477,7 +481,8 @@ export async function watch(page, m, alive) {
   renderInfo(page, W.info);
   if (!PUBLIC) import("./party.js").then((m) => m.onWatch(id, sp.get("party"))).catch(() => { });
   renderPlaylistPanel(page);
-  renderComments(page, info);
+  renderComments(page, W.info);
+  renderChat(page, W.info);
   const onKey = (e) => {
     if (e.target.closest("input,textarea,select,[contenteditable]")) return;
     if (e.key === "?" ) { keysDialog(); return; }
@@ -865,10 +870,86 @@ async function openPanel(kind) {
 }
 
 // ---------------------------------------------------------------- comments
+function renderChat(page, info) {
+  const box = $(".w-chat", page);
+  if (!box || box.childElementCount || !info.chatToken || settings.hideComments) return;
+  if (info.liveNow) $(".w-comments", page)?.replaceChildren();
+  const replay = !!info.chatReplay;
+  box.innerHTML = `<details class="chat"><summary>${icon("chat")} ${$t(replay ? "채팅 다시 보기" : "실시간 채팅")}</summary><div class="chat-list"><div class="spinner"></div></div></details>`;
+  const list = $(".chat-list", box);
+  const details = $("details", box);
+  let cancel;
+  details.ontoggle = () => {
+    cancel?.();
+    if (details.open) cancel = startChat(list, info, replay);
+  };
+  pageCleanup.push(() => { details.ontoggle = null; cancel?.(); });
+}
+
+function startChat(list, info, replay) {
+  list.innerHTML = `<div class="spinner"></div>`;
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer = 0, next = info.chatToken, ahead = [], shown = [], cleared = true;
+
+  const seen = new Set();
+  const line = m => {
+    const photo = relayed(m.photo);
+    return `<div class="chat-line">${photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : "<span></span>"}<div><b>${esc(m.author)}${m.paid ? ` <em>${esc(m.paid)}</em>` : ""}</b> ${esc(m.text)}</div></div>`;
+  };
+  const add = (ms) => {
+    if (!ms.length) return;
+    if (cleared) { list.innerHTML = ""; cleared = false; }
+    const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 40;
+    list.insertAdjacentHTML("beforeend", ms.map(line).join(""));
+    shown.push(...ms);
+    while (list.children.length > 200) { list.firstElementChild.remove(); seen.delete(shown.shift().id); }
+    if (atEnd) list.scrollTop = list.scrollHeight;
+  };
+  const get = (t) => api(`/api/v1/chat?continuation=${encodeURIComponent(next)}${replay ? `&replay=1&t=${Math.floor(t)}` : ""}`, { signal, quiet: true });
+  const live = async () => {
+    if (signal.aborted || !next) return;
+    let wait = 5000;
+    try {
+      const r = await get(0);
+      if (signal.aborted) return;
+      add((r.items || []).filter((m) => !seen.has(m.id) && seen.add(m.id)));
+      next = r.next; wait = r.waitMs || 5000;
+    } catch { if (signal.aborted) return; if (cleared) list.innerHTML = `<div class="muted">${$t("채팅을 불러오지 못했어요")}</div>`; }
+    timer = setTimeout(live, wait);
+  };
+  let busy = false;
+  const tick = async () => {
+    if (signal.aborted) return;
+    const here = player.info?.videoId === info.videoId;
+    const now = here ? (player.video.currentTime || 0) * 1000 : 0;
+    const last = ahead.length ? ahead[ahead.length - 1].offsetMs : shown.length ? shown[shown.length - 1].offsetMs : -1;
+    if (shown.length && (now < shown[0].offsetMs - 5000 || now > last + 60000)) {
+      ahead = []; shown = []; seen.clear(); next = info.chatToken; list.innerHTML = ""; cleared = true;
+    }
+    if (here && next && !busy && (ahead.length ? ahead[ahead.length - 1].offsetMs : -1) < now + 15000) {
+      busy = true;
+      try {
+        const r = await get(now);
+        if (signal.aborted) return;
+        ahead = ahead.concat((r.items || []).filter((m) => !seen.has(m.id) && seen.add(m.id))).sort((a, b) => a.offsetMs - b.offsetMs);
+        next = r.next;
+      } catch { if (signal.aborted) return; }
+      busy = false;
+    }
+    const out = [];
+    while (ahead.length && ahead[0].offsetMs <= now) out.push(ahead.shift());
+    add(out);
+    timer = setTimeout(tick, 500);
+  };
+  replay ? tick() : live();
+  return () => { controller.abort(); clearTimeout(timer); };
+}
+
 async function renderComments(page, info, sortBy = "top", target) {
   const box = target || $(".w-comments", page);
   if (settings.hideComments) { box.replaceChildren(); return; }
-  if (info.liveNow) { box.innerHTML = `<div class="cm-h"><b>${$t("실시간 채팅은 지원하지 않아요")}</b></div>`; return; }
+  if (info.liveNow) { box.innerHTML = info.chatToken ? "" : `<div class="cm-h"><b>${$t("실시간 채팅은 지원하지 않아요")}</b></div>`; return; }
   if (settings.calm && !target && !box.dataset.open) {
     // calm mode: comments stay folded until you ask for them
     box.innerHTML = `<button class="pill ghost cm-open">${$t("{0} 댓글 보기", icon("chat"))}</button>`;
@@ -1050,7 +1131,7 @@ export async function shorts(page, m, alive) {
     if (!cur) return;
     const { id, info } = cur;
     cur = null;
-    if (incognito.on || mediaKind(info) === "music") return;
+    if (incognito.on || !isVideoItem(info)) return;
     lib("shorts/sig", { method: "POST", quiet: true, body: {
       ...(state.lib.rec?.separateProfiles && state.lib.rec?.learn ? { audioTracks: trackHints(player, id) } : {}),
       id, authorId: info.authorId, author: info.author, title: info.title, keywords: info.keywords || [], genre: info.genre || "",

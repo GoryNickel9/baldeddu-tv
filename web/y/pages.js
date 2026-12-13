@@ -9,12 +9,12 @@ import { setupSettingsNav, setupSubnav } from "./settings-nav.js";
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { ACCOUNT, $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
 import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, fetchPositions, getPos, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
-import { SB_CATS } from "./player.js";
+import { sponsorOptions, applySponsorOption } from "./sponsor-panel.js";
 import { SPEEDS } from "./speed.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
 import { bgFallback } from "./avatars.js";
 import { LOCAL_SORTS, viewLimit, refineSearch, searchSourceSort } from "./search-filters.js";
-import { musicFilter, homeMusicFilter, withTimeout, serverHomeUsable, recRestart } from "./homerec.js";
+import { withTimeout, serverHomeUsable, recRestart } from "./homerec.js";
 import { takeoutPayload } from "./takeout-history.js";
 import { unseenHomeItems } from "./watched.js";
 import { observeHome, mountProfiles, mountPersonal } from "./personal.js";
@@ -128,7 +128,6 @@ export async function home(page, m, alive) {
     pool = (await homeMix()).filter(v => !state.lib.subs[v.authorId]);
   } else if (chip === "discover") {
     pool = shuffle(norm(await api(`/api/v1/trending?region=${REGION}`, { ttl: 600000 })));
-    if (!settings.homeMusic) pool = musicFilter(pool, pool);
   }
   const hadItems = pool.length > 0;
   if (!alive()) return;
@@ -231,10 +230,6 @@ async function homeMix() {
       { quiet: true, ttl: 120000 }), 2500);
     if (serverHomeUsable(r) || (r?.mixActive && Array.isArray(r.items))) {
       let items = remember(r.items.filter(isRegularVideo).map((x) => ({...normVideo({ ...x, authorThumb: state.lib.subs[x.authorId]?.thumb }),recReason:x.recReason,mixSource:homeSource(x)})));
-      if (S.homeMusic === false) {
-        const f = await withTimeout(lib("feed", { ttl: 120000 }), 2500);   // most often in the cache already
-        items = homeMusicFilter(items, f?.items && feedNorm(f.items.filter(isRegularVideo)));
-      }
       return items;
     }
   }
@@ -264,8 +259,6 @@ async function homeMix() {
     shuffle(norm(trendVal || [])),
     feedItems.filter((v) => Date.now() / 1000 - v.published >= 7 * 86400),
   ];  // the final Home filter also respects partial playback
-  // a channel whose recent uploads are mostly songs is a music channel: its other videos go too
-  if (S.homeMusic === false) pools.forEach((p, k) => { pools[k] = musicFilter(p, feedItems); });
   const out = [], seen = new Set();
   let added = true;
   while (added) {
@@ -755,13 +748,13 @@ export async function subscriptions(page, m, alive) {
   // groups (#171): a tab each, "All" first; the one picked is remembered
   const groups = state.lib.groups || [];
   const want = new URLSearchParams(location.search).get("g") ?? local.get("subsGroup", "");
-  const { group, groupsOnly } = subscriptionView(groups, want, settings);
+  const { group, groupsOnly } = subscriptionView(groups, want, settings, state.lib.subs);
   local.set("subsGroup", group ? group.name : "");
   const channels = subscriptionChannels(group, state.lib.subs);
   const inGroup = (cid) => !channels || channels.has(cid);
   const subs = Object.entries(state.lib.subs).filter(([id]) => inGroup(id));
   const tabs = groups.length ? `<div class="chips small sub-groups">${groupsOnly ? "" : `<a class="chip ${group ? "" : "on"}" href="/feed/subscriptions?g=" data-nav>${$t("전체")}</a>`}${groups.map((g) =>
-    `<a class="chip ${group === g ? "on" : ""}" href="/feed/subscriptions?g=${encodeURIComponent(g.name)}" data-nav>${esc(g.name)}</a>`).join("")}</div>` : "";
+    `<a class="chip ${group === g ? "on" : ""}" href="/feed/subscriptions?g=${encodeURIComponent(g.name)}" data-nav>${esc(g.name)}</a>`).join("")}<a class="chip ${group?.ungrouped ? "on" : ""}" href="/feed/subscriptions?g=%00" data-nav>${$t("그룹 없음")}</a></div>` : "";
   page.innerHTML = `<div class="feedhead"><h2>${$t("최신순")}</h2><a class="pill ghost" href="/feed/channels" data-nav>${$t("관리")}</a></div>${tabs}
     <div class="sub-strip">${subs.slice(0, 30).map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span dir="auto">${esc(s.name)}</span></a>`).join("")}</div>
     ${grid()}`;
@@ -904,7 +897,7 @@ export async function importFiles(files) {
   files = [...(files || [])];
   if (!files.length) return false;
   toast($t("가져오는 중..."));
-  const sum = { subs: 0, playlists: 0, hist: 0, likes: 0, wl: 0 };
+  const sum = { subs: 0, playlists: 0, hist: 0, likes: 0, wl: 0, merged: 0 };
   let ok = 0, err = null;
   for (const file of files) {
     try {
@@ -917,7 +910,7 @@ export async function importFiles(files) {
   await loadLib();
   dropCache("/yt/");
   toast($t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개",
-    sum.subs, sum.playlists, sum.hist, sum.likes, sum.wl));
+    sum.subs, sum.playlists, sum.hist, sum.likes, sum.wl) + (sum.merged ? l(` · Video aggiunti alle playlist: ${sum.merged}`, ` · Videos added to playlists: ${sum.merged}`) : ""));
   return true;
 }
 // ---------------------------------------------------------------- history
@@ -1205,7 +1198,6 @@ export async function settingsPage(page, _match, alive = () => true) {
       ${tog("homeFocused", l("Home mirata","Focused Home"), l("Privilegia iscrizioni, interessi e video simili. Esclude le tendenze dalla vista Tutti.","Focus on subscriptions and related interests. Exclude trending videos from All."))}
       ${tog("homeRelated", $t("본 영상과 비슷한 영상"))}
       ${tog("homeTrending", $t("인기 영상"))}
-      ${tog("homeMusic", l("Video musicali nella Home","Music videos on Home"))}
       </div><div id="sx-home-personal" class="sx-panel" hidden>
         <p class="sx-note">${l("I consigli personalizzati richiedono un account con cronologia sul server.","Personal recommendations require an account with history on the server.")}</p>
       </div>`],
@@ -1253,7 +1245,7 @@ export async function settingsPage(page, _match, alive = () => true) {
       ${IPHONE || IPAD ? tog("nativeIphone", $t("기기 기본 플레이어"), $t("iPhone·iPad 자체 플레이어로 재생해요. 다른 앱 위 PIP 와 AirPlay 가 되고, 화질은 선호 화질 하나로 정해져요 (다음 영상부터 적용)")) : ""}
       </div>`],
     ["sound", "eq", $t("소리"), `
-      ${tog("soundNorm", $t("음량 맞추기"), $t("유튜브가 알려 주는 영상마다의 음량으로, 큰 영상·곡은 줄여서 비슷한 크기로 들려요"))}
+      ${tog("soundNorm", $t("음량 맞추기"))}
       ${row($t("이퀄라이저 · 효과"), `<button class="pill ghost sx-sound">${$t("열기")}</button>`, $t("프리셋과 10밴드 이퀄라이저, 스테레오 폭, 좌우 균형, 야간 모드"))}`],
     ["cast", "tv", $t("TV 모드"), `
       ${row($t("TV 모드"), seg("tv", [["auto", $t("자동")], ["on", $t("켜기")], ["off", $t("끄기")]]), $t("리모컨 방향키로 이동 · 큰 글씨 · 바꾸면 새로고침"), "wide")}
@@ -1267,7 +1259,7 @@ export async function settingsPage(page, _match, alive = () => true) {
       ${row($t("자막 크기"), seg("capSize", [[50, "50%"], [75, "75%"], [100, "100%"], [150, "150%"], [200, "200%"]]), "", "wide")}`],
     ["sb", "skip", "SponsorBlock", `
       ${tog("sponsor", "SponsorBlock", $t("영상 속 협찬·광고 구간을 건너뛰어요 (sponsor.ajay.app, 영상 ID 앞 4글자만 보내요)"))}
-      <div class="sx-cats${S.sponsor ? "" : " off"}">${Object.entries(SB_CATS).map(([k, [l, c]]) => `<label class="sx-cat"><input type="checkbox" data-cat="${k}" ${S.sponsorCats.includes(k) ? "checked" : ""}><i style="--c:${c}">${icon("check", "sm")}</i><span>${$t("{0} 자동 건너뛰기", l)}</span></label>`).join("")}</div>
+      <div class="sx-cats${S.sponsor ? "" : " off"}">${sponsorOptions()}</div>
     `],
     ["dearrow", "tune", "DeArrow", `
       ${subnav("dearrow", [
@@ -1391,7 +1383,7 @@ export async function settingsPage(page, _match, alive = () => true) {
     toast($t("저장됨"));
   };
   const homeControls = () => {
-    for (const key of ["homeGreeting","homeContinue","homeFocused","homeMusic","homeRelated"])
+    for (const key of ["homeGreeting","homeContinue","homeFocused","homeRelated"])
       $(`[data-k="${key}"]`, page).disabled = !!S.homeOff;
     $('[data-k="homeTrending"]', page).disabled = S.homeOff || !!S.homeFocused;
     $('[data-k="homeShorts"]', page).disabled = S.homeOff || !!S.hideShorts;
@@ -1411,7 +1403,7 @@ export async function settingsPage(page, _match, alive = () => true) {
         t.value = S[k];
       }
     }
-    for (const t of page.querySelectorAll(".sx [data-cat]")) t.checked = S.sponsorCats.includes(t.dataset.cat);
+    $(".sx-cats", page).innerHTML = sponsorOptions();
     for (const t of page.querySelectorAll("[data-da-category]")) t.value = S.daThresholds?.[t.dataset.daCategory] ?? 1;
     $(".sx-cats", page).classList.toggle("off", !S.sponsor);
   };
@@ -1427,10 +1419,8 @@ export async function settingsPage(page, _match, alive = () => true) {
       toast($t("저장됨"));
       return;
     }
-    if (t.dataset.cat) {
-      const s = new Set(S.sponsorCats);
-      t.checked ? s.add(t.dataset.cat) : s.delete(t.dataset.cat);
-      S.sponsorCats = [...s];
+    if (applySponsorOption(t)) {
+      toast($t("저장됨"));
       return;
     }
     const k = t.dataset.k;

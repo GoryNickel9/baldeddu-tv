@@ -62,6 +62,14 @@ Puoi modificare **Guarda più tardi**, i video che ti piacciono e le playlist ch
 
 Sul web, **Correlati** mostra al massimo 50 video per ogni video aperto, anche se continui a scorrere. Il limite non si applica alle playlist o all'app Android.
 
+## Iscrizioni, playlist e dirette
+
+1. In **Iscrizioni**, se hai creato gruppi, **Senza gruppo** raccoglie i canali che non hai ancora assegnato.
+2. Per importare una playlist, salva un collegamento video per riga in un file TXT. Il nome del file diventa il titolo. Usa **Video piaciuti.txt** o **Guarda più tardi.txt** per le due raccolte personali.
+3. Un nuovo import aggiorna la playlist con lo stesso identificativo. Senza identificativo, serve un unico elenco omonimo con almeno un video in comune. Le copie identiche vengono ignorate. Ogni playlist conserva fino a 5.000 video.
+4. Sul web apri **Chat dal vivo** o **Replay della chat** per leggere i messaggi disponibili. Chiudi il pannello per interrompere le richieste. Se hai nascosto i commenti, anche la chat rimane nascosta.
+5. Su Android i download interrotti dalla chiusura dell’app ripartono dall’inizio alla riapertura. Se li hai avviati su una rete senza limiti di consumo, attendono una rete dello stesso tipo. Un download annullato manualmente resta annullato.
+
 ## Segnalare un segmento a SponsorBlock
 
 1. Sul web apri lo **scudo con la i**, subito a sinistra di **Riproduzione automatica**. Attiva SponsorBlock e scegli **Segnala segmento**. Su Android tocca **SponsorBlock** tra i comandi del video.
@@ -69,7 +77,7 @@ Sul web, **Correlati** mostra al massimo 50 video per ogni video aperto, anche s
 3. Usa **Anteprima** per rivedere il tratto e correggi i tempi se necessario. Controlla le [linee guida di SponsorBlock](https://wiki.sponsor.ajay.app/w/Guidelines).
 4. Conferma l’invio per condividere il segmento con la comunità. Per segnalarne un altro, riapri il pannello.
 
-Nel pannello web puoi aggiornare l’elenco, raggiungere un segmento, nasconderlo per la riproduzione corrente e votarlo. La rotella apre le categorie da saltare automaticamente. Se disattivi SponsorBlock per il canale, la scelta resta nel browser.
+Nel pannello web puoi aggiornare l’elenco, raggiungere un segmento, nasconderlo per la riproduzione corrente e votarlo. La rotella apre le categorie. Per ciascuna puoi scegliere il salto automatico, il pulsante manuale o nessun intervento. Se disattivi SponsorBlock per il canale, la scelta resta nel browser.
 
 La ricerca dei segmenti usa i primi quattro caratteri dell’hash dell’ID video. Quando confermi una segnalazione, l’app invia direttamente a SponsorBlock l’ID completo del video, la durata, i tempi, la categoria, la versione del client e un identificativo casuale conservato nel browser o nell’app. Le segnalazioni sono pubbliche. Confermando un voto invii il voto, l’ID del segmento e il tuo identificativo casuale. Voti e segnalazioni sono disattivati in incognito e durante le dirette.
 
@@ -105,8 +113,6 @@ In **I tuoi dati → Personalizzazione → I miei interessi** puoi escludere un 
 Tra il 20% e l’80% di visione, ogni tag guadagna da 0 a 0,50 punti in modo lineare. A metà video guadagna 0,25 punti. Le parole del titolo valgono il 30% di un tag. Le ripetizioni complete e i voti espliciti possono superare questi valori.
 
 Sotto il 20%, senza voti, il canale perde un punto. Il tag perde 0,10 punti a partire dal terzo Short diverso saltato. Una visione di almeno il 20% o un voto interrompe la sequenza per quel tag. Il profilo conserva al massimo tre identificativi per termine e 500 termini per questa verifica. Un «Non mi piace» sottrae subito quattro punti al segnale del canale e due a quello del tag, oltre al contributo della visione.
-
-La scheda Musica è stata rimossa dal web e da Android. **Home → Contenuti → Video musicali nella Home** continua a filtrare i normali video musicali.
 
 ### Filtri e riproduzione
 
@@ -160,11 +166,11 @@ Le statistiche provengono esclusivamente dall’account. Al primo avvio della ve
 
 | Area | Preferenze |
 |---|---|
-| Aspetto e Home | Lingua esplicita compatibile, tema Chiaro, Scuro o Vetro, visibilità degli Shorts, schermata iniziale, righe Shorts, saluto, Continua a guardare, Home mirata, video correlati, Tendenze e Video musicali nella Home |
+| Aspetto e Home | Lingua esplicita compatibile, tema Chiaro, Scuro o Vetro, visibilità degli Shorts, schermata iniziale, righe Shorts, saluto, Continua a guardare, Home mirata, video correlati e Tendenze |
 | Riproduzione | Modalità tranquilla, riproduzione automatica, ripresa, velocità predefinita, qualità, priorità tra risoluzione e frequenza dei fotogrammi, parti più riviste |
 | Audio e sottotitoli | Lingue audio e sottotitoli, traduzione automatica dei sottotitoli, sottotitoli attivi, dimensioni e sfondo, normalizzazione, equalizzatore a dieci bande, ampiezza stereo, bilanciamento, modalità notte ed effetti sui video |
 | Contenuti e pause | Miniature, commenti, suggerimenti, intervallo tra le pause e promemoria giornaliero |
-| Integrazioni | SponsorBlock e categorie da saltare automaticamente, conteggio dei Non mi piace |
+| Integrazioni | SponsorBlock e azione per categoria, conteggio dei Non mi piace |
 | DeArrow | Attivazione, titoli e miniature, proposte della comunità, originali, formato ed emoji, traduzioni, numero di righe, scelta della miniatura mancante, avatar, test A/B, caricamento, saturazione, generazione remota, modalità Casual e soglie, memorizzazione dei voti, confronto al passaggio del mouse e visibilità del pulsante |
 
 Restano sul dispositivo le parole bloccate e l’attivazione del filtro AiSList e della traduzione dei titoli. Le quote e le lingue dei consigli usano direttamente il profilo sul server.
@@ -180,7 +186,7 @@ La tabella confronta le schermate delle impostazioni. Alcune voci dipendono dal 
 | Aspetto | Lingua automatica del browser | Regione derivata dalla lingua, caratteri, angoli, elenco compatto, barre di sistema e di navigazione, animazione iniziale |
 | Player | Buffer in secondi, risparmio dati, player nativo su iPhone e iPad | Navigazione per capitoli con pressioni configurabili, gesti, vibrazione, rotazione, riproduzione in background, Picture-in-Picture, riproduzione dopo la chiusura, memoria del buffer in MB, codec, qualità con dati mobili e qualità audio |
 | Home e filtri | Azzeramento delle statistiche e delle esposizioni | Righe delle iscrizioni, possibilità di nascondere singoli elementi sotto il video |
-| Audio, video e integrazioni | Nome del ricevitore nel browser | Posizione dei sottotitoli, momenti dai commenti, collegamenti YouTube, opzione SponsorBlock per ignorare del tutto una categoria, salto al momento saliente |
+| Audio, video e integrazioni | Nome del ricevitore nel browser | Posizione dei sottotitoli, momenti dai commenti, collegamenti YouTube, salto al momento saliente |
 | Dispositivo e account | Scorciatoie da tastiera, gestione degli accessi e delle sessioni, impostazioni del server e valori iniziali dei nuovi browser per il proprietario | Notifiche di sistema, download intelligenti, dispositivi vicini e sincronizzazione Wi-Fi con frase, persone sul dispositivo, modalità bambini, controllo aggiornamenti, aggiornamento del motore e registro errori |
 
 Modalità TV, mini player e invio a un altro schermo esistono su entrambe le piattaforme. Ogni dispositivo mantiene le proprie scelte per queste funzioni.

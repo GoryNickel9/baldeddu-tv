@@ -165,9 +165,9 @@ private fun TrayMenu(state: AppState, platform: DesktopPlatform, at: IntOffset, 
     val settings by state.store.settings.state.collectAsState()
     val st by state.player.state.collectAsState()
     val pb = state.playback
-    val loaded = pb.video != null || pb.song != null
-    val nowTitle = pb.song?.title ?: pb.details?.title?.ifEmpty { null } ?: pb.video?.title
-    val nowBy = pb.song?.artist ?: pb.details?.author?.ifEmpty { null } ?: pb.video?.author
+    val loaded = pb.video != null
+    val nowTitle = pb.details?.title?.ifEmpty { null } ?: pb.video?.title
+    val nowBy = pb.details?.author?.ifEmpty { null } ?: pb.video?.author
     // the size is known before the window opens: a header while something is loaded, the rows, a divider
     val rows = if (loaded) 4 else 2
     val height = 8 + 8 + (if (loaded) HEAD_H + 9 else 0) + rows * ROW_H + 9 + 8

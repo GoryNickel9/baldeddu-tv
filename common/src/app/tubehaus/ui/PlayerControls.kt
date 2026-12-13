@@ -147,7 +147,7 @@ fun playerKey(app: AppState, key: Key, shift: Boolean = false): Boolean {
         // Shift + / (that is ?): the list of keys
         Key.Slash -> { if (app.platform.touch || app.platform.tv) return false; app.playback.keysHelp = true; return true }
         // YouTube's: Shift+N the next video, Shift+P the one before, < and > the speed
-        Key.N -> { if (app.playback.canNext || app.playback.music) app.playback.skipNext() else return false; return true }
+        Key.N -> { if (app.playback.canNext) app.playback.skipNext() else return false; return true }
         Key.P -> { app.playback.previous(); return true }
         Key.Comma -> { speedStep(-1); return true }
         Key.Period -> { speedStep(1); return true }

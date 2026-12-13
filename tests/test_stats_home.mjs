@@ -110,7 +110,9 @@ assert(!playback.at(-1).impression);
 
 linkHomePlayback(first.dataset.vid, impression);
 track = {id:first.dataset.vid, kind:"music"};
+const beforeLegacy = playback.length;
 play();
+assert.equal(playback.length, beforeLegacy);
 assert(!playback.at(-1).impression);
 track = {id:first.dataset.vid, kind:"video"};
 play();

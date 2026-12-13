@@ -31,6 +31,19 @@ def eng_player(vid):
     return d, client
 
 
+_GONE = re.compile(r"private|removed|terminated|does not exist|no longer available", re.I)
+
+
+def video_gone(d):
+    """the answer says the video is removed, private or not there (not a wall, not an age check)"""
+    ps = d.get("playabilityStatus") or {}
+    if ps.get("status") in (None, "OK") or yt_blocked(d):
+        return False
+    texts = [ps.get("reason") or ""] + [m for m in ps.get("messages") or [] if isinstance(m, str)]
+    # A generic player error may be transient or specific to one client.
+    return any(_GONE.search(t) for t in texts if isinstance(t, str))
+
+
 def _eng_player(vid, tries):
     t0, first = time.time(), None
     for attempt in range(tries):
@@ -51,6 +64,9 @@ def _eng_player(vid, tries):
                 continue
             if ps.get("status") == "OK" and (any(f.get("url") for f in sd.get("adaptiveFormats") or []) or sd.get("hlsManifestUrl")):
                 return d, client["clientName"]
+            if video_gone(d):
+                # removed, private or never there: every other client would say the same
+                return d, None
             if not yt_blocked(d):
                 walled = False
                 if first is None or yt_blocked(first) or (first.get("playabilityStatus") or {}).get("status") == "OK":
@@ -204,6 +220,9 @@ def gv_cut_off(url, rng):
             eng_futs.pop(k, None)
     if fresh:
         log("engine", "video %s: %s stream cut off at %s, SABR from now on" % (vid, hit[1], m.group(1)), every=0)
+        # the cut-off came with the visitor identity (2026-12-13: a short one in one of YouTube's trials, fexp 52227522;
+        # a fresh one from the home page streams whole): a new identity for the next videos (at most twice in 6 h)
+        threading.Thread(target=eng_reroll, daemon=True).start()
     return vid
 
 

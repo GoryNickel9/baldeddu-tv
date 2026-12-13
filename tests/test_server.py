@@ -29,6 +29,33 @@ ts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ts)
 
 
+class VisitorIdentity(unittest.TestCase):
+    """a short identity (the home page failed) is used an hour, then the home page is asked again, while running"""
+    def setUp(self):
+        # Give each test an isolated visitor cache and persistence stub.
+        visitor = patch.multiple(ts, _vis={"v": None}, _eng_fetch_visitor=lambda: None,
+                                 jload=lambda *args: {})
+        visitor.start()
+        self.addCleanup(visitor.stop)
+
+    def test_short_identity_is_replaced_after_an_hour(self):
+        long_v = "L" * 450
+        got = iter(["s" * 60, long_v])
+        ts._eng_fetch_visitor = lambda: next(got)
+        ts._vis.clear(); ts._vis.update(v=None)
+        self.assertEqual(ts.eng_visitor(), "s" * 60)
+        self.assertEqual(ts.eng_visitor(), "s" * 60)          # within the hour: kept
+        ts._vis["until"] = time.time() - 1                    # the hour is up
+        self.assertEqual(ts.eng_visitor(), long_v)
+        self.assertGreater(ts._vis["until"], time.time() + 6 * 86400)
+
+    def test_failed_refresh_keeps_the_old_one(self):
+        ts._eng_fetch_visitor = lambda: None
+        ts._vis.clear(); ts._vis.update(v="s" * 60, until=time.time() - 1)
+        self.assertEqual(ts.eng_visitor(), "s" * 60)
+        self.assertGreater(ts._vis["until"], time.time() + 500)
+
+
 class BotDetection(unittest.TestCase):
     def test_bot_wall(self):
         d = {"playabilityStatus": {"status": "LOGIN_REQUIRED",
@@ -129,7 +156,10 @@ class AgeGateAndSabrFallback(unittest.TestCase):
         self.assertIsNone(ts.gv_cut_off(url, "bytes=0-"))           # refused from the start: an expired URL
         self.assertFalse(ts.sabr_preferred("IltsOcCj1Ak"))
         self.assertIsNone(ts.gv_cut_off(url.replace("o-abc", "o-zzz"), "bytes=500-"))   # not one we gave out
-        self.assertEqual(ts.gv_cut_off(url, "bytes=1400000-"), "IltsOcCj1Ak")
+        refreshed = threading.Event()
+        with patch.object(ts, "eng_reroll", refreshed.set):
+            self.assertEqual(ts.gv_cut_off(url, "bytes=1400000-"), "IltsOcCj1Ak")
+            self.assertTrue(refreshed.wait(2), "a new cut-off should refresh the visitor")
         self.assertTrue(ts.sabr_preferred("IltsOcCj1Ak"))
         self.assertNotIn("/api/v1/videos/IltsOcCj1Ak", ts.vid_cache)
         self.assertNotIn("/api/v1/videos/IltsOcCj1Ak?hl=en", ts.vid_cache)
@@ -490,21 +520,6 @@ class Library(unittest.TestCase):
         self.assertEqual(ts.ytlib_query("/api/p/yt/hist", {})["total"], 3)
 
 
-    def test_music_state(self):
-        song = {"id": "aaaaaaaaaaa", "title": "Song", "artist": "Band", "len": 200}
-        self.assertEqual(ts.ytlib_post("/api/p/yt/mstate", {"k": "recent", "item": song})[0], 200)
-        ts.ytlib_post("/api/p/yt/mstate", {"k": "recent", "item": dict(song, id="bbbbbbbbbbb")})
-        ts.ytlib_post("/api/p/yt/mstate", {"k": "recent", "item": song})          # played again: first again
-        ts.ytlib_post("/api/p/yt/mstate", {"k": "searches", "item": {"id": "iu blueming"}})
-        m = ts.ytlib_query("/api/p/yt/mstate", {})
-        self.assertEqual([x["id"] for x in m["recent"]], ["aaaaaaaaaaa", "bbbbbbbbbbb"])
-        self.assertEqual(m["searches"], [{"id": "iu blueming"}])
-        ts.ytlib_post("/api/p/yt/mstate", {"k": "recent", "drop": "aaaaaaaaaaa"})
-        # a device's whole lists: the server's stay first
-        ts.ytlib_post("/api/p/yt/mstate", {"lists": {"recent": [{"id": "ccccccccccc"}, {"id": "bbbbbbbbbbb"}]}})
-        self.assertEqual([x["id"] for x in ts.ytlib_query("/api/p/yt/mstate", {})["recent"]], ["bbbbbbbbbbb", "ccccccccccc"])
-        self.assertEqual(ts.ytlib_post("/api/p/yt/mstate", {"k": "recent", "item": {"id": "../x"}})[0], 400)
-        self.assertEqual(ts.ytlib_post("/api/p/yt/mstate", {"k": "nope", "item": song})[0], 400)
 
 
 class WatchedState(unittest.TestCase):
@@ -533,7 +548,9 @@ class WatchedState(unittest.TestCase):
         vid_wl = "wwwwwwwwwww"
         vid_like = "lllllllllll"
         vid_pl = "ppppppppppp"
-        ts.ytlib_post("/api/p/yt/sub", {"id": self.CH, "name": "Test Chan", "on": True})
+        # This test checks stored data. A real feed refresh outlives the fixture.
+        with patch.object(ts.threading.Thread, "start"):
+            ts.ytlib_post("/api/p/yt/sub", {"id": self.CH, "name": "Test Chan", "on": True})
         ts.ytlib_post("/api/p/yt/groups", {"groups": [{"name": "Tech", "channels": [self.CH]}]})
         ts.ytlib_post("/api/p/yt/list", {"list": "wl", "on": True, "video": {"id": vid_wl, "title": "WL Vid", "len": 600}})
         ts.ytlib_post("/api/p/yt/list", {"list": "likes", "on": True, "video": {"id": vid_like, "title": "Liked Vid", "len": 300}})
@@ -2154,6 +2171,21 @@ class ImportExport(unittest.TestCase):
         pls = ts._yt_load()["playlists"].values()
         self.assertEqual(sorted((pl["title"], len(pl["items"])) for pl in pls), [("Big", 5000), ("Imported", 1), ("Twice", 1)])
 
+    def test_playlist_overlap_and_distinct_backup_ids(self):
+        def backup(key, ids):
+            pl = {"HP" + key * 16: {"title": "Mix", "items": [{"id": c * 11} for c in ids]}}
+            return ts.ytlib_import({"text": json.dumps({"format": "tubehaus-backup", "playlists": pl})})[1]
+        def links(ids):
+            return ts.ytlib_import({"name": "Mix.txt", "text": "\n".join("https://youtu.be/" + c * 11 for c in ids)})[1]
+        self.assertEqual(backup("1", "aba")["playlists"], 1)
+        self.assertEqual(links("bc")["merged"], 1)
+        self.assertEqual(backup("2", "cd")["playlists"], 1)
+        self.assertEqual(backup("1", "d")["merged"], 1)
+        self.assertEqual(links("xy")["playlists"], 1)
+        self.assertEqual(links("xy")["playlists"], 0)
+        self.assertEqual(sorted("".join(x["id"][0] for x in pl["items"]) for pl in ts._yt_load()["playlists"].values()),
+                         ["abcd", "cd", "xy"])
+
     def test_link_playlist_preserves_takeout_index(self):
         old, new = "aaaaaaaaaaa", "bbbbbbbbbbb"
         ts._takeout_index(add=[old])
@@ -2252,7 +2284,9 @@ class ImportExport(unittest.TestCase):
         self.assertEqual(ts.ytlib_import({"text": "{\"a\": 1}"})[0], 400)
 
     def test_backup_round_trip(self):
-        ts.ytlib_post("/api/p/yt/sub", {"id": self.A, "name": "Cat Channel", "on": True})
+        # This test checks stored data. A real feed refresh outlives the fixture.
+        with patch.object(ts.threading.Thread, "start"):
+            ts.ytlib_post("/api/p/yt/sub", {"id": self.A, "name": "Cat Channel", "on": True})
         ts.ytlib_post("/api/p/yt/pos", {"id": "jNQXAC9IVRw", "t": 7, "len": 19,
                                          "meta": {"id": "jNQXAC9IVRw", "title": "Me at the zoo"}})
         ts.ytlib_post("/api/p/yt/pl/new", {"title": "Mix", "video": {"id": "jNQXAC9IVRw", "title": "Me at the zoo"}})
@@ -2268,7 +2302,9 @@ class ImportExport(unittest.TestCase):
         self.assertEqual(ts.ytlib_import({"text": data.decode()})[1]["playlists"], 0)
 
     def test_other_export_formats(self):
-        ts.ytlib_post("/api/p/yt/sub", {"id": self.A, "name": "Cats & \"Co\"", "on": True})
+        # This test checks stored data. A real feed refresh outlives the fixture.
+        with patch.object(ts.threading.Thread, "start"):
+            ts.ytlib_post("/api/p/yt/sub", {"id": self.A, "name": "Cats & \"Co\"", "on": True})
         for fmt in ("invidious", "csv", "opml"):
             _, _, data = ts.ytlib_export(fmt)
             p = self.parse(data.decode())
@@ -4513,7 +4549,7 @@ class PlaylistPages(unittest.TestCase):
 
 
 class TopicPages(unittest.TestCase):
-    """YouTube's topic pages (Music, Live, ...): shelves read from its browse answer."""
+    """YouTube's topic pages (Live, ...): shelves read from its browse answer."""
 
     def answer(self):
         by = {"runs": [{"text": "Some Channel", "navigationEndpoint": {"browseEndpoint": {"browseId": "UC" + "a" * 22}}}]}
@@ -4567,16 +4603,16 @@ class TopicPages(unittest.TestCase):
         real = ts.yt_browse
         try:
             ts.yt_browse = lambda body, region, hl: calls.append((body["browseId"], region, hl)) or self.answer()
-            a = ts.topic_page({"key": "music", "region": "kr", "hl": "ko"})
-            self.assertEqual(calls, [(ts.TOPICS["music"], "KR", "ko")])
-            self.assertEqual(ts.topic_page({"key": "music", "region": "KR", "hl": "ko"}), a)
+            a = ts.topic_page({"key": "gaming", "region": "kr", "hl": "ko"})
+            self.assertEqual(calls, [(ts.TOPICS["gaming"], "KR", "ko")])
+            self.assertEqual(ts.topic_page({"key": "gaming", "region": "KR", "hl": "ko"}), a)
             self.assertEqual(len(calls), 1)
-            ts.topic_cache[("music", "KR", "ko")] = (0, a)                              # gone stale
+            ts.topic_cache[("gaming", "KR", "ko")] = (0, a)                              # gone stale
 
             def down(*args):
                 raise OSError("timed out")
             ts.yt_browse = down
-            self.assertEqual(ts.topic_page({"key": "music", "region": "KR", "hl": "ko"}), a)
+            self.assertEqual(ts.topic_page({"key": "gaming", "region": "KR", "hl": "ko"}), a)
             self.assertIn("error", ts.topic_page({"key": "live", "region": "KR", "hl": "ko"}))
         finally:
             ts.yt_browse = real
@@ -5000,7 +5036,7 @@ class MostReplayed(unittest.TestCase):
 
 class YoutubeiKeptOpen(unittest.TestCase):
     """topics (yt_browse), the heat line (yt_next) and yt_call ask www.youtube.com through _it_post (kept-open,
-    gzip'd) instead of a new connection and an uncompressed answer per request; music's answer comes gzip'd"""
+    gzip'd) instead of a new connection and an uncompressed answer per request"""
 
     def setUp(self):
         self.sent, self.answer, self.it_post = [], (200, b'{"ok": 1}'), ts._it_post
@@ -5022,7 +5058,7 @@ class YoutubeiKeptOpen(unittest.TestCase):
                          [("/youtubei/v1/browse?prettyPrint=false", "UCx", "KR", "ko"),
                           ("/youtubei/v1/next?prettyPrint=false", "aaaaaaaaaaa", "US", "en"),
                           ("/youtubei/v1/search?prettyPrint=false", "q", "DE", "en")])
-        self.assertFalse(any("Origin" in h for _, _, h in self.sent))       # music's alone
+        self.assertFalse(any("Origin" in h for _, _, h in self.sent))
         self.answer = (404, b"")
         with self.assertRaises(urllib.error.HTTPError) as cm:
             ts.yt_next("aaaaaaaaaaa")
@@ -5068,19 +5104,6 @@ class YoutubeiKeptOpen(unittest.TestCase):
         self.assertEqual((ts.yt_next("aaaaaaaaaaa"), ts.yt_browse({"browseId": "UCx"})), ({"ok": 1}, {"ok": 1}))
         self.assertEqual(len(made), 1)
 
-    def test_music_answer_comes_gzipd(self):
-        got = []
-
-        class Music:
-            def open(self, req, timeout=None):
-                got.append((req.full_url, req.headers))
-                return type("R", (), {"headers": {"Content-Encoding": "gzip"}, "read": lambda r: gzip.compress(b'{"n": 1}')})()
-        ts.YT = Music()
-        self.assertEqual(ts.yt_call("browse", {"browseId": "MPREb"}, music=True), {"n": 1})
-        (url, h), = got
-        self.assertEqual((url, h["Accept-encoding"], h["Origin"], h["Referer"], self.sent),
-                         ("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", "gzip",
-                          "https://music.youtube.com", "https://music.youtube.com/", []))
 
 
 class DeArrowFrames(unittest.TestCase):
@@ -5727,42 +5750,6 @@ class TitleTranslation(unittest.TestCase):
             ts.PUBLIC_MODE = False
         self.assertTrue(ts.personal("/api/p/yt/tr"))            # other web sites can't use it as a translator
 
-
-class MusicSongsFromAlbums(unittest.TestCase):
-    """Music search: a song's album recording first, the music videos and lyric uploads of it left out."""
-
-    def setUp(self):
-        self.albums = {
-            "MPREb_lovepoem": {"songs": [ts._m_song("aaaaaaaaaaa", "Blueming", "IU", album="Love poem", album_id="MPREb_lovepoem"),
-                                         ts._m_song("bbbbbbbbbbb", "Love poem", "IU", album="Love poem", album_id="MPREb_lovepoem")]},
-            "MPREb_karaoke": {"songs": [ts._m_song("ccccccccccc", "Blueming", "Karaoke Kings", album="Hits", album_id="MPREb_karaoke")]},
-        }
-        self._album, self._song_of = ts._album_cached, ts.music_song_of
-        ts._album_cached = lambda bid, hl, region: self.albums[bid]
-        ts.music_song_of = lambda *a: {}
-
-    def tearDown(self):
-        ts._album_cached, ts.music_song_of = self._album, self._song_of
-
-    def test_album_track_first_and_its_videos_dropped(self):
-        videos = [ts._m_song("v0000000001", "[MV] IU(아이유) _ Blueming(블루밍)", "1theK (원더케이)"),
-                  ts._m_song("v0000000002", "IU Blueming Lyrics (아이유 블루밍 가사)", "Lemoring"),
-                  ts._m_song("v0000000003", "[IU] Blueming Live Clip (2019 IU Tour Concert)", "이지금 [IU Official]"),
-                  ts._m_song("v0000000004", "Through the Night(밤편지)", "이지금 [IU Official]")]
-        albums = [{"id": "MPREb_karaoke", "sub": "Single • Karaoke Kings • 2020", "kind": "album"},
-                  {"id": "MPREb_lovepoem", "sub": "EP • IU • 2019", "kind": "album"}]
-        out = ts.music_songs_first_from_albums("아이유 블루밍", [], albums, videos, "ko", "KR")
-        self.assertEqual(out[0]["id"], "aaaaaaaaaaa")                  # IU's own recording, not the karaoke album
-        ids = [s["id"] for s in out]
-        self.assertNotIn("ccccccccccc", ids)
-        self.assertNotIn("v0000000001", ids)                          # the music video of the same song
-        self.assertNotIn("v0000000002", ids)                          # a lyric upload of it
-        self.assertEqual(ids[-1], "v0000000003")                      # a live version: kept, last
-        self.assertIn("v0000000004", ids)                             # another song stays
-
-    def test_nothing_found_keeps_the_videos(self):
-        videos = [ts._m_song("v0000000009", "Some vlog", "Someone")]
-        self.assertEqual(ts.music_songs_first_from_albums("abc xyz", [], [], videos, "en", "US"), videos)
 
 
 

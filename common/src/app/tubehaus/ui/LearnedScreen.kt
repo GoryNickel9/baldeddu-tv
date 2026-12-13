@@ -57,7 +57,7 @@ fun LearnedScreen(app: AppState) {
             item { SectionTitle(tr("Profiles")) }
             item {
                 Text(
-                    tr("Separate tastes, such as one for documentaries and one for music. What you watch teaches only the profile in use; switch it from Home."),
+                    tr("Separate tastes, such as one for documentaries and one for sports. What you watch teaches only the profile in use; switch it from Home."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )

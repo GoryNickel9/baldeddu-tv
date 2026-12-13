@@ -41,12 +41,11 @@ import app.tubehaus.engine.YouTube
 import kotlinx.coroutines.launch
 
 /**
- * YouTube's own topic pages, the ones its app opens from the tabs at the top (Music, Live) and from
+ * YouTube's own topic pages, the ones its app opens from the tabs at the top (Live) and from
  * "More": each is a channel of YouTube's whose first tab is one flat list of videos and playlists.
  * What they hold depends on the region (News is empty in some), so an empty page says so.
  */
 val TOPICS = linkedMapOf(
-    "Music" to "UC-9-kyTW8ZkZNDHQJ6FgpwQ",
     "Live" to "UC4R8DWoMoI7CAwX8_LjQHig",
     "News" to "UCYfdidRxbB8Qhf0Nx7ioOYw",
     "Sports" to "UCEgdi0XIXXZ-qJOFPf4JSKw",
@@ -105,8 +104,7 @@ private fun HomeFilters(app: AppState) {
 
 @Composable
 private fun TopicMenu(app: AppState, includeTop: Boolean, close: () -> Unit, create: () -> Unit) {
-    for (topic in TOPICS.keys) if ((includeTop || topic !in TOP_TOPICS) &&
-        (topic != "Music" || app.showMusic)) DropdownMenuItem(
+    for (topic in TOPICS.keys) if (includeTop || topic !in TOP_TOPICS) DropdownMenuItem(
         text = { Text(tr(topic)) }, onClick = { close(); app.go(Screen.Topic(topic)) },
         modifier = Modifier.padding(end = 24.dp),
     )

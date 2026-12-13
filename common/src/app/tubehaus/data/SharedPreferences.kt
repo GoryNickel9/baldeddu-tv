@@ -17,19 +17,18 @@ internal object AccountPreferences {
     private val starts = listOf("all", "discover", "new", "recent")
     private val heights = listOf(144, 240, 360, 480, 720, 1080, 1440, 2160, 4320)
     private val sponsorKeys = SponsorBlock.CATS.map { it.key }
+    private val hideable = sponsorKeys + SponsorBlock.HIGHLIGHT
     private val language = Regex("[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,2}")
 
     fun snapshot(s: Settings) = buildJsonObject {
         if (s.lang in languages) put("lang", s.lang)
         AppTheme.fromId(s.dark)?.let { put("theme", it.wire) }
-        put("hideMusic", s.hideMusicTab)
         put("hideShorts", s.hideShorts)
         put("homeShorts", "shorts" !in s.homeHidden)
         put("homeRelated", "related" !in s.homeHidden)
         put("homeContinue", s.continueHome)
         put("homeGreeting", "greeting" !in s.homeHidden)
         put("homeStart", starts.getOrElse(s.homeStart) { "all" })
-        put("homeMusic", s.homeMusic)
         put("homeTrending", s.homeTrending)
         put("homeFocused", s.homeFocused)
         put("homeOff", s.homeOff)
@@ -62,6 +61,8 @@ internal object AccountPreferences {
             put("night", s.nightSound)
         })
         put("sponsor", s.sponsor)
+        put("sponsorIgnore", JsonArray(s.sponsorIgnore.distinct()
+            .filter { it in hideable && it !in s.sponsorCats }.map { JsonPrimitive(it) }))
         put("sponsorCats", JsonArray(s.sponsorCats.distinct().filter { it in sponsorKeys }.map { JsonPrimitive(it) }))
         put("dislikes", s.showDislikes)
         put("dearrow", s.dearrow)
@@ -109,15 +110,18 @@ internal object AccountPreferences {
         // A single tap can change both switches. Do not apply half of a stale response.
         fun arrowSwitch(k: String) = k == "dearrow" || k == "hideThumbs"
         val pairEdited = now["dearrow"] != sent["dearrow"] || now["hideThumbs"] != sent["hideThumbs"]
+        fun sponsorSwitch(k: String) = k == "sponsorCats" || k == "sponsorIgnore"
+        val sponsorEdited = now["sponsorCats"] != sent["sponsorCats"] || now["sponsorIgnore"] != sent["sponsorIgnore"]
         val changed = received.filter { (k, value) ->
-            k in sent && value != sent[k] && now[k] == sent[k] && !(pairEdited && arrowSwitch(k))
+            k in sent && value != sent[k] && now[k] == sent[k] && !(pairEdited && arrowSwitch(k)) &&
+                !(sponsorEdited && sponsorSwitch(k))
         }
         val result = if (changed.isEmpty()) current else apply(current, JsonObject(changed))
         val after = snapshot(result)
         // Use the device's representation (e.g. 1.0 instead of 1) to avoid echoing the same change.
         val baseline = JsonObject(sent.mapValues { (k, v) ->
             // Keep the server's actual pair so the next request also corrects legacy contradictions.
-            if (arrowSwitch(k) || now[k] != v) received[k] ?: v else after[k] ?: v
+            if (arrowSwitch(k) || sponsorSwitch(k) || now[k] != v) received[k] ?: v else after[k] ?: v
         })
         return result.copy(preferenceBaseline = baseline)
     }
@@ -132,6 +136,8 @@ internal object AccountPreferences {
         val gains = (fx?.get("gains") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.floatOrNull }
         val cats = (d["sponsorCats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
             ?.filter { it in sponsorKeys }?.distinct()
+        val ignored = (d["sponsorIgnore"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
+            ?.filter { it in hideable }?.distinct()
         val hidden = s.homeHidden.toMutableList()
         for ((key, row) in listOf("homeShorts" to "shorts", "homeRelated" to "related", "homeGreeting" to "greeting")) {
             if (key in d) {
@@ -142,11 +148,10 @@ internal object AccountPreferences {
         return s.copy(
             lang = text("lang")?.takeIf { it in languages } ?: s.lang,
             dark = AppTheme.entries.firstOrNull { it.wire == text("theme") }?.id ?: s.dark,
-            hideMusicTab = flag("hideMusic", s.hideMusicTab),
             hideShorts = flag("hideShorts", s.hideShorts),
             homeHidden = hidden, continueHome = flag("homeContinue", s.continueHome),
             homeStart = starts.indexOf(text("homeStart")).takeIf { it >= 0 } ?: s.homeStart,
-            homeMusic = flag("homeMusic", s.homeMusic), homeTrending = flag("homeTrending", s.homeTrending),
+            homeTrending = flag("homeTrending", s.homeTrending),
             homeOff = flag("homeOff", s.homeOff), subsHideAll = flag("subsHideAll", s.subsHideAll),
             homeFocused = flag("homeFocused", s.homeFocused), hideComments = flag("hideComments", s.hideComments),
             hideOriginals = flag("dearrow", s.dearrow) || flag("hideThumbs", s.hideThumbs),
@@ -169,7 +174,7 @@ internal object AccountPreferences {
             nightSound = (fx?.get("night") as? JsonPrimitive)?.booleanOrNull ?: s.nightSound,
             eqGains = gains?.takeIf { it.size == 10 && it.all { g -> g in -12f..12f } } ?: s.eqGains,
             sponsor = flag("sponsor", s.sponsor), sponsorCats = cats ?: s.sponsorCats,
-            sponsorIgnore = if (cats == null) s.sponsorIgnore else s.sponsorIgnore - cats.toSet(),
+            sponsorIgnore = (ignored ?: s.sponsorIgnore) - (cats ?: s.sponsorCats).toSet(),
             showDislikes = flag("dislikes", s.showDislikes),
             dearrow = flag("dearrow", s.dearrow), dearrowThumbs = flag("dearrowThumbs", s.dearrowThumbs),
             arrow = a.copy(

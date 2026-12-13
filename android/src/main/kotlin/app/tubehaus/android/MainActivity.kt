@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity() {
 
     fun openFolderFiles(done: (List<Pair<String, String>>) -> Unit) {
         pendingTree = done
-        runCatching { treeOpener.launch(null) }.onFailure { pendingTree = null; done(emptyList()) }
+        runCatching { treeOpener.launch(null) }.onFailure { pendingTree = null; noPicker(); done(emptyList()) }
     }
 
     /**
@@ -196,10 +196,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         tube.platform.activity = this
         if (Build.VERSION.SDK_INT >= 31) lifecycleScope.launch {
-            // the window's "go small on Home" follows what plays: a video yes, music (only sound) no
             kotlinx.coroutines.flow.combine(
                 state.player.state.map { it.playing }.distinctUntilChanged(),
-                androidx.compose.runtime.snapshotFlow { listOf(state.playback.video?.id, state.playback.music, state.playback.withVideo, state.casting.link != null) },
+                androidx.compose.runtime.snapshotFlow { listOf(state.playback.video?.id, state.playback.soundOnly, state.casting.link != null) },
                 // and the setting for it (#385)
                 state.store.settings.state.map { it.pipOnLeave to it.backgroundPlay }.distinctUntilChanged(),
             ) { _, _, _ -> }.collect { if (Build.VERSION.SDK_INT >= 26) runCatching { setPictureInPictureParams(pipParams()) } }
@@ -256,18 +255,21 @@ class MainActivity : ComponentActivity() {
 
     fun saveFile(name: String, @Suppress("UNUSED_PARAMETER") mime: String, bytes: ByteArray, done: (Boolean) -> Unit) {
         pendingSave = bytes to done
-        saver.launch(name)
+        runCatching { saver.launch(name) }.onFailure { pendingSave = null; noPicker(); done(false) }
     }
 
     fun openTextFile(done: (String?) -> Unit) {
         pendingOpen = done
-        opener.launch(arrayOf("*/*"))
+        runCatching { opener.launch(arrayOf("*/*")) }.onFailure { pendingOpen = null; noPicker(); done(null) }
     }
 
     fun openTextFiles(done: (List<Pair<String, String>>) -> Unit) {
         pendingOpenMany = done
-        openerMany.launch(arrayOf("*/*"))
+        runCatching { openerMany.launch(arrayOf("*/*")) }.onFailure { pendingOpenMany = null; noPicker(); done(emptyList()) }
     }
+
+    /** a Fire TV and some other TVs have no file picker: opening one crashed the app (#509) */
+    private fun noPicker() = state.toast(app.tubehaus.ui.tr("This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager."))
 
     // Full screen the YouTube way: the button turns the screen and holds it there until the phone
     // is physically turned the same way; from then on turning the phone enters and leaves full
@@ -376,10 +378,8 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    /** a video on screen and playing; a song from the Music tab is only sound and keeps playing behind
-     *  other apps (a black picture-in-picture window for it was no use), unless its video is shown */
     private fun watchingVideo() = state.playback.video != null && state.casting.link == null && state.player.state.value.playing &&
-        (!state.playback.music || state.playback.withVideo) && pipOnLeave()
+        !state.playback.soundOnly && pipOnLeave()
 
     /** a TV goes small on leaving only with Background play on: off, a TV's own menus (Philips' picture settings,
      *  which count as leaving) put the video in a corner and its settings couldn't be changed for TubeHaus (#207);
@@ -416,8 +416,7 @@ class MainActivity : ComponentActivity() {
         tube.platform.appOnScreen = false
         state.store.flush()
         // background play is off: pause when the app goes away (but not into picture-in-picture)
-        // (music always keeps playing, as a music app does)
-        if (!state.store.settings.value.backgroundPlay && !state.pip && !state.playback.music) state.platform.player.pause()
+        if (!state.store.settings.value.backgroundPlay && !state.pip) state.platform.player.pause()
     }
 
     override fun onDestroy() {

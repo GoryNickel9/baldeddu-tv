@@ -21,7 +21,6 @@ object SponsorBlock {
         Cat("intro", "Intro", 0xFF00FFFF),
         Cat("outro", "Endcards and credits", 0xFF0202ED),
         Cat("preview", "Preview and recap", 0xFF008FD6),
-        Cat("music_offtopic", "Non-music part", 0xFFFF9900),
         Cat("filler", "Filler", 0xFF7300FF),
     )
     /** the best part of the video: a point to jump to, not a part to skip */

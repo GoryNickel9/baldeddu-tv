@@ -1,5 +1,6 @@
 import { settings, incognito, esc, toast, fmtTime, icon, local } from "./util.js";
 import { $t, LANG } from "./i18n.js";
+import { sponsorMode, sponsorChange } from "./sponsor-options.js";
 import { sha256Prefix } from "./sha256.js";
 import { contributorId, sponsorReport } from "./sponsor-report.js";
 
@@ -7,12 +8,31 @@ const l = (it, en) => LANG === "it" ? it : en;
 export const SB_CATS = {
   sponsor: [$t("스폰서"), "#00d400"], selfpromo: [$t("자체 홍보"), "#ffff00"], interaction: [$t("구독·좋아요 요청"), "#cc00ff"],
   intro: [$t("인트로"), "#00ffff"], outro: [$t("엔딩"), "#0202ed"], preview: [$t("미리보기·요약"), "#008fd6"],
-  music_offtopic: [$t("음악 아닌 부분"), "#ff9900"], filler: [$t("잡담"), "#7300ff"],
+  filler: [$t("잡담"), "#7300ff"],
 };
 export const HIGHLIGHT = "poi_highlight", HIGHLIGHT_COLOR = "#ff1684";
 const assets = new URL("./lib/sponsorblock/", import.meta.url).href;
 const guidelines = "https://wiki.sponsor.ajay.app/w/Guidelines";
 const action = (name, image, title) => `<button data-sb="${name}" title="${esc(title)}" aria-label="${esc(title)}">${icon(image)}</button>`;
+
+export function sponsorOptions() {
+  const hidden = settings.sponsorIgnore || [];
+  return Object.entries(SB_CATS).map(([k, [title, color]]) => {
+    const mode = sponsorMode(settings, k);
+    const choices = [["auto", $t("자동으로 건너뛰기")], ["ask", $t("건너뛰기 버튼")], ["off", $t("표시 안 함")]];
+    return `<label class="sx-cat"><i style="--c:${color};background:var(--c)"></i><span>${esc(title)}</span>
+      <select class="sx-in" data-sbcat="${k}">${choices.map(([v, t]) => `<option value="${v}"${v === mode ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+  }).join("") + `<label class="sx-cat"><input type="checkbox" data-highlight ${hidden.includes(HIGHLIGHT) ? "" : "checked"}><i style="--c:#ff1684">${icon("check", "sm")}</i><span>${$t("하이라이트로 건너뛰기 버튼")}</span></label>`;
+}
+
+export function applySponsorOption(t) {
+  const highlight = t.dataset.highlight != null;
+  const k = highlight ? HIGHLIGHT : t.dataset.sbcat;
+  if (!highlight && !Object.hasOwn(SB_CATS, k)) return false;
+  const mode = highlight ? (t.checked ? "ask" : "off") : t.value;
+  Object.assign(settings, sponsorChange(settings, k, mode));
+  return true;
+}
 
 export function sponsorButtons() {
   const button = (name, image, title, hidden = true) => `<button type="button" class="b-sb-${name}" title="${title}" aria-label="${title}" ${hidden ? "hidden" : 'aria-haspopup="dialog" aria-expanded="false"'}>
@@ -27,8 +47,9 @@ export function sponsorButtons() {
 
 // Reading segments shares only a hash prefix. A failed refresh must not erase a working list.
 export async function sponsorSegments(id, signal) {
-  const cats = Object.keys(SB_CATS).filter(c => c !== "filler" || settings.sponsorCats.includes(c));
-  const params = new URLSearchParams({ categories: JSON.stringify([...cats, HIGHLIGHT]), actionTypes: JSON.stringify(["skip", "poi"]) });
+  const cats = [...Object.keys(SB_CATS), HIGHLIGHT].filter(c => sponsorMode(settings, c) !== "off");
+  if (!cats.length) return [];
+  const params = new URLSearchParams({ categories: JSON.stringify(cats), actionTypes: JSON.stringify(["skip", "poi"]) });
   const r = await fetch(`https://sponsor.ajay.app/api/skipSegments/${sha256Prefix(id)}?${params}`,
     { signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-cache" });
   if (r.status === 404) return [];
@@ -36,6 +57,7 @@ export async function sponsorSegments(id, signal) {
   const hit = (await r.json()).find(x => x.videoID === id);
   const segments = [];
   for (const s of hit?.segments || []) {
+    if (!cats.includes(s.category)) continue;
     const point = s.actionType === "poi" && s.category === HIGHLIGHT;
     if (!point && (!Object.hasOwn(SB_CATS, s.category) || (s.actionType && s.actionType !== "skip"))) continue;
     const start = s.segment?.[0], end = point ? start : s.segment?.[1];
@@ -60,11 +82,16 @@ export class SponsorControls {
     bind("delete", () => this.clear());
     bind("cancel", () => this.clear());
     bind("upload", () => this.open("edit"));
+    // One choice can change both lists. Wait for both settings before refreshing.
+    let queued = false;
     addEventListener("settings", e => {
-      if (e.detail === "sponsor" || e.detail === "sponsorCats") {
+      if (queued || !["sponsor", "sponsorCats", "sponsorIgnore"].includes(e.detail)) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
         this.buttons();
         this.refresh();
-      }
+      });
     });
     addEventListener("incognito-change", () => {
       this.clear();
@@ -104,7 +131,7 @@ export class SponsorControls {
 
   apply() {
     const p = this.p;
-    p.segments = this.enabled ? this.all.filter(s => !this.hidden.has(s.uuid || s)) : [];
+    p.segments = this.enabled ? this.all.filter(s => !this.hidden.has(s.uuid || s) && sponsorMode(settings, s.cat) !== "off") : [];
     p.pendingSkip = null;
     p.q(".ytp-skipbtn").classList.remove("show");
     p.drawSegs();
@@ -232,11 +259,8 @@ export class SponsorControls {
     };
     if (page === "edit") { this.edit(body); return; }
     if (page === "options") {
-      body.innerHTML = `<strong>${l("Salto automatico", "Automatic skipping")}</strong>
-        <p>${l("Per le altre categorie comparirà il pulsante Salta.", "For other categories the Skip button will appear.")}</p>
-        ${Object.entries(SB_CATS).map(([key, [title, color]]) => `<label class="sb-toggle"><i style="background:${color}"></i>${esc(title)}
-          <input type="checkbox" class="sw" value="${key}" ${settings.sponsorCats.includes(key) ? "checked" : ""}></label>`).join("")}`;
-      body.onchange = () => { settings.sponsorCats = Array.from(body.querySelectorAll("input:checked"), el => el.value); };
+      body.innerHTML = `<div class="sx-cats">${sponsorOptions()}</div>`;
+      body.onchange = e => applySponsorOption(e.target);
       return;
     }
     const d = this.draft;

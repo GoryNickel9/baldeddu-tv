@@ -99,7 +99,6 @@ private fun tvTabs(app: AppState): List<TvTab> {
         add(TvTab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions))
         add(TvTab(Screen.Library, tr("Library"), Sym.VideoLibrary))
         if (!calm) {
-            if (app.showMusic) add(TvTab(Screen.Music, tr("Music"), Sym.Music))
             add(TvTab(Screen.Topic("Live"), tr("Live"), Sym.LiveTv))
             add(TvTab(Screen.Topic("Gaming"), tr("Gaming"), Sym.Gaming))
             add(TvTab(Screen.Topic("News"), tr("News"), Sym.News))
@@ -212,12 +211,6 @@ fun TvApp(app: AppState) {
                         Screen.Downloads -> TvPage(tr("Downloads")) { DownloadsScreen(app) }
                         is Screen.Topic -> TopicScreen(app, cur.key)
                         is Screen.Watch -> {}
-                        Screen.Music -> TvPage(tr("Music")) { MusicScreen(app) }
-                        Screen.MusicSearch -> TvPage(tr("Music")) { MusicScreen(app, searchPage = true) }
-                        Screen.MusicLibrary -> TvPage(tr("Library")) { MusicLibraryScreen(app) }
-                        Screen.NowPlaying -> TvPage(null) { NowPlayingScreen(app) }
-                        is Screen.Album -> TvPage(null) { AlbumScreen(app, cur.id, cur.title) }
-                        is Screen.Artist -> TvPage(null) { ArtistScreen(app, cur.id, cur.name) }
                         is Screen.SettingsPage -> TvPage(catTitleOf(cur.key)) { SettingsPageScreen(app, cur.key) }
                         Screen.Stats -> TvPage(daText("Statistiche", "Statistics")) { StatsScreen(app) }
                         Screen.Recommended -> TvPage(tr("Recommended for you")) { TvRecommended(app) }

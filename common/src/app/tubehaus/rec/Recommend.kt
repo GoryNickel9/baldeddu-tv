@@ -579,7 +579,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
 
     /** Starter topics for an empty profile. */
     val topics = listOf(
-        "Music", "Gaming", "News", "Science", "Technology", "Cooking", "Travel", "Sports", "Comedy",
+        "Gaming", "News", "Science", "Technology", "Cooking", "Travel", "Sports", "Comedy",
         "Movies", "Podcasts", "Documentaries", "Fitness", "Art", "Nature", "Cars", "Anime", "Education", "DIY", "Finance",
     )
 

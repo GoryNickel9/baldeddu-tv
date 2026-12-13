@@ -47,7 +47,7 @@ class MacMediaControls(private val app: AppState, private val dir: File) {
         val pb = app.playback
         app.scope.launch {
             // the video's own words come in after the stream (details), so they are watched too
-            val what = snapshotFlow { listOf(pb.video, pb.song, pb.music, pb.details) }
+            val what = snapshotFlow { listOf(pb.video, pb.details) }
             combine(app.player.state, what) { s, _ -> s }.collect { show(it) }
         }
     }
@@ -88,10 +88,9 @@ class MacMediaControls(private val app: AppState, private val dir: File) {
             toldKey = null
             return
         }
-        val song = pb.song
-        val title = song?.title ?: pb.details?.title?.ifEmpty { null } ?: v.title
-        val artist = song?.artist ?: pb.details?.author?.ifEmpty { null } ?: v.author
-        val art = song?.art?.ifEmpty { null } ?: if (app.store.settings.value.hideThumbs) "" else v.thumbHigh
+        val title = pb.details?.title?.ifEmpty { null } ?: v.title
+        val artist = pb.details?.author?.ifEmpty { null } ?: v.author
+        val art = if (app.store.settings.value.hideThumbs) "" else v.thumbHigh
         val rate = if (s.playing) s.speed.toDouble() else 0.0
         val key = listOf(v.id, title, artist, art, rate, s.durationMs)
         val now = System.currentTimeMillis()

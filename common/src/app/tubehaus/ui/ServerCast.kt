@@ -104,7 +104,7 @@ class ServerCast(private val app: AppState) {
         while (true) {
             delay(2000)
             val (base, headers) = app.sync.endpoint() ?: continue
-            val v = app.playback.video?.takeIf { !app.playback.music }
+            val v = app.playback.video
             val st = app.player.state.value
             val body = buildJsonObject {
                 put("id", app.near.myId())

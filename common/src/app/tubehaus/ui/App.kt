@@ -304,7 +304,6 @@ internal fun tabs(app: AppState, phone: Boolean): List<Tab> {
         if (app.store.settings.value.homeOff && !phone) null else Tab(Screen.Home, tr("Home"), Sym.Home.fill, Sym.Home.outline),
         if (app.noShorts) null else Tab(Screen.Shorts, tr("Shorts"), Sym.Bolt.fill, Sym.Bolt.outline),
         Tab(Screen.Subs, tr("Subscriptions"), Sym.Subscriptions.fill, Sym.Subscriptions.outline),
-        if (!app.showMusic) null else Tab(Screen.Music, tr("Music"), Sym.Music.fill, Sym.Music.outline),
         Tab(Screen.Library, tr("Library"), Sym.VideoLibrary.fill, Sym.VideoLibrary.outline),
     )
 }
@@ -320,7 +319,7 @@ internal fun Shell(app: AppState) {
     val wasWatch = remember { mutableStateOf(false) }
     LaunchedEffect(now) {
         val w = now is Screen.Watch
-        if (wasWatch.value && !w && now !is Screen.NowPlaying && !app.platform.touch) when (app.store.settings.value.leaveVideo) {
+        if (wasWatch.value && !w && !app.platform.touch) when (app.store.settings.value.leaveVideo) {
             1 -> app.player.pause()
             2 -> app.playback.close()
         }
@@ -329,18 +328,17 @@ internal fun Shell(app: AppState) {
     // phones: the video page is a sheet over the page it was opened from, which stays put under it
     // and is what the rest of the shell lays out (WatchSheet)
     val miniFloat = app.store.settings.state.collectAsState().value.miniFloat
-    val sheet = compact && app.platform.touch && !app.platform.tv && app.playback.video != null && app.playback.song == null && !miniFloat
+    val sheet = compact && app.platform.touch && !app.platform.tv && app.playback.video != null && !miniFloat
     val shortsOver = compact && app.platform.touch && !app.platform.tv && now is Screen.Shorts && app.stack.size > 1
     val cur = if (sheet && now is Screen.Watch || shortsOver) app.stack.lastOrNull { it !is Screen.Watch && it != now } ?: Screen.Home else now
     val depth = app.stack.lastIndexOf(cur) + 1
     var barPx by remember { mutableStateOf(0) }
     // the video page keeps the top bar too (not on a TV, where the picture takes the whole screen)
     // a computer keeps it on the search page too: its search box is the one in the bar, as on YouTube's website
-    val showTop = (cur !is Screen.Watch || !app.platform.tv) && cur !is Screen.Shorts && (cur !is Screen.Search || app.desk) && cur !is Screen.NowPlaying
+    val showTop = (cur !is Screen.Watch || !app.platform.tv) && cur !is Screen.Shorts && (cur !is Screen.Search || app.desk)
     // the desktop: while you browse, the video keeps playing in a small window at the bottom right
     // phones and tablets too, with Settings → Floating mini player (the video alone, over the page, as YouTube's)
-    // music keeps its bar at the bottom: a song has no picture worth floating
-    val floating = (!app.platform.touch && !app.platform.tv) || (app.platform.touch && !app.platform.tv && miniFloat && app.playback.song == null)
+    val floating = (!app.platform.touch && !app.platform.tv) || (app.platform.touch && !app.platform.tv && miniFloat)
     // dragged with the mouse: how far from that corner it was moved, kept inside the window
     var floatAt by remember { mutableStateOf(Offset.Zero) }
     var floatArea by remember { mutableStateOf(IntSize.Zero) }
@@ -452,13 +450,13 @@ internal fun Shell(app: AppState) {
                 // the mini player rises from the bottom edge and sinks back into it (phones, tablets, TVs;
                 // the desktop has a floating one with the picture, below)
                 AnimatedVisibility(
-                    app.playback.video != null && cur !is Screen.Watch && cur !is Screen.Shorts && cur !is Screen.NowPlaying && !floating && !sheet,
+                    app.playback.video != null && cur !is Screen.Watch && cur !is Screen.Shorts && !floating && !sheet,
                     enter = slideInVertically(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it } + fadeIn(tween(Motion.SHORT)),
                     exit = slideOutVertically(tween(Motion.SHORT, easing = Motion.emphasizedOut)) { it } + fadeOut(tween(Motion.SHORT)),
                 ) { MiniPlayer(app) }
                 // the sheet's mini player sits here, over this room
                 if (sheet && cur !is Screen.Shorts) Spacer(Modifier.height(66.dp))
-                val barOn = (compact || mid) && cur !is Screen.Watch && cur !is Screen.NowPlaying
+                val barOn = (compact || mid) && cur !is Screen.Watch
                 Box(Modifier.onSizeChanged { barPx = it.height }) {
                     if (barOn) androidx.compose.animation.AnimatedVisibility(navShown || !autoHide, enter = expandVertically(), exit = shrinkVertically()) {
                         PhoneBar(app, root)
@@ -467,7 +465,7 @@ internal fun Shell(app: AppState) {
                 // no tab bar under it (scrolled away, or a tablet's side menu): the mini player and the page stop above
                 // Android's three buttons instead of under them (a swipe bar is thin, the buttons aren't). The video
                 // and Now playing pages keep clear of them by themselves
-                if (!(barOn && (navShown || !autoHide)) && cur !is Screen.Watch && cur !is Screen.NowPlaying)
+                if (!(barOn && (navShown || !autoHide)) && cur !is Screen.Watch)
                     Spacer(Modifier.windowInsetsBottomHeight(androidx.compose.foundation.layout.WindowInsets.navigationBars))
             }
         },
@@ -550,8 +548,7 @@ internal fun Shell(app: AppState) {
                       val rest = 1f - shown.value
                       alpha = shown.value
                       when (move) {
-                          // the music player rises from the mini player, as a sheet
-                          1 -> if (cur is Screen.NowPlaying) translationY = rest * 72.dp.toPx() else translationX += rest * 40.dp.toPx()
+                          1 -> translationX += rest * 40.dp.toPx()
                           -1 -> translationX += -rest * 24.dp.toPx()
                           // a tab: the page rises in a little, as on the web
                           else -> translationY = rest * 10.dp.toPx()
@@ -576,12 +573,6 @@ internal fun Shell(app: AppState) {
                         is Screen.Local -> LocalListScreen(app, cur.key)
                         Screen.Downloads -> DownloadsScreen(app)
                         is Screen.Topic -> TopicScreen(app, cur.key)
-                        Screen.Music -> MusicScreen(app)
-                        Screen.MusicSearch -> MusicScreen(app, searchPage = true)
-                        Screen.MusicLibrary -> MusicLibraryScreen(app)
-                        Screen.NowPlaying -> NowPlayingScreen(app)
-                        is Screen.Album -> AlbumScreen(app, cur.id, cur.title)
-                        is Screen.Artist -> ArtistScreen(app, cur.id, cur.name)
                         is Screen.SettingsPage -> SettingsPageScreen(app, cur.key)
                         Screen.Stats -> StatsScreen(app)
                         Screen.Recommended -> HomeScreen(app)
@@ -592,7 +583,7 @@ internal fun Shell(app: AppState) {
                 }
                 // the plain one: inside a Box that sits in a Column, the Column version would be picked
                 androidx.compose.animation.AnimatedVisibility(
-                    floating && app.playback.video != null && cur !is Screen.Watch && cur !is Screen.Shorts && cur !is Screen.NowPlaying,
+                    floating && app.playback.video != null && cur !is Screen.Watch && cur !is Screen.Shorts,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).offset { IntOffset(floatAt.x.roundToInt(), floatAt.y.roundToInt()) },
                     enter = fadeIn(tween(Motion.MEDIUM)) + scaleIn(tween(Motion.MEDIUM, easing = Motion.emphasizedIn), initialScale = 0.9f),
                     exit = fadeOut(tween(Motion.SHORT)) + scaleOut(tween(Motion.SHORT), targetScale = 0.9f),
@@ -636,7 +627,7 @@ internal fun Modifier.edgeSwipe(move: (Float) -> Unit, end: (go: Boolean) -> Uni
     }
 }
 
-/** whether this tab is the open one: Home also for the pages of the top tabs that sit under it (Music, Live; Subscriptions on phones) */
+/** whether this tab is the open one: Home also for the pages of the top tabs that sit under it (Live; Subscriptions on phones) */
 private fun Screen.lit(root: Screen?): Boolean = when {
     root == null -> false
     this == Screen.Home -> root == Screen.Home || (root is Screen.Topic && root.key in TOP_TOPICS)
@@ -644,23 +635,9 @@ private fun Screen.lit(root: Screen?): Boolean = when {
 }
 
 /**
- * The tabs that open up from a tab of the phone's bottom bar, as in Toss: tapping Music turns the bar
- * into a back button and Music's own pages (home, search, library), and the back button brings the tabs back.
- */
-@Composable
-private fun subTabs(app: AppState, root: Screen?): List<Tab>? = when (root) {
-    Screen.Music -> listOf(
-        Tab(Screen.Music, tr("Music home"), Sym.Home.fill, Sym.Home.outline),
-        Tab(Screen.MusicSearch, tr("Search"), Sym.Search.fill, Sym.Search.outline),
-        Tab(Screen.MusicLibrary, tr("Library"), Sym.QueueMusic.fill, Sym.QueueMusic.outline),
-    )
-    else -> null
-}
-
-/**
  * The phone's bottom bar as the web app 1.0 draws it: no line on top, the icons and small labels close
  * together, the open one filled in a soft teal pill that pops in. Subscriptions lights Home, as it is one
- * of Home's top tabs here. A tab with pages of its own (Music) opens up into them, see [subTabs].
+ * of Home's top tabs here.
  */
 /** the phone's floating tab bar: its distance from the screen's sides and its roundness (the mini player keeps the same sides) */
 internal val BAR_SIDE = 12.dp
@@ -669,9 +646,6 @@ internal val BAR_R = 31.dp
 @Composable
 private fun PhoneBar(app: AppState, root: Screen?) {
     val c = MaterialTheme.colorScheme
-    val sub = subTabs(app, root)
-    // the page of the opened-up tab that is in front (the tab itself when nothing is on top of it)
-    val top = app.stack.lastOrNull { s -> sub?.any { it.screen == s } == true } ?: root
     // a capsule floating over the bottom edge (Android and iPhone alike), a shade lighter than the page with a
     // hairline round it; the mini player above it has the same sides and colour, so the two read as one
     val apple = app.platform.name == "ios"
@@ -689,40 +663,12 @@ private fun PhoneBar(app: AppState, root: Screen?) {
                 .border(0.5.dp, c.outlineVariant.copy(alpha = 0.45f), shape)
                 .padding(horizontal = 4.dp),
         ) {
-            // opening up slides the pages in from the right over the tabs; the back button slides them out again
-            androidx.compose.animation.AnimatedContent(
-                targetState = sub != null,
-                transitionSpec = {
-                    val dir = if (targetState) 1 else -1
-                    (androidx.compose.animation.slideInHorizontally(tween(Motion.MEDIUM, easing = Motion.emphasizedIn)) { it * dir / 3 } + fadeIn(tween(Motion.MEDIUM)))
-                        .togetherWith(androidx.compose.animation.slideOutHorizontally(tween(Motion.SHORT, easing = Motion.emphasizedOut)) { -it * dir / 3 } + fadeOut(tween(Motion.SHORT)))
-                },
-                modifier = Modifier.fillMaxSize(),
-                label = "bar",
-            ) { open ->
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    if (open && sub != null) {
-                        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                        val firstTab = tabs(app, phone = true).first().screen
-                        // the round back button at the left end, as Toss's
-                        Box(
-                            Modifier.padding(start = 8.dp, end = 4.dp).size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(c.onSurface.copy(alpha = 0.08f))
-                                .clickable(role = Role.Button, onClickLabel = tr("Back")) {
-                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
-                                    app.go(firstTab)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Sym.ArrowBack.outline, tr("Back"), Modifier.size(22.dp), tint = c.onSurface) }
-                        for (t in sub) BarTab(t, sel = t.screen == top) { app.goUnder(root!!, t.screen) }
-                    } else {
                         for (t in tabs(app, phone = true)) {
                             val sel = t.screen.lit(root)
                             BarTab(t, sel) { app.go(t.screen) }
                         }
-                    }
                 }
-            }
         }
         }
     }

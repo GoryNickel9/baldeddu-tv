@@ -207,7 +207,7 @@ internal class AccountActivity(private val app: AppState) {
     fun start(v: Video, kind: String) {
         stop()
         val owner = active() ?: return
-        val impression = owner.home.playback(v.id, Sys.nowMs()).takeIf { kind != "music" }
+        val impression = owner.home.playback(v.id, Sys.nowMs())
         playback = ActivityPlayback(v, kind) {
             submit(owner, if (impression == null) it else JsonObject(it + ("impression" to JsonPrimitive(impression))))
         }

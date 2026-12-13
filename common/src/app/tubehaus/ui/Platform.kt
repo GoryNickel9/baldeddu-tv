@@ -208,7 +208,6 @@ data class PlayOptions(
     val standbyTranslate: String? = null,
     val loop: Boolean = false,
     val volume: Float = 1f,
-    /** music: only the sound is downloaded and played (the picture is a cover drawn by the app) */
     val audioOnly: Boolean = false,
     /** the video codec to prefer where there is a choice: "" automatic, "h264", "vp9", "av1" */
     val codec: String = "",
@@ -217,10 +216,7 @@ data class PlayOptions(
     /** for the system media controls */
     val title: String = "",
     val artist: String = "",
-    val album: String = "",
     val artwork: String = "",
-    /** true when playing a song from Music (clean song metadata, music media type and audio attributes) */
-    val music: Boolean = false,
 )
 
 interface VideoPlayer {

@@ -209,7 +209,7 @@ Tiêu đề và hình thu nhỏ của [DeArrow](https://dearrow.ajay.app) do con
 <details>
 <summary><b>Mọi thứ khác nó làm được</b></summary>
 
-- Giao diện YouTube xuyên suốt: trang chủ, tìm kiếm, kênh, danh sách phát, đăng ký kênh, lịch sử, thư viện, thịnh hành, và các trang chủ đề của chính YouTube (Music, Live, News, Gaming, Sports, Learning, Fashion & beauty) theo từng kệ
+- Giao diện YouTube xuyên suốt: trang chủ, tìm kiếm, kênh, danh sách phát, đăng ký kênh, lịch sử, thư viện, thịnh hành, và các trang chủ đề của chính YouTube (Live, News, Gaming, Sports, Learning, Fashion & beauty) theo từng kệ
 - Một trình phát trên [Shaka Player](https://github.com/shaka-project/shaka-player) (DASH/HLS): chương, xem trước khi tua bằng storyboard, sóng **"Most replayed"** trên thanh tiến trình, tốc độ, hẹn giờ tắt, thống kê, trình phát mini, chế độ rạp hát và ambient, Media Session (màn hình khóa và phím Bluetooth)
 - Một thư viện cho mọi thiết bị: đăng ký kênh với nguồn cấp dựa trên RSS, lịch sử xem, vị trí xem tiếp, Watch Later, lượt thích, danh sách phát
 - Bình luận, bản ghi lời thoại, thời gian đăng tải chính xác khi di chuột

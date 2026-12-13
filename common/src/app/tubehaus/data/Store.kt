@@ -170,14 +170,12 @@ class Store(dir: Path) {
     val avatars = JsonFile(dir / "avatars.json", MapSerializer(String.serializer(), String.serializer()), emptyMap(), scope)
     init { retireLocalCounters(dir, Sys.today()) }
     internal val reminders = JsonFile(dir / REMINDER_FILE, ReminderState.serializer(), ReminderState(), scope)
-    /** the music tab's recent songs, searches and pages */
-    val music = JsonFile(dir / "music.json", MusicData.serializer(), MusicData(), scope)
     val people = JsonFile(dir / "people.json", People.serializer(), People(), scope)
     private val base = dir
     /** what each person has of their own; the channel pictures stay shared */
     private val own get() = listOf(lib to "library.json", taste to "taste.json", settings to "settings.json", profiles to "profiles.json",
         queue to "sync-queue.json", reminders to REMINDER_FILE, statsDevices to "stats-devices.json",
-        music to "music.json", ownTaste to "taste-own.json")
+        ownTaste to "taste-own.json")
     private fun folder(id: String) = base / "people" / id
 
     init { filterStoredInterests(); expireKidsLimit() }
@@ -247,7 +245,7 @@ class Store(dir: Path) {
 
     fun flush() {
         lib.flushNow(); taste.flushNow(); settings.flushNow(); profiles.flushNow(); queue.flushNow(); avatars.flushNow()
-        reminders.flushNow(); statsDevices.flushNow(); music.flushNow(); ownTaste.flushNow()
+        reminders.flushNow(); statsDevices.flushNow(); ownTaste.flushNow()
     }
 
     companion object {
@@ -265,67 +263,6 @@ class Store(dir: Path) {
     }
 
     private fun JsonObjectBuilder.video(m: Meta) = put("video", storeJson.encodeToJsonElement(Meta.serializer(), m))
-
-    // ---------------------------------------------------------- music
-    fun rememberSong(m: SongMeta) {
-        if (noHistory) return
-        music.update { it.copy(recent = (listOf(m) + it.recent.filter { r -> r.id != m.id }).take(200)) }
-        push("/yt/mstate") { put("k", "recent"); put("item", songJson(m)) }
-    }
-
-    fun setLastWasMusic(on: Boolean) {
-        if (music.value.lastWasMusic != on) music.update { it.copy(lastWasMusic = on) }
-    }
-
-    // the music tab's lists on the server (the web's shape: an opened page's "sub", a search as {id})
-    private fun songJson(m: SongMeta) = storeJson.encodeToJsonElement(SongMeta.serializer(), m)
-    private fun cardJson(c: CardMeta) = buildJsonObject { put("id", c.id); put("title", c.title); put("sub", c.subtitle); put("art", c.art); put("kind", c.kind) }
-
-    /** the server's music lists (from ServerSync), in place of this device's */
-    fun takeServerMusic(o: kotlinx.serialization.json.JsonObject) {
-        fun arr(k: String) = (o[k] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? kotlinx.serialization.json.JsonObject }
-        fun str(x: kotlinx.serialization.json.JsonObject, k: String) = (x[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull.orEmpty()
-        val songs = { k: String -> arr(k).mapNotNull { x -> runCatching { storeJson.decodeFromJsonElement(SongMeta.serializer(), x) }.getOrNull() } }
-        music.update { it.copy(
-            recent = songs("recent"), liked = songs("likes"),
-            opened = arr("opened").map { x -> CardMeta(str(x, "id"), str(x, "title"), str(x, "sub"), str(x, "art"), str(x, "kind")) }.filter { c -> c.id.isNotEmpty() },
-            searches = arr("searches").map { x -> str(x, "id") }.filter { t -> t.isNotEmpty() },
-        ) }
-    }
-
-    /** this device's music lists, for the first sync with a server (it keeps its own first) */
-    fun musicLists() = buildJsonObject {
-        val m = music.value
-        put("lists", buildJsonObject {
-            put("recent", kotlinx.serialization.json.JsonArray(m.recent.map { songJson(it) }))
-            put("likes", kotlinx.serialization.json.JsonArray(m.liked.map { songJson(it) }))
-            put("opened", kotlinx.serialization.json.JsonArray(m.opened.map { cardJson(it) }))
-            put("searches", kotlinx.serialization.json.JsonArray(m.searches.map { buildJsonObject { put("id", it) } }))
-        })
-    }
-
-    fun rememberMusicSearch(q: String) {
-        val t = q.trim()
-        if (t.isEmpty() || noHistory) return
-        music.update { it.copy(searches = (listOf(t) + it.searches.filter { s -> !s.equals(t, true) }).take(20)) }
-        push("/yt/mstate") { put("k", "searches"); put("item", buildJsonObject { put("id", t) }) }
-    }
-
-    fun rememberCard(c: CardMeta) {
-        if (noHistory) return
-        music.update { it.copy(opened = (listOf(c) + it.opened.filter { o -> o.id != c.id }).take(40)) }
-        push("/yt/mstate") { put("k", "opened"); put("item", cardJson(c)) }
-    }
-
-    /** a song saved for offline in the music tab (or no more) */
-    fun songSaved(m: SongMeta, on: Boolean) {
-        music.update { it.copy(saved = (if (on) listOf(m) else emptyList()) + it.saved.filter { l -> l.id != m.id }) }
-    }
-
-    fun likeSong(m: SongMeta, on: Boolean) {
-        music.update { it.copy(liked = (if (on) listOf(m) else emptyList()) + it.liked.filter { l -> l.id != m.id }) }
-        push("/yt/mstate") { put("k", "likes"); if (on) put("item", songJson(m)) else put("drop", m.id) }
-    }
 
     // ---------------------------------------------------------- subscriptions
     fun isSubbed(cid: String) = cid in lib.value.subs
@@ -453,16 +390,15 @@ class Store(dir: Path) {
         lib.update { it.copy(hist = emptyList(), pos = emptyMap()) }
         if (settings.value.profile.isEmpty()) push("/yt/hist/del") { put("all", true) }
         // The parental limit survives clearing the watch history.
-        music.update { it.copy(recent = emptyList(), searches = emptyList()) }
     }
 
     /**
-     * Everything this person has here, gone: subscriptions, history, lists, what was learned, music and settings
+     * Everything this person has here, gone: subscriptions, history, lists, what was learned, and settings
      * (the language, region and look stay). Only on this device: a connected server keeps its copy.
      */
     fun eraseAll() {
         val keep = settings.value.let { Triple(it.lang, it.region, it.dark) }
-        for (f in listOf(lib, taste, profiles, ownTaste, queue, reminders, statsDevices, music, avatars, settings)) f.reset()
+        for (f in listOf(lib, taste, profiles, ownTaste, queue, reminders, statsDevices, avatars, settings)) f.reset()
         settings.update { it.copy(lang = keep.first, region = keep.second, dark = keep.third) }
         settings.flushNow()
     }
@@ -499,10 +435,10 @@ class Store(dir: Path) {
         }
     }
 
-    fun newPlaylist(title: String, first: Video?, music: Boolean = false): String {
+    fun newPlaylist(title: String, first: Video?): String {
         val id = "HP" + Random.nextBytes(8).hex()
-        lib.update { it.copy(playlists = it.playlists + (id to PlaylistData(title.take(150), listOfNotNull(first?.meta()), now(), music))) }
-        push("/yt/pl/new") { put("id", id); put("title", title.take(150)); if (music) put("music", true); first?.let { video(it.meta()) } }
+        lib.update { it.copy(playlists = it.playlists + (id to PlaylistData(title.take(150), listOfNotNull(first?.meta()), now()))) }
+        push("/yt/pl/new") { put("id", id); put("title", title.take(150)); first?.let { video(it.meta()) } }
         return id
     }
 

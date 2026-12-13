@@ -92,7 +92,7 @@ private class MenuEntry(val label: String, val icon: androidx.compose.ui.graphic
 private fun videoMenuEntries(v: Video, app: AppState, extra: List<Pair<String, () -> Unit>>, inWl: Boolean, watched: Boolean, own: Boolean, pickList: () -> Unit): List<MenuEntry> = buildList {
     // while a video plays: line this one up after it (#59)
     val pb = app.playback
-    if (pb.video != null && !pb.music && pb.video?.id != v.id) {
+    if (pb.video != null && pb.video?.id != v.id) {
         add(MenuEntry(tr("Play next"), Sym.SkipNext.outline) { pb.queueNext(v); app.toast(tr("Plays next")) })
         add(MenuEntry(tr("Add to queue"), Sym.QueueMusic.outline) { pb.queueAdd(v); app.toast(tr("Added to the queue")) })
     }

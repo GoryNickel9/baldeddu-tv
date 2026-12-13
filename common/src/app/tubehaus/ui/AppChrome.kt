@@ -201,7 +201,7 @@ internal fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = 
             if (!app.platform.tv && (!LocalCompact.current || app.store.people.state.collectAsState().value.names.size > 1)) PersonButton(app)
             if (LocalCompact.current || (onMenu != null && app.store.settings.value.railCollapsed && !app.desk)) IconButton(onClick = { app.go(Screen.Settings) }) { Icon(Sym.Settings.outline, tr("Settings")) }
         }
-        // every device: Home, Subscriptions, Music, Live and More under the logo, on those pages themselves
+        // every device: Home, Subscriptions, Live and More under the logo, on those pages themselves
         // with the side menu they sit beside it instead, over the page (Shell); a phone's Subscriptions is a bottom tab of its own
         if (tabs && depth == 1 && page.underHome() && !(LocalCompact.current && page == Screen.Subs)) TopTabs(app)
     }

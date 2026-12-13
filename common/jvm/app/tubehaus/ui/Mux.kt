@@ -22,7 +22,7 @@ object Mux {
         if (MuxIndex.ensure(out) && out.parentFile?.name == out.nameWithoutExtension) runCatching { File(out.parentFile, ".seekable").createNewFile() }
     }
 
-    /** one track alone (a song's sound) as an ordinary MP4: the index at the front, the samples after it */
+    /** a standalone audio track as an ordinary MP4: the index at the front, the samples after it */
     fun single(input: File, out: File) {
         val tmp = File(out.path + ".part")
         try {

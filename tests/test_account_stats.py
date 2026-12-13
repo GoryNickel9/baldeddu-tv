@@ -70,7 +70,7 @@ class AccountStatistics(unittest.TestCase):
         for _ in range(2):
             self.assertEqual(today(self.send(event, batch="browser-retry-001", device="a" * 32)),
                              ("2024-02-29", 25))
-        other = self.send({"kind": "music", "seconds": 45}, {"kind": "shorts", "seconds": 6},
+        other = self.send({"kind": "video", "seconds": 45}, {"kind": "shorts", "seconds": 6},
                           device="b" * 32, name="Android")
         self.assertEqual(today(other), ("2024-02-29", 76))
         self.assertEqual(today(self.read(control="1", device="a" * 32)), today(other))
@@ -144,10 +144,10 @@ class AccountStatistics(unittest.TestCase):
         self.send({"kind": "video", "seconds": 5}, device=device)
         self.assertEqual(self.read(device=device)["totals"]["sessions"], 2)
         self.at("2024-03-01")
-        self.send({"kind": "music", "seconds": 22}, device=device)
+        self.send({"kind": "video", "seconds": 22}, device=device)
         daily = self.read(device=device, period="today")
         self.assertEqual(daily["previous"]["seconds"], 10)
-        self.assertEqual(daily["totals"]["music"], 22)
+        self.assertEqual(daily["totals"]["video"], 22)
         self.assertEqual(self.read(device=device, period="all")["totals"]["seconds"], 32)
         ts._req.user = "bob"
         self.assertEqual(self.read()["devices"], [])
@@ -187,7 +187,7 @@ class AccountStatistics(unittest.TestCase):
             db.execute("DROP TABLE video_plays")
         self.assertEqual(self.read()["channels"], [])
         self.send(dict(video, kind="shorts", seconds=200), device=phone)
-        self.send(dict(video, kind="music", channel=b), device=tablet)
+        self.send(dict(video, kind="shorts", channel=b), device=tablet)
         self.send(video, device=phone)
         self.send(video, device=tablet)
         self.send(video)
@@ -321,8 +321,8 @@ class AccountStatistics(unittest.TestCase):
         self.assertEqual(self.read(account="alice")["totals"]["seconds"], 0)
         self.assertEqual(ts.account_stats_post({"account": "alice", "enabled": True})[0], 403)
         self.assertEqual(ts.account_stats_post({"account": "alice", "batch": batch,
-                                                "events": [{"kind": "music", "seconds": 9}]})[0], 403)
-        self.send({"kind": "music", "seconds": 9}, batch=batch)
+                                                "events": [{"kind": "video", "seconds": 9}]})[0], 403)
+        self.send({"kind": "video", "seconds": 9}, batch=batch)
         self.assertEqual(self.read()["totals"]["seconds"], 9)
         ts._req.user = "alice"
         self.assertFalse(self.read()["enabled"])
@@ -373,7 +373,7 @@ class AccountStatistics(unittest.TestCase):
         ]
         for _ in range(3):
             self.send(*events, batch="browser-retry-001")
-        self.send({"kind": "music", "seconds": 90, "views": 1},
+        self.send({"kind": "video", "seconds": 90, "views": 1},
                   {"kind": "shorts", "seconds": 3, "views": 1, "skipped": 1},
                   {"kind": "home", "shown": 1, "source": "interests", "repeat": 1},
                   {"kind": "home", "opened": 1, "source": "explore"},
@@ -381,7 +381,7 @@ class AccountStatistics(unittest.TestCase):
                   {"kind": "home", "shown": 1, "source": "related"},
                   {"kind": "home", "shown": 1, "source": "explore"}, batch="android-new-0001")
         totals = self.read()["totals"]
-        expected = dict(video=300, music=90, shorts=3, seconds=393, views=3, shortViews=1, skipped=1,
+        expected = dict(video=390, shorts=3, seconds=393, views=3, shortViews=1, skipped=1,
                         sessions=1, finished=1, attempts=1, titles=1, images=1, sponsor=35, shown=5,
                         opened=2, ignored=3, repeat=1, subscriptions=1, interests=1, discovery=1,
                         related=1, explore=1)
@@ -390,17 +390,32 @@ class AccountStatistics(unittest.TestCase):
         self.send(*events, batch="browser-retry-001")
         self.assertEqual(self.read()["totals"], totals)
 
+    def test_legacy_required_media_column_keeps_old_rows_writable(self):
+        device = "a" * 32
+        self.send({"kind": "video", "seconds": 2}, device=device)
+        path = os.path.join(ts._udir("alice"), "statistics.sqlite3")
+        with closing(sqlite3.connect(path)) as db, db:
+            for table in ("hourly", "device_hourly"):
+                db.execute(f"DELETE FROM {table}")
+                db.execute(f"ALTER TABLE {table} ADD COLUMN music INTEGER NOT NULL")
+        self.send({"kind": "video", "seconds": 7}, device=device)
+        self.send({"kind": "shorts", "seconds": 5}, device=device)
+        for args in ({}, {"device": device}):
+            totals = self.read(**args)["totals"]
+            self.assertEqual(totals["seconds"], 12)
+            self.assertNotIn("music", totals)
+
     def test_session_gap_uses_playback_and_ignores_retries(self):
         now = self.clock.time.return_value
         self.send({"kind": "home", "shown": 1})
         self.assertEqual(self.read()["totals"]["sessions"], 0)
         self.send({"kind": "video", "views": 1})
         self.clock.time.return_value = now + 1799
-        self.send({"kind": "music", "seconds": 30}, batch="same-audio-00001")
+        self.send({"kind": "video", "seconds": 30}, batch="same-audio-00001")
         self.assertEqual(self.read()["totals"]["sessions"], 1)
         self.clock.time.return_value += 900
         self.send({"kind": "features", "titles": 1})
-        self.send({"kind": "music", "seconds": 30}, batch="same-audio-00001")
+        self.send({"kind": "video", "seconds": 30}, batch="same-audio-00001")
         self.clock.time.return_value += 900
         self.send({"kind": "shorts", "views": 1})
         self.assertEqual(self.read()["totals"]["sessions"], 2)
@@ -412,7 +427,7 @@ class AccountStatistics(unittest.TestCase):
         ts.jsave(ts._ytlib_file(), {"subs": {a: {"name": "First"}}})
         self.at("2024-02-29")
         self.send({"kind": "video", "channel": a, "name": "Renamed", "seconds": 50, "views": 1},
-                  {"kind": "music", "channel": a, "seconds": 15, "views": 1},
+                  {"kind": "shorts", "channel": a, "seconds": 15, "views": 1},
                   {"kind": "shorts", "channel": b, "seconds": 26, "views": 1},
                   {"kind": "video", "seconds": 10})
         data = self.read(period="today")
@@ -457,7 +472,7 @@ class AccountStatistics(unittest.TestCase):
         self.at("2024-03-31", hour=23)
         self.send({"kind": "video", "seconds": 11})
         self.at("2024-04-01", hour=0)
-        self.send({"kind": "music", "seconds": 13})
+        self.send({"kind": "video", "seconds": 13})
         today = self.read(period="today")
         self.assertEqual(today["previous"]["seconds"], 11)
         self.assertEqual(today["hours"][0], 13)

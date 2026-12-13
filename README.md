@@ -64,7 +64,7 @@ Baldeddu TV and TubeHaus can be installed side by side. They keep separate local
 - **Subscriptions** lists regular uploads in chronological order. Shorts have their own feed. Use channel groups to narrow the Home feed.
 - **Playlists** can be edited while a video plays. Click the trash icon on the web or tap **×** on Android to remove a video from Watch Later, Liked videos or a playlist you own. The current video keeps playing. Removing a video from Liked videos also removes the like.
 - **Related videos** lists up to 50 distinct videos per watch page on the web, including results loaded as you scroll.
-- **SponsorBlock** opens from the shield marked **i** immediately before Autoplay in the web player. Review existing segments, change automatic skipping by category or mark a new segment. On Android, use the SponsorBlock action below the video. Preview your selection before confirming a submission.
+- **SponsorBlock** opens from the shield marked **i** immediately before Autoplay in the web player. Review existing segments, choose automatic skipping, a manual button or no action for each category or mark a new segment. On Android, use the SponsorBlock action below the video. Preview your selection before confirming a submission.
 - **DeArrow** lets you compare community titles and thumbnails with the originals. You can enable titles and thumbnails separately or set exceptions for individual channels.
 
 In the web profile menu, middle-click **History**, **Manage subscriptions** or **Settings** to open the destination in a new tab without interrupting playback.
@@ -77,7 +77,11 @@ SponsorBlock segment lookups send the first four characters of a hash of the vid
 
 DeArrow looks up suggestions by hash prefix. A remote thumbnail request shares the video ID and selected timestamp with the thumbnail service. Choose **Local only** to avoid external frame requests. If local extraction fails, the original thumbnail stays visible.
 
-When you open lyrics, the server searches LRCLIB using the song title and artist. Machine translation sends subtitle text or video titles and language codes to Google Translate. If Google cannot translate subtitles, the server can send them to a configured LibreTranslate instance.
+Machine translation sends subtitle text or video titles and language codes to Google Translate. If Google cannot translate subtitles, the server can send them to a configured LibreTranslate instance.
+
+## Reverse proxies
+
+Leave `TUBEHAUS_TRUSTED_PROXIES` empty unless another proxy connects to Caddy. In that case, specify only the verified addresses or CIDR ranges of that proxy, separated by spaces. Set `TUBEHAUS_PUBLIC_PROXIES` to the number of additional public proxy hops verified in your deployment. Check that two independent clients have distinct addresses in the server logs before relying on per-client limits.
 
 ## Import video links
 

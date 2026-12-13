@@ -37,11 +37,16 @@ class SharedPreferences(unittest.TestCase):
         self.assertEqual(self.exchange(), {})
         self.assertEqual(ts.sync_preferences({"account": "alice"})[0], 403)
 
+    def test_manual_sponsor_categories_sync_and_retired_fields_are_ignored(self):
+        values = self.exchange(seed={"homeMusic": False, "hideMusic": True},
+                               changes={"sponsorIgnore": ["intro", "poi_highlight"], "sponsorCats": ["sponsor"]})
+        self.assertEqual(values, {"sponsorIgnore": ["intro", "poi_highlight"], "sponsorCats": ["sponsor"]})
+
     def test_common_controls_can_migrate_without_changing_a_saved_value(self):
-        self.exchange(seed={"homeMusic": False})
-        values = self.exchange(seed={"homeMusic": True, "homeStart": "recent", "homeFocused": True},
+        self.exchange(seed={"homeTrending": False})
+        values = self.exchange(seed={"homeTrending": True, "homeStart": "recent", "homeFocused": True},
                                changes={"breakMinutes": 45, "dailyMinutes": 90, "hideComments": True})
-        self.assertEqual(values, {"homeMusic": False, "homeStart": "recent", "homeFocused": True,
+        self.assertEqual(values, {"homeTrending": False, "homeStart": "recent", "homeFocused": True,
                                   "breakMinutes": 45, "dailyMinutes": 90, "hideComments": True})
 
     def test_dearrow_locks_originals_in_legacy_writes(self):
@@ -73,5 +78,5 @@ class SharedPreferences(unittest.TestCase):
                            ("fx", {"eq": True}), ("autoplay", 1), ("sponsorCats", ["x"])]:
             with self.subTest(key=key):
                 self.assertEqual(ts.sync_preferences({
-                    "account": "alice", "changes": {"homeMusic": False, key: value}})[0], 400)
+                    "account": "alice", "changes": {"homeTrending": False, key: value}})[0], 400)
                 self.assertEqual(self.exchange(), {})

@@ -171,7 +171,7 @@ internal fun Track(
     /** for screen readers: what the bar is ("Seek bar") and where it is now ("1:23 of 14:28") */
     label: String = "",
     state: String = "",
-    /** the bar under the played part; rounded ends (the music player's) */
+    /** The played portion of the bar has rounded ends. */
     rail: Color = Color(0x44FFFFFF),
     rounded: Boolean = false,
 ) = androidx.compose.runtime.CompositionLocalProvider(

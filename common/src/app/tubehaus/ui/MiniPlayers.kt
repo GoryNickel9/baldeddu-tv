@@ -97,14 +97,10 @@ internal fun FloatingPlayer(
         color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 8.dp,
     ) {
         Column {
-            val song = app.playback.song
-            val open = { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }
+            val open = { app.go(Screen.Watch(v.id)) }
             // the video's shape as on the watch page: a wide film without black bars above and below (#327)
             Box(Modifier.fillMaxWidth().aspectRatio(streamRatio(app.playback.stream)).background(Color.Black)) {
-                if (song != null && !app.playback.withVideo) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    SongCover(song, Modifier.fillMaxHeight(), round = 0)
-                }
-                else if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
+                if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
                 else VideoCover(v, app, Modifier.fillMaxSize())
                 // a clear layer over the picture: the phone's video view took the touches itself, so the small
                 // window couldn't be dragged by it; here a drag moves it and a tap opens or shows its buttons
@@ -117,11 +113,9 @@ internal fun FloatingPlayer(
                     CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
                         IconButton(onClick = { app.playback.close() }, modifier = Modifier.align(Alignment.TopEnd)) { Icon(Sym.Close.fill, tr("Close")) }
                         TimeLtr { Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
-                            if (song != null) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
                             IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
                                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"), Modifier.size(36.dp))
                             }
-                            if (song != null) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
                         } }
                     }
                 }
@@ -141,11 +135,9 @@ internal fun FloatingPlayer(
                     Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 TimeLtr { Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.previous() }) { Icon(Sym.SkipPrevious.fill, tr("Previous")) }
                     IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
                         Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
                     }
-                    if (song != null && widthDp >= 300f) IconButton(onClick = { app.playback.skipNext() }) { Icon(Sym.SkipNext.fill, tr("Next")) }
                 } }
                 IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
             }
@@ -157,10 +149,8 @@ internal fun FloatingPlayer(
 @Composable
 internal fun MiniPlayer(app: AppState) {
     val v = app.playback.video ?: return
-    val song = app.playback.song
     val st by app.player.state.collectAsState()
-    val tone = rememberCoverTone(song)
-    // as YouTube's: swipe it up to open it, sideways to close it (a song too); it follows the finger and
+    // as YouTube's: swipe it up to open it, sideways to close it; it follows the finger and
     // fades as it goes, and let go early it slides back
     val scope = rememberCoroutineScope { Quiet }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -185,12 +175,12 @@ internal fun MiniPlayer(app: AppState) {
                                 val dir = if (slide.value > 0) 1f else -1f
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
                                 slide.animateTo(dir * wide, tween(Motion.SHORT, easing = Motion.emphasizedOut))
-                                // a song as a video: sideways closes it (the next one is in the bar's player)
+                                // Swiping sideways closes the video.
                                 app.playback.close()
                             }
                             up < -40.dp.toPx() && kotlin.math.abs(slide.value) < 48.dp.toPx() -> {
                                 slide.snapTo(0f)
-                                if (app.playback.song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id))
+                                app.go(Screen.Watch(v.id))
                             }
                             else -> slide.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 600f))
                         }
@@ -198,48 +188,35 @@ internal fun MiniPlayer(app: AppState) {
                 },
             )
         }
-        // a card floating over the tabs, as the video's mini player; a song's in its cover's colour
+        // The mini player floats above the tabs.
         .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
         .shadow(6.dp, Round(14.dp))
         .clip(Round(14.dp))
-        .background(if (song != null) tone else MaterialTheme.colorScheme.surfaceContainerHigh)) {
-      CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides (if (song != null) Color.White else androidx.compose.material3.LocalContentColor.current)) {
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Row(
-            Modifier.fillMaxWidth().tvClickable(Round(0.dp)) { if (song != null) app.go(Screen.NowPlaying) else app.go(Screen.Watch(v.id)) }.padding(end = 4.dp),
+            Modifier.fillMaxWidth().tvClickable(Round(0.dp)) { app.go(Screen.Watch(v.id)) }.padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (song != null) SongCover(song, Modifier.padding(8.dp).size(44.dp).clip(Round(8.dp)))
             // the video itself keeps playing in the bar, as YouTube's (the thumbnail under it until the picture comes)
-            else Box(Modifier.width(100.dp).aspectRatio(16f / 9f).background(Color.Black)) {
+            Box(Modifier.width(100.dp).aspectRatio(16f / 9f).background(Color.Black)) {
                 VideoCover(v, app, Modifier.fillMaxSize())
                 if (st.videoId == v.id) app.player.View(Modifier.fillMaxSize())
             }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (song != null) MiniLyricLine(app, song, v.author, color = Color.White.copy(alpha = 0.72f))
-                else Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-            if (song != null) {
-                val liked = app.store.lib.state.collectAsState().value.likes.any { it.id == song.id }
-                IconButton(onClick = { toggleSongLike(app, song) }) {
-                    Icon(if (liked) Sym.Favorite.fill else Sym.Favorite.outline, tr("Like"), tint = if (liked) Red else Color.White)
-                }
+                Text(v.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             IconButton(onClick = { if (st.playing) app.player.pause() else app.player.play() }) {
                 Icon(if (st.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr(if (st.playing) "Pause" else "Play"))
             }
-            if (song == null) IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
+            IconButton(onClick = { app.playback.close() }) { Icon(Sym.Close.fill, tr("Close")) }
         }
-        // a song: a thin white line along the bottom inside the card; a video: the red one across it
         // filling from the left in every language, as the seek bar (#390)
         if (st.durationMs > 0) TimeLtr {
             val at = (st.positionMs.toFloat() / st.durationMs).coerceIn(0f, 1f)
-            if (song != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).fillMaxWidth().height(2.dp).clip(Round(1.dp)).background(Color.White.copy(alpha = 0.25f))) {
-                Box(Modifier.fillMaxWidth(at).height(2.dp).background(Color.White))
-            } else Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
+            Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
                 Box(Modifier.fillMaxWidth(at).height(2.dp).background(Red))
             }
         }
-      }
     }
 }

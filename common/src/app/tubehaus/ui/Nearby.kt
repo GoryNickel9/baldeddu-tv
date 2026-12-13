@@ -119,7 +119,7 @@ class NearbyHub(private val app: AppState) {
             while (true) {
                 val v = app.playback.video
                 val st = app.player.state.value
-                n.announce(if (v == null || app.playback.music) null else NearNow(v.id, v.title, v.author, st.positionMs, st.durationMs, st.playing))
+                n.announce(if (v == null) null else NearNow(v.id, v.title, v.author, st.positionMs, st.durationMs, st.playing))
                 if (++beats % 24 == 3) runCatching { phraseRound() }
                 delay(2500)
             }

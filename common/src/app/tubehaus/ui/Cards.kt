@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import app.tubehaus.engine.Channel
 import app.tubehaus.engine.Playlist
 import app.tubehaus.engine.Video
-import app.tubehaus.engine.song
 import kotlinx.coroutines.launch
 
 /** Big card: thumbnail on top, avatar + title + details below (home, subscriptions, search). */
@@ -337,12 +336,7 @@ fun ResumeCard(app: AppState) {
     val v = resumeVideo(app) ?: return
     val p = app.store.lib.state.collectAsState().value.pos[v.id] ?: return
     val phone = LocalCompact.current
-    // left playing as a song (the last song played is this one): it goes on as music, in the Music tab
-    val go = {
-        if (app.store.music.value.recent.firstOrNull()?.id == v.id) {
-            app.playback.playSongs(listOf(v.song()), 0, radio = true, startSec = p[0])
-            app.go(Screen.NowPlaying)
-        } else app.watch(v)
+    val go = { app.watch(v)
     }
     val surface = Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp)
         .widthIn(max = 760.dp).fillMaxWidth().homeImpression(app, v, 1, "continue").clip(Round(18.dp))

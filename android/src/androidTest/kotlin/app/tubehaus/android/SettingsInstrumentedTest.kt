@@ -97,7 +97,6 @@ class SettingsInstrumentedTest {
             category("Display & theme").assertDoesNotExist()
             category("Language & region").assertDoesNotExist()
             category("Music").assertDoesNotExist()
-            compose.runOnIdle { check(!app.state.showMusic) }
             category("Appearance").performScrollTo().performClick()
             compose.onNodeWithText("Language").assertExists()
             compose.onNodeWithText("Region").assertDoesNotExist()

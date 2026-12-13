@@ -28,18 +28,6 @@ internal fun <T : Item> limitHomeShorts(items: List<T>, alreadyShown: List<Video
     return items.filter { it !is Video || !it.short || (shorts.size < HOME_SHORTS_LIMIT && shorts.add(it.id)) }
 }
 
-private val musicTitle = Regex(
-    """official\s*(music\s*)?(video|audio|mv|visuali[sz]er)|\bm/?v\b|\blyrics?\b|lyric video|full album|\(audio\)|\[audio]|뮤직\s*비디오|가사|歌詞|リリック""",
-    RegexOption.IGNORE_CASE
-)
-
-internal fun musicVideo(v: Video) = v.author.endsWith(" - Topic") || v.author.contains("VEVO", true) ||
-    v.channelId.contains("VEVO", true) || musicTitle.containsMatchIn(v.title)
-
-internal fun musicChannels(sample: List<Video>): Set<String> = sample.groupBy { it.channelId }
-    .filter { (id, videos) -> id.isNotBlank() && videos.size >= 3 && videos.count(::musicVideo) * 5 >= videos.size * 3 }
-    .keys
-
 /** A Takeout import can contain more IDs than the 20,000 history entries on the device.
  * Query only IDs in the current selection, using the same account endpoint as the browser. */
 internal fun serverWatched(ids: Set<String>, response: JsonObject): Set<String> {
@@ -114,12 +102,8 @@ internal fun homeVisibility(app: AppState, candidates: List<Item> = emptyList())
     val watched = remember(library) { Watched.completed(library) }
     val excluded = accountExclusions(app, candidates)
     val slop = aiSlopSet(app)
-    val channels = remember(prefs.homeMusic, library.subs) {
-        if (prefs.homeMusic) emptySet() else musicChannels(app.feed.cached())
-    }
     return { v ->
-        v.id !in watched && v.id !in excluded && !blockedBy(prefs.blockWords, v) && v.channelId !in slop &&
-            (prefs.homeMusic || (!musicVideo(v) && v.channelId !in channels))
+        v.id !in watched && v.id !in excluded && !blockedBy(prefs.blockWords, v) && v.channelId !in slop
     }
 }
 
@@ -193,7 +177,7 @@ internal suspend fun AppState.homeRecommendations(n: Int, skip: Set<String> = em
         if (response != null && sync.endpoint() == endpoint && RecSync.on(store.settings.value)) {
             val picks = serverPicks(response, skip + Watched.completed(store.lib.value))
             if (picks != null && (picks.isNotEmpty() || response.at("mixActive").bool)) {
-                return picks.filter { !it.members && (s.homeMusic || !musicVideo(it)) }.take(n)
+                return picks.filter { !it.members }.take(n)
             }
         }
     }

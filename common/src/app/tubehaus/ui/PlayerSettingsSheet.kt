@@ -66,19 +66,19 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             }
             if (!app.playback.stream?.captions.isNullOrEmpty()) {
                 SheetRow(Sym.ClosedCaption.fill, tr("Captions"), st.captions?.let { c -> st.captionsTranslated?.let { l -> tr("Auto-translate") + " (" + langName(l) + ")" } ?: c.name } ?: tr("Off")) { page = "c" }
-                if (!pb.music && !app.platform.tv) SheetRow(Sym.Transcript.outline, tr("Transcript"), "") { pb.transcriptAsked = true; dismiss() }
+                if (!app.platform.tv) SheetRow(Sym.Transcript.outline, tr("Transcript"), "") { pb.transcriptAsked = true; dismiss() }
             }
             }
             SheetHeader(tr("Playback"))
             SheetGroup(app) {
             SheetRow(Sym.Speed.outline, tr("Speed"), if (st.speed == 1f) tr("Normal") else "${st.speed}x") { page = "s" }
-            if (app.fullscreen && !pb.music) SheetRow(Sym.Fullscreen.outline, tr("Fit to screen"), fitName(pb)) { page = "f" }
+            if (app.fullscreen) SheetRow(Sym.Fullscreen.outline, tr("Fit to screen"), fitName(pb)) { page = "f" }
             if (app.fullscreen && app.platform.touch) SheetRow(Sym.Lock.outline, tr("Lock screen"), "") { pb.locked = true; dismiss(); app.toast(tr("Screen locked")) }
             // darker than the system lets go, or black as if off, while the sound plays on (for listening in bed, on a TV)
-            if (!pb.music) SheetRow(Sym.BrightnessMedium.fill, tr("Dim screen"), if (pb.dim > 0f) "${(pb.dim * 100).toInt()}%" else tr("Off")) { page = "d" }
+            SheetRow(Sym.BrightnessMedium.fill, tr("Dim screen"), if (pb.dim > 0f) "${(pb.dim * 100).toInt()}%" else tr("Off")) { page = "d" }
             SheetRow(Sym.Replay.outline, tr("Loop video"), tr(if (pb.loop) "On" else "Off")) { pb.loopVideo(!pb.loop); dismiss() }
             // the sound alone: the picture isn't loaded at all (#240)
-            if (!pb.music && pb.stream?.audio?.isNotEmpty() == true) SheetRow(Sym.Music.outline, tr("Audio only"), tr(if (pb.soundOnly) "On" else "Off")) { pb.setAudioOnly(!pb.soundOnly); dismiss() }
+            if (pb.stream?.audio?.isNotEmpty() == true) SheetRow(Sym.VolumeUp.outline, tr("Audio only"), tr(if (pb.soundOnly) "On" else "Off")) { pb.setAudioOnly(!pb.soundOnly); dismiss() }
             SheetRow(Sym.SwapVert.outline, tr("A-B repeat"), when {
                 pb.abB > 0 -> durationMs(pb.abA) + "–" + durationMs(pb.abB)
                 pb.abA >= 0 -> "A " + durationMs(pb.abA)
@@ -93,7 +93,7 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             if (player.canSound) {
                 val ss = app.store.settings.state.collectAsState().value
                 SheetRow(Sym.Tune.outline, tr("Sound & equalizer"), when {
-                    ss.eqOn && (pb.music || ss.soundVideo) -> tr(presetName(presetOf(eqGains(ss))))
+                    ss.eqOn && ss.soundVideo -> tr(presetName(presetOf(eqGains(ss))))
                     ss.soundNorm -> tr("Loudness matching")
                     else -> tr("Off")
                 }) { pb.soundOpen = true; dismiss() }

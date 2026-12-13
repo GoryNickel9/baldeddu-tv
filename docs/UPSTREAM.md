@@ -19,6 +19,61 @@ Reviewed [ten main commits](https://github.com/biolend83/tubehaus/compare/3bf8ec
 
 The review merge uses `git merge -s ours` at the reviewed commit after applying selected changes. Its tree must match its first parent. Skipped commits are part of the ancestry, so revisit them by hash if requirements change.
 
-Eight later commits through `81357719` remain pending. Run `git log --reverse --oneline HEAD..upstream/main` after fetching upstream to see outstanding changes. This review covers only main. The separate android-app baseline remains `8c37d270`.
-
 Validation before merging passed on Linux with 534 Python tests. All 36 Node tests and the strict localization check passed. Regression cases cover repeat imports, Italian filenames and preservation of the Takeout watch index.
+
+## 2026-12-13 — Selective integration on Baldeddu TV
+
+Reviewed [20 server and web commits](https://github.com/biolend83/tubehaus/compare/5fba183c...c7777d78) through `c7777d781b5db865ca0989b6abc7a7560022ba31` and [11 app commits](https://github.com/biolend83/tubehaus/compare/8c37d270...274d1d5d) through `274d1d5d26fb45637bb6d26186b5237f211ef9b7`. These are development revisions. Stable releases were [server 2.9.0](https://github.com/biolend83/tubehaus/releases/tag/v2.9.0) and [app 2.9.0](https://github.com/biolend83/tubehaus/releases/tag/app-v2.9.0).
+
+Use the review endpoints above for the next comparison. The outstanding phase 4 decisions stay open. The local ports do not change Git ancestry. The last review merge on main stops at `5fba183c`.
+
+### Phase 1 — Applied locally
+
+| # | Branch | SHA | Scope and checks |
+| --- | --- | --- | --- |
+| 1, 6, 7 | main | 974511f6, 7ccf7c0b, 829aabaa | Update web client and visitor lifetime. Test refresh after interruption, hourly expiry and fallback on refresh failure. |
+| 3, 4, 5 | main | ee9b6145, b57895dd, c447e1d4 | Recover expired downloads and look up SABR sizes. Abort on size changes or an explicit audio URL that cannot be renewed safely. |
+| 9 | main | e8b07d3a | Add proxy options to both Compose stacks. Caddy trusts no incoming proxy by default. Verify the actual chain before configuring addresses. |
+| 11, 24 | main, android-app | 6e8a2b2f, 460803a0 | Deduplicate videos in order, cap lists at 5,000 and prefer stable IDs. Without an ID, require a unique title match and a shared video. Skip identical copies. |
+| 25 | android-app | 6c7b946c | Handle unavailable file pickers, ignore edge swipes and restore removed entries at their previous position. |
+
+### Phase 2 — Applied locally
+
+| # | Branch | SHA | Scope and checks |
+| --- | --- | --- | --- |
+| 2 | main | 4c0b93e8 | Start live chat and replay on demand. Cancel requests when closed and respect hidden comments. Handle updated Shorts view counts. Require explicit evidence before treating a video as removed. |
+| 15 | main | 44241723 | Reuse the fork's comment setting. Add automatic, manual and ignored SponsorBlock categories. |
+| 16, 29 | main, android-app | 9c2fe948, 951518b7 | Show ungrouped subscriptions. Filter channels before limiting the server feed. |
+| 22, 23 | android-app | 5931b635, cdc83f37 | Support plain lists of links, Takeout filename suffixes and Italian liked/watch-later names. |
+| 30 | android-app | cda3fcc2 | Restart interrupted transfers from the beginning with track and caption choices. Respect metered network restrictions and manual cancellation. |
+
+### Phase 3 — Applied locally
+
+| # | Branch | SHA | Scope and checks |
+| --- | --- | --- | --- |
+| 17 | main | f4fabfb3 | Limit AppleCoreMedia to the current live window. Keep rewind for other players. |
+| 20 | main | c7777d78 | Translate enabled controls and preserve fork-specific strings. |
+| 21, 27 | android-app | 51939d7f, 85357f56 | Separate the video-only control from other rows. Move Jump ahead above the seek bar and ignore accidental taps for 1.2 seconds. |
+
+### Decisions for subsequent reviews
+
+| # | Branch | SHA | Decision |
+| --- | --- | --- | --- |
+| 8, 10 | main | 81357719, ac079598 | Phase 4 deferred. Benchmark SABR startup and player requests separately. |
+| 18 | main | 7894ba6c | Phase 4 deferred. No automatic subscription downloads. |
+| 31 | android-app | 274d1d5d | Phase 4 deferred. No heap increase. |
+| 12, 14 | main | fcaf7520, 5c52a18b | Skip. Keep independent release numbering and adaptive preloading of up to ten Shorts with the selected audio. |
+| 26 | android-app | e2510db6 | Skip desktop navigation changes. |
+| 13, 19, 28 | main, main, android-app | 93c5ae0c, 0f7d11c2, 99a320bc | Skip permanently. Baldeddu TV has no Music section. |
+
+Always exclude Music features, settings, lyrics and song metadata from future ports. Review mixed commits for independent video changes only. The cleanup removes the dedicated clients, screens and server endpoints. Channel photos use a separate avatar route. Keep external format markers needed to exclude old Takeout records from recommendations, accept older clients and write existing statistics databases. No account data was deleted.
+
+The fork includes the fixes for [link filtering](https://github.com/biolend83/tubehaus/security/advisories/GHSA-73mp-gj8j-h3vg) and [library access](https://github.com/biolend83/tubehaus/security/advisories/GHSA-hq7c-3gq3-pqcr). The local safe-link test and HouseholdAccounts.test_library_calls_need_a_sign_in passed on ef665f9a. No dependency manifest upgrades appeared in these ranges. Dependabot alerts were disabled on the fork. No device tests ran.
+
+### Local validation
+
+- Linux with Python 3.12 and Caddy 2.11.9 passed 555 tests, including the proxy configuration for both stacks and legacy statistics writes. The final run blocked external socket connections and recorded zero outbound attempts. A temporary loopback server returned HTTP 200 on health and 404 for the removed image, search and state endpoints.
+- Node passed 39 tests, including simulated chat requests and replay timing. All 805 translation keys passed the strict check.
+- Android passed 207 unit tests. Instrumentation tests compiled. No physical device or emulator was used.
+- Desktop passed 204 of 205 tests on Windows. The Linux font symlink test failed there. All five tests in that class passed on Ubuntu with JDK 21. Seven affected desktop sync tests passed on the final sync changes.
+- No live Apple playback, Raspberry deployment, Cloudflare address check or release build was performed. These results cover local source changes only.

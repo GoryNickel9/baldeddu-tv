@@ -26,7 +26,7 @@ data class Video(
     val section: String = "",
     val upcoming: Boolean = false,
     val experimentThumb: String = "",
-    /** Opened from Music, independent of title, channel or genre. */
+    /** Legacy import marker. Exclude these records from video recommendations. */
     val music: Boolean = false,
     /** Explicit recommendation lane of this result, never copied to history or derived from the title. */
     val homeSource: String = "",

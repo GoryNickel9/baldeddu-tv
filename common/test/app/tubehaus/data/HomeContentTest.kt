@@ -1,7 +1,6 @@
 package app.tubehaus.data
 
 import app.tubehaus.engine.Video
-import app.tubehaus.engine.Song
 import app.tubehaus.engine.parseItem
 import app.tubehaus.engine.linkedVideo
 import app.tubehaus.engine.obj
@@ -183,7 +182,7 @@ class HomeContentTest {
 
     @Test fun continueWatchingSkipsShortsAndMusicButKeepsShortOrdinaryVideos() {
         val clip = done.copy(short = true, lengthSec = 120)
-        val song = Song(past.id, "Song", "Artist", lengthSec = 180).video()
+        val song = past.copy(music = true, lengthSec = 180)
         val ordinary = part.copy(lengthSec = 90)
         val items = listOf(clip, song, ordinary)
         val lib = Library(hist = items.map { it.meta() }, pos = items.associate { it.id to listOf(30L, it.lengthSec.toLong()) })
@@ -241,8 +240,6 @@ class HomeContentTest {
             {"id":"bad","title":"Bad"}]}""").obj!!
         assertEquals(listOf(fresh.id), serverPicks(data, setOf(past.id))!!.map { it.id })
         assertNull(serverPicks(JsonObject(emptyMap()), emptySet()))
-        assertTrue(musicVideo(fresh.copy(author = "Test - Topic")))
-        assertFalse(musicVideo(fresh))
         assertTrue(needsTitleTranslation("\u65e5\u672c\u8a9e", "it"))
         assertFalse(needsTitleTranslation("Un titolo in italiano", "it"))
     }
@@ -266,10 +263,9 @@ class HomeContentTest {
         val request = AccountPreferences.request("a", snapshot, JsonObject(snapshot - "homeStart"))
         assertEquals(snapshot["homeStart"], request["seed"].obj!!["homeStart"])
         assertFalse("homeStart" in request["changes"].obj!!)
-        val received = parse("""{"homeStart":"discover","watchedLists":"show","homeMusic":false}""").obj!!
+        val received = parse("""{"homeStart":"discover","watchedLists":"show"}""").obj!!
         val merged = AccountPreferences.merge(s, snapshot, received)
         assertEquals(1, merged.homeStart)
-        assertFalse(merged.homeMusic)
         assertTrue(merged.translateTitles)
     }
 }

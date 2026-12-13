@@ -33,17 +33,13 @@ class PlaybackService : MediaLibraryService() {
         val car = CarLibrary(this)
         val carPlayer = CarPlayer(this, tube.platform.androidPlayer.exo, car)
         session = MediaLibrarySession.Builder(this, carPlayer, car).setSessionActivity(open).build()
-        // the car and notification controls follow what plays, what is liked, and music shuffle/repeat
         val app = tube.state
         scope.launch {
             combine(
                 app.player.state.map { it.videoId }.distinctUntilChanged(),
                 app.store.lib.state.map { l -> l.likes.map { it.id } }.distinctUntilChanged(),
-                app.store.music.state.map { m -> m.liked.map { it.id } }.distinctUntilChanged(),
-                app.playback.controls,
-            ) { _, _, _, ctrl -> car.liked() to ctrl }
+            ) { _, _ -> car.liked() }
                 .distinctUntilChanged().collect {
-                    carPlayer.notifyMusicControlsChanged()
                     session?.setMediaButtonPreferences(car.mediaButtons())
                 }
         }

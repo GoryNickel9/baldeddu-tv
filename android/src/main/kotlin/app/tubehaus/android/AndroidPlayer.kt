@@ -461,7 +461,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         setSource(s, o.startMs)
         exo.repeatMode = if (o.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         exo.playbackParameters = PlaybackParameters(o.speed, pitchFactor)
-        val wantContentType = if (o.music) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE
+        val wantContentType = C.AUDIO_CONTENT_TYPE_MOVIE
         if (audioContentType != wantContentType) {
             audioContentType = wantContentType
             exo.setAudioAttributes(
@@ -554,14 +554,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
 
     private fun item(s: Stream): MediaItem {
         // An empty video artwork is deliberate. ArtProvider would otherwise rebuild the YouTube URL from the ID.
-        val artUri = if (!opts.music && opts.artwork.isEmpty()) null else
+        val artUri = if (opts.artwork.isEmpty()) null else
             ArtProvider.uriFor(ctx, s.id, opts.artwork) ?: opts.artwork.takeIf { it.isNotEmpty() }?.let(Uri::parse)
         val meta = MediaMetadata.Builder()
             .setTitle(opts.title.ifEmpty { s.title })
             .setArtist(opts.artist.ifEmpty { s.author })
-            .apply { if (opts.album.isNotEmpty()) setAlbumTitle(opts.album) }
             .setArtworkUri(artUri)
-            .setMediaType(if (opts.music) MediaMetadata.MEDIA_TYPE_MUSIC else MediaMetadata.MEDIA_TYPE_VIDEO)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO)
             .build()
         val b = MediaItem.Builder().setMediaId(s.id).setMediaMetadata(meta)
         if (s.live || s.video.isEmpty()) {
@@ -824,7 +823,6 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)   // the thumbnail shows until the first frame
                     resizeMode = mode()
                     player = exo
-                    // several views at once (the music screen's and one under it, a mini player sliding away): the
                     // picture goes to one surface only, so the biggest one on screen gets it, else that one stood still
                     addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claim() }
                     subtitleView?.visibility = View.GONE

@@ -289,4 +289,15 @@ assert.equal(libMerge(plBackup).playlists, 3);
 assert.equal(libMerge(plBackup).playlists, 0);
 assert.equal(Object.keys(libAll().playlists).length, plBefore + 3);
 
+const playlistImport = (ids, id) => libMerge({ playlists: [{ title: "Series", id, items: ids.map(id => ({ id })) }] });
+assert.equal(playlistImport([VID_A, VID_A]).playlists, 1);
+assert.equal(playlistImport([VID_A, VID_B, VID_B]).merged, 1);
+const series = () => Object.values(libAll().playlists).filter(p => p.title === "Series");
+assert.deepEqual(series()[0].items.map(x => x.id), [VID_A, VID_B]);
+assert.equal(playlistImport([VID_A, VID_B], "HP1111111111111111").playlists, 0);
+assert.equal(playlistImport([VID_WL]).playlists, 1); // unrelated list with the same title
+assert.equal(playlistImport([VID_A, VID_LIKE], "HP2222222222222222").playlists, 1);
+assert.equal(playlistImport([VID_B], "HP2222222222222222").merged, 1);
+assert.equal(series().length, 3);
+
 console.log("watched state: ok");

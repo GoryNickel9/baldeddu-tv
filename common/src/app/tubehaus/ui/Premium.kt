@@ -100,9 +100,11 @@ fun jumpAheadTarget(heat: Heat, nowMs: Long, durMs: Long): Long? {
 fun BoxScope.JumpAheadPill(app: AppState, trigger: Int) {
     val set by app.store.settings.state.collectAsState()
     var visible by remember { mutableStateOf(false) }
+    var shownAt by remember { mutableStateOf(0L) }
     LaunchedEffect(trigger) {
         if (trigger < 0) return@LaunchedEffect
         visible = true
+        shownAt = Sys.nowMs()
         delay(5000)
         visible = false
     }
@@ -112,11 +114,14 @@ fun BoxScope.JumpAheadPill(app: AppState, trigger: Int) {
     AnimatedVisibility(visible && to != null,
         enter = fadeIn(tween(Motion.SHORT)) + slideInHorizontally(tween(Motion.SHORT)) { it / 3 },
         exit = fadeOut(tween(Motion.SHORT)) + slideOutHorizontally(tween(Motion.SHORT)) { it / 3 },
-        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, top = 72.dp)) {
+        // low on the right, above the seek bar: in the middle it came up under the finger still tapping forward, and
+        // a third tap jumped minutes ahead (#456); taps in its first moment are still the forward taps
+        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 72.dp)) {
         Row(
             Modifier.clip(Round(50)).background(Color(0xCC000000))
                 .border(1.dp, Color(0x40FFFFFF), Round(50))
                 .clickable {
+                    if (Sys.nowMs() - shownAt < 1200) return@clickable
                     val t = to ?: return@clickable
                     app.player.seekTo(t)
                     visible = false
@@ -355,7 +360,7 @@ fun SmartDownloadsCard(app: AppState, modifier: Modifier = Modifier) {
         if (s.smartDownloads) {
             // which list it keeps ready: Watch later or one of your playlists
             val lib by app.store.lib.state.collectAsState()
-            val lists = listOf("wl" to tr("Watch later")) + lib.playlists.entries.filter { !it.value.music }.map { it.key to it.value.title }
+            val lists = listOf("wl" to tr("Watch later")) + lib.playlists.entries.map { it.key to it.value.title }
             if (lists.size > 1) {
                 Text(tr("Which list"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
                 val cur = s.smartList.takeIf { k -> lists.any { it.first == k } } ?: "wl"
@@ -427,7 +432,7 @@ fun PerksScreen(app: AppState) {
                 Perk(Sym.Bolt.outline, tr("Skip sponsors"), tr("Sponsored parts are skipped (SponsorBlock)"), on = s.sponsor) { b -> set { it.copy(sponsor = b) } }
             }
             item {
-                Perk(Sym.VolumeUp.outline, tr("Loudness matching"), tr("Loud videos and songs are turned down so everything plays at a similar level"), on = s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
+                Perk(Sym.VolumeUp.outline, tr("Loudness matching"), tr("Loud videos are turned down so everything plays at a similar level"), on = s.soundNorm) { b -> set { it.copy(soundNorm = b) } }
             }
             item { Perk(Sym.Speed.outline, tr("Up to 4x speed"), tr("In the player's settings: Speed. Hold the video for 2x")) }
             if (touch) item { Perk(Sym.Tune.outline, tr("Hold and slide"), tr("While holding the video at 2x, slide left or right for another speed")) }

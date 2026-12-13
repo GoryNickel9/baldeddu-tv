@@ -1,22 +1,4 @@
 # TubeHaus server, part "engine": loaded by tubehaus_server.py into its one namespace, in order
-# ---------- Music: albums and artists from YouTube Music, songs from YouTube, lyrics from LRCLIB ----------
-# The lookups the apps make (engine/Music.kt), for the web page's Music tab. No account and no Premium:
-# where YouTube keeps Music's songs and charts for Premium (Korea among other countries, November 2026),
-# its albums and artists still answer, and so do YouTube's own radio mixes of a song ("RDAMVM" + id),
-# which are mostly the songs' audio tracks. So: albums and artists from music.youtube.com, songs from
-# YouTube's search, the radio from YouTube's watch page. Everything goes through YT_PROXY.
-MUSIC_CLIENT = {"clientName": "WEB_REMIX", "clientVersion": "1.20261104.00.00"}
-M_ARTISTS = "EgWKAQIgAWoQEBAQBRAJEAoQBBAVEA4QEQ=="
-M_ALBUMS = "EgWKAQIYAWoQEBAQBRAJEAoQBBAVEA4QEQ=="
-YT_ONLY_VIDEOS = "EgIQAQ=="
-MUSIC_TTL = 6 * 3600
-music_cache = {}          # (kind, args) -> (time, answer)
-music_lock = threading.Lock()
-LYRICS_UA = "Baldeddu TV (https://github.com/GoryNickel9/baldeddu-tv)"
-# pictures a music page may show; they come through here so the viewer's browser only talks to this server
-MUSIC_IMG_HOSTS = ("lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com", "i.ytimg.com")
-
-
 # the content regions YouTube serves (its Location menu); any other gl, e.g. MM, gets empty pages or a 400
 YT_REGIONS = set("""AE AM AR AT AU AZ BA BD BE BG BH BO BR BY CA CH CL CO CR CY CZ DE DK DO DZ EC EE EG ES FI FR GB GE GH GR GT
 HK HN HR HU ID IE IL IN IQ IS IT JM JO JP KE KH KR KW KZ LA LB LI LK LT LU LV LY MA MD ME MK MT MX MY NG NI NL NO NP NZ
@@ -28,18 +10,12 @@ def yt_region(gl):
     return gl if gl in YT_REGIONS else "US"
 
 
-def yt_call(endpoint, body, music=False, hl="en", region="US", timeout=15):
-    client = dict(MUSIC_CLIENT if music else WEB_CLIENT, hl=hl, gl=yt_region(region))
+def yt_call(endpoint, body, hl="en", region="US", timeout=15):
+    client = dict(WEB_CLIENT, hl=hl, gl=yt_region(region))
     headers = {"Content-Type": "application/json", "User-Agent": BROWSER_UA}
     data = json.dumps({"context": {"client": client}, **body}).encode()
     path = f"/youtubei/v1/{endpoint}?prettyPrint=false"
-    if not music:
-        return yt_post(path, data, headers, timeout)
-    # music.youtube.com has no kept-open connections (_it_post is www's), but its answer comes gzip'd all the same
-    headers.update({"Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/", "Accept-Encoding": "gzip"})
-    r = YT.open(urllib.request.Request("https://music.youtube.com" + path, data=data, headers=headers), timeout=timeout)
-    raw = r.read()
-    return json.loads(gzip.decompress(raw) if (r.headers.get("Content-Encoding") or "").lower() == "gzip" else raw)
+    return yt_post(path, data, headers, timeout)
 
 
 _MISS = object()
@@ -103,7 +79,7 @@ ENG_PLAYERS = [
 # Android VR plays no video any more (its streams stop a minute in); it only lends captions IOS_PRODUCER leaves out
 ENG_VR = ({"clientName": "ANDROID_VR", "clientVersion": "1.65.10", "deviceMake": "Oculus", "deviceModel": "Quest 3",
            "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L"}, 28, VR_UA)
-ENG_WEB = dict(WEB_CLIENT, clientVersion="2.20260708.00.00")
+ENG_WEB = dict(WEB_CLIENT, clientVersion="2.20261210.10.00")
 _vis = {"v": None}
 _vis_lk = threading.Lock()
 _vis_rerolls = []
@@ -118,7 +94,32 @@ class EngError(Exception):
         self.code = code
 
 
+def _eng_page_visitor():
+    """the identity from YouTube's home page, as a browser gets it: it carries a signed part (some 450
+    characters in all) the bare visitor_id call leaves out (under 50)"""
+    c, _ = _it_conn(15)
+    try:
+        c.request("GET", "/?hl=en&gl=US&persist_gl=1&persist_hl=1", headers={
+            "User-Agent": BROWSER_UA, "Accept-Encoding": "gzip", "Accept-Language": "en",
+            "X-Browser-Channel": "stable", "X-Browser-Year": "2026"})
+        r = c.getresponse()
+        body = r.read()
+        if (r.getheader("Content-Encoding") or "").lower() == "gzip":
+            body = gzip.decompress(body)
+    finally:
+        c.close()
+    m = re.search(r'"VISITOR_DATA":"([^"]{20,})"', body.decode("utf-8", "replace"))
+    return m.group(1) if m else None
+
+
 def _eng_fetch_visitor():
+    try:
+        v = _eng_page_visitor()
+        if v:
+            jsave(ENG_VISITOR, {"visitorData": v, "at": int(time.time())})
+            return v
+    except Exception as ex:
+        log("engine", "page visitor FAIL %s" % repr(ex)[:100])
     try:
         d = it_call("visitor_id", {}, visitor=False)
         v = (d.get("responseContext") or {}).get("visitorData")
@@ -130,17 +131,37 @@ def _eng_fetch_visitor():
         return None
 
 
+def _vis_keep(v):
+    """how long an identity is used: a week; a short one (the bare visitor_id call's, when the home page failed,
+    e.g. while WARP's address was walled) an hour, then the home page again — on 2026-12-13 such a one sat in one of
+    YouTube's trials that cut token-free streams off a megabyte in"""
+    return 7 * 86400 if len(v or "") >= 200 else 3600
+
+
 def eng_visitor():
-    """the visitor identity in use: the saved one while it is under a week old, else a new one"""
+    """the visitor identity in use: the saved one while it is young enough (see _vis_keep), else a new one"""
     v = _vis["v"]
-    if v:
+    if v and time.time() < _vis.get("until", 0):
         return v
     with _vis_lk:
+        if _vis["v"] and time.time() < _vis.get("until", 0):
+            return _vis["v"]
         if _vis["v"]:
+            # its time is up (a short one): the home page again; keep it if that fails, try again in 10 minutes
+            nv = _eng_fetch_visitor()
+            if nv:
+                _vis.update(v=nv, until=time.time() + _vis_keep(nv))
+                log("engine", "new visitor identity (%d chars)" % len(nv), every=0)
+            else:
+                _vis["until"] = time.time() + 600
             return _vis["v"]
         saved = jload(ENG_VISITOR, {})
-        v = saved.get("visitorData") if 0 <= time.time() - (saved.get("at") or 0) < 7 * 86400 else None
-        _vis["v"] = v or _eng_fetch_visitor()
+        sv, at = saved.get("visitorData"), saved.get("at") or 0
+        if sv and 0 <= time.time() - at < _vis_keep(sv):
+            _vis.update(v=sv, until=at + _vis_keep(sv))
+        else:
+            nv = _eng_fetch_visitor()
+            _vis.update(v=nv, until=time.time() + (_vis_keep(nv) if nv else 600))
         return _vis["v"]
 
 
@@ -155,8 +176,8 @@ def eng_reroll():
         if not v:
             return False
         _vis_rerolls.append(now)
-        _vis["v"] = v
-        log("engine", "new visitor identity", every=0)
+        _vis.update(v=v, until=now + _vis_keep(v))
+        log("engine", "new visitor identity (%d chars)" % len(v), every=0)
         return True
 
 

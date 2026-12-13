@@ -1,8 +1,8 @@
 """Shared presentation and playback settings for an authenticated account."""
 PREF_SWITCHES = frozenset("""
     autoplay calm captions sponsor dislikes heatmap dearrow dearrowThumbs
-    hideMusic hideShorts homeShorts homeContinue homeRelated soundNorm soundVideo
-    homeTrending homeMusic homeFocused homeOff subsHideAll homeGreeting hideComments hideRelated hideThumbs
+    hideShorts homeShorts homeContinue homeRelated soundNorm soundVideo
+    homeTrending homeFocused homeOff subsHideAll homeGreeting hideComments hideRelated hideThumbs
     resume autoTranslate
     daTitles daCrowd daOriginal daFormatOriginal daFormatCustom daEmoji daUntranslated daAvatar
     daNoAB daHide daCasual daCasualThumb daCasualFormat daRemember daHover daAlways
@@ -17,7 +17,7 @@ PREF_CHOICES = {
     "daFallback": "random original blank start middle end".split(),
     "daService": ["all", "lists", "off"],
 }
-PREF_SPONSOR = "sponsor selfpromo interaction intro outro preview music_offtopic filler".split()
+PREF_SPONSOR = "sponsor selfpromo interaction intro outro preview music_offtopic filler poi_highlight".split()
 PREF_THRESHOLDS = ("funny", "creative", "clever", "descriptive", "other")
 _pref_lock = threading.Lock()
 
@@ -39,7 +39,7 @@ def _pref_valid(key, v):
         return type(v) is int and 0 <= v <= 100
     if key == "daLines":
         return type(v) is int and 1 <= v <= 6
-    if key == "sponsorCats":
+    if key in ("sponsorCats", "sponsorIgnore"):
         return (isinstance(v, list) and len(v) <= len(PREF_SPONSOR)
                 and all(c in PREF_SPONSOR for c in v) and len(set(v)) == len(v))
     if key == "daThresholds":
@@ -66,7 +66,7 @@ def sync_preferences(body):
     # Never let either override a selected theme or block other preferences.
     def supported(fields):
         return {k: v for k, v in fields.items()
-                if not (k == "ambient" and type(v) is bool or k == "theme" and v == "system")}
+                if k not in ("homeMusic", "hideMusic") and not (k == "ambient" and type(v) is bool or k == "theme" and v == "system")}
 
     if not isinstance(seed, dict) or not isinstance(changes, dict):
         return 400, {"error": "Invalid preferences"}

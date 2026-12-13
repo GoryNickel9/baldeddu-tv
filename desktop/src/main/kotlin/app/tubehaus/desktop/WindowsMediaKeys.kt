@@ -11,8 +11,8 @@ import kotlinx.coroutines.launch
 /**
  * The keyboard's media keys (play/pause, next, previous, stop) on Windows. Windows sends them to the window in
  * front, and the app's window (drawn by Compose, the picture by libmpv) doesn't answer them, so they did
- * nothing. A low-level keyboard hook on a thread of its own sees them. While TubeHaus is in front and a video or
- * song is loaded the app answers them; otherwise they pass on (to its media session too, see WindowsMediaSession).
+ * nothing. A low-level keyboard hook on a thread of its own sees them. While Baldeddu TV is in front and a video
+ * is loaded the app answers them; otherwise they pass on (to its media session too, see WindowsMediaSession).
  */
 class WindowsMediaKeys(private val app: AppState) {
     private interface User32 : Library {
@@ -59,7 +59,7 @@ class WindowsMediaKeys(private val app: AppState) {
         val key = lParam.getInt(0)         // KBDLLHOOKSTRUCT.vkCode
         if (key != VK_NEXT && key != VK_PREV && key != VK_STOP && key != VK_PLAY_PAUSE) return next()
         // nothing loaded: the keys stay for whatever else plays
-        if (app.playback.video == null && app.playback.song == null) return next()
+        if (app.playback.video == null) return next()
         // another app in front: the keys go on to Windows, which hands them to the player that played last
         // (TubeHaus too, through its media session); taking them here paused TubeHaus while music played elsewhere
         if (!inFront()) return next()

@@ -84,7 +84,7 @@ class WindowsMediaSession(private val app: AppState, private val frame: () -> Fr
             val ok = runOnCom { open(hwnd) } ?: false
             if (!ok) return@launch
             val pb = app.playback
-            val what = snapshotFlow { listOf(pb.video, pb.song, pb.details) }
+            val what = snapshotFlow { listOf(pb.video, pb.details) }
             combine(app.player.state, what) { s, _ -> s }.collect { s -> runOnCom { show(s) } }
         }
     }
@@ -118,10 +118,9 @@ class WindowsMediaSession(private val app: AppState, private val frame: () -> Fr
         val u = updater ?: return
         val pb = app.playback
         val v = pb.video
-        val song = pb.song
         // nothing loaded: the panel goes away
         val status = when {
-            v == null && song == null -> STATUS_CLOSED
+            v == null -> STATUS_CLOSED
             st.playing -> STATUS_PLAYING
             st.ended -> STATUS_STOPPED
             else -> STATUS_PAUSED
@@ -130,20 +129,15 @@ class WindowsMediaSession(private val app: AppState, private val frame: () -> Fr
         call(s, 25, if (status != STATUS_CLOSED) 1 else 0)                        // put_IsPreviousEnabled
         call(s, 27, if (pb.canNext) 1 else 0)                                // put_IsNextEnabled
         if (status == STATUS_CLOSED) { if (told != null) { call(u, 16); call(u, 17); told = null }; return }   // ClearAll, Update
-        val title = song?.title ?: pb.details?.title?.ifEmpty { null } ?: v?.title.orEmpty()
-        val by = song?.artist ?: pb.details?.author?.ifEmpty { null } ?: v?.author.orEmpty()
-        val art = song?.art?.ifEmpty { null } ?: if (app.store.settings.value.hideThumbs) "" else v?.thumbHigh.orEmpty()
-        val key = listOf(title, by, art, song != null)
+        val title = pb.details?.title?.ifEmpty { null } ?: v?.title.orEmpty()
+        val by = pb.details?.author?.ifEmpty { null } ?: v?.author.orEmpty()
+        val art = if (app.store.settings.value.hideThumbs) "" else v?.thumbHigh.orEmpty()
+        val key = listOf(title, by, art)
         if (key == told) return
         told = key
         call(u, 16)                                                   // ClearAll
-        if (song != null) {
-            call(u, 7, TYPE_MUSIC)                                    // put_Type
-            call(u, 12, out = true)?.let { m -> withString(title) { call(m, 7, it) }; withString(by) { call(m, 11, it) } }   // Title, Artist
-        } else {
             call(u, 7, TYPE_VIDEO)
             call(u, 13, out = true)?.let { m -> withString(title) { call(m, 7, it) }; withString(by) { call(m, 9, it) } }    // Title, Subtitle
-        }
         if (art.startsWith("http")) thumbnail(art)?.let { call(u, 11, it) }   // put_Thumbnail
         call(u, 17)                                                   // Update
     }
@@ -213,7 +207,6 @@ class WindowsMediaSession(private val app: AppState, private val frame: () -> Fr
         const val STATUS_STOPPED = 2
         const val STATUS_PLAYING = 3
         const val STATUS_PAUSED = 4
-        const val TYPE_MUSIC = 1
         const val TYPE_VIDEO = 2
         const val BUTTON_PLAY = 0
         const val BUTTON_PAUSE = 1

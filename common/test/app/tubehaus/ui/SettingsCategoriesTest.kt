@@ -20,8 +20,8 @@ class SettingsCategoriesTest {
     }
 
     @Test fun legacySettingsShortcutsStillResolve() {
-        for (old in listOf("display", "language", "music")) {
-            assertEquals(if (old == "music") "sound" else "look", categoryFor(old, android = true))
+        for (old in listOf("display", "language")) {
+            assertEquals("look", categoryFor(old, android = true))
             assertEquals(old, categoryFor(old, android = false))
         }
         for (android in listOf(true, false)) {

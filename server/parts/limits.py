@@ -173,8 +173,8 @@ def feed_for(chs):
 # nothing but one open part: no second part (/api/p/sub/x/api/p/yt/hist, /api/p/auth/x/yt/lib)
 # hides a personal one behind it, and a personal part without /api/p/ in front is still personal.
 _MARKS = ("/api/p/", "/yt/", "/cast/", "/server/", "/admin/", "/auth/", "/stat/")
-_OPEN = re.compile(r"/api/p/(health|plog|yt/dathumb|yt/music/img|auth/check|live|hls|dash|sub)(?=/|$)")
-_OPEN_EXACT = ("health", "plog", "yt/dathumb", "yt/music/img", "auth/check")
+_OPEN = re.compile(r"/api/p/(health|plog|yt/dathumb|yt/avatar|auth/check|live|hls|dash|sub)(?=/|$)")
+_OPEN_EXACT = ("health", "plog", "yt/dathumb", "yt/avatar", "auth/check")
 
 
 def _only(p, part):

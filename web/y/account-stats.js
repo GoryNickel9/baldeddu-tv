@@ -68,7 +68,7 @@ function report(data, tab) {
       return row(l("Tempo di visione e ascolto", "Watch and listening time"), duration(t.seconds), before("seconds", duration))
         + row(l("Media giornaliera", "Daily average"), duration(t.seconds / Math.max(1, data.days)))
         + row(l("Riproduzioni", "Plays"), number(t.views), before("views"))
-        + row("Video", duration(t.video)) + row("Shorts", duration(t.shorts)) + row(l("Musica", "Music"), duration(t.music));
+        + row("Video", duration(t.video)) + row("Shorts", duration(t.shorts));
     case 1: {
       const blocks = Array.from({ length: 6 }, (_, i) => data.hours.slice(4 * i, 4 * i + 4).reduce((a, b) => a + b, 0));
       return row(l("Sessioni", "Sessions"), number(t.sessions), l("Una nuova sessione inizia dopo 30 minuti di pausa.", "After 30 minutes idle a new session starts."))

@@ -101,7 +101,6 @@ routes.push(
   [/^\/feed\/playlists$/, P.playlists, { name: "playlists" }],
   [/^\/feed\/saved$/, P.saved, { name: "saved" }],
   [/^\/feed\/channels$/, P.channelsMgr, { name: "channels" }],
-  [/^\/feed\/music(?:\/.*)?$/, () => navigate("/", { replace: true }), { name: "home" }],
   [/^\/feed\/trending$/, P.trending, { name: "trending" }],
   [/^\/hashtag\/([^/]+)$/, P.hashtag, { name: "search" }],
   [/^\/settings$/, P.settingsPage, { name: "settings" }],

@@ -212,7 +212,7 @@ export class Player {
     this.video = $("video", r);
     const v = this.video;
     // loudness matching (and the equalizer, when it is asked for videos too)
-    this.snd = sound(v, "video");
+    this.snd = sound(v);
     v.volume = settings.volume >= 0.05 ? settings.volume : 1;
     v.muted = false;
     this.autoMuted = false;

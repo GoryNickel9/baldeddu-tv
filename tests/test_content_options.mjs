@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { subscriptionView, acceptsVideo, homeView, homeSelection, words, parseIds, startViewingClock, loadChannelLists } from "../web/y/content-options.js";
+import { sponsorMode, sponsorChange } from "../web/y/sponsor-options.js";
 import { sharedSettings, preferenceRequest } from "../web/y/preferences.js";
+
+{
+  const groups = [{ name: "Team", channels: ["A", "B"] }, { name: "Other", channels: ["B", "C"] }];
+  const group = subscriptionView(groups, "\0", {subsHideAll: true}, { A: {}, B: {}, D: {} });
+  assert.deepEqual(group.group.channels, ["D"]);
+  assert.equal(group.groupsOnly, true);
+  assert.equal(subscriptionView([], "\0", {}).group, null);
+
+  let prefs = { sponsorCats: ["intro"] };
+  assert.equal(sponsorMode(prefs, "intro"), "auto");
+  assert.equal(sponsorMode(prefs, "preview"), "ask");
+  for (const mode of ["off", "auto", "ask"]) {
+    prefs = sharedSettings(sponsorChange(prefs, "preview", mode));
+    assert.equal(sponsorMode(prefs, "preview"), mode);
+    assert.equal(sponsorMode(prefs, "intro"), "auto");
+  }
+  assert.equal(sponsorMode(sponsorChange(prefs, "poi_highlight", "off"), "poi_highlight"), "off");
+}
 
 for (const short of [{short:true}, {isShort:true}, {url:"/shorts/abcdefghijk"}, {title:"Clip #Shorts"}]) {
   assert.equal(acceptsVideo(short, {}, "subs", {}, new Set()), false);

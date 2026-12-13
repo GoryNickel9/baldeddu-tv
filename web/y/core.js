@@ -710,13 +710,13 @@ export async function downloadDialog(v) {
       hd.push({ v: f.itag, a: a.itag, ext: webm ? "webm" : "mp4", label: `${f.qualityLabel || h + "p"}`, sub: codec, size: (+f.clen || 0) + (+a.clen || 0), h });
     }
     direct = [];
-    if (m4a) direct.push({ itag: m4a.itag, label: `${$t("음악만 · M4A {0}kbps", Math.round(m4a.bitrate / 1000))}`, ext: "m4a", size: m4a.clen });
-    if (opus) direct.push({ itag: opus.itag, label: `${$t("음악만 · Opus {0}kbps", Math.round(opus.bitrate / 1000))}`, ext: "webm", size: opus.clen });
+    if (m4a) direct.push({ itag: m4a.itag, label: `${$t("오디오만 · M4A {0}kbps", Math.round(m4a.bitrate / 1000))}`, ext: "m4a", size: m4a.clen });
+    if (opus) direct.push({ itag: opus.itag, label: `${$t("오디오만 · Opus {0}kbps", Math.round(opus.bitrate / 1000))}`, ext: "webm", size: opus.clen });
     // the original sound comes straight from YouTube; another track has to be picked out by the server
     opts.innerHTML =
       (hd.length ? `<div class="dlsec">${$t("동영상 (소리 포함)")}</div>` + hd.map((o, i) =>
         `<button class="dlopt" data-i="${i}">${icon("download")}<span><b>${esc(o.label)}</b> <small>${esc(o.sub)}</small></span><em>${mb(o.size)}</em></button>`).join("") : "") +
-      (direct.length ? `<div class="dlsec">${$t("음악")}</div>` + direct.map((o, i) => !tr || tr.orig
+      (direct.length ? `<div class="dlsec">${$t("오디오")}</div>` + direct.map((o, i) => !tr || tr.orig
         ? `<a class="dlopt" href="/latest_version?id=${esc(v.id)}&itag=${o.itag}&local=true&title=${encodeURIComponent(name + "." + o.ext)}" download="${esc(name + "." + o.ext)}">${icon("audio")}<span>${esc(o.label)}</span>${o.size ? `<em>${mb(+o.size)}</em>` : ""}</a>`
         : `<button class="dlopt" data-m="${i}">${icon("audio")}<span>${esc(o.label)}</span>${o.size ? `<em>${mb(+o.size)}</em>` : ""}</button>`).join("") : "");
     opts.querySelectorAll("a.dlopt").forEach((a) => (a.onclick = () => { toast($t("다운로드를 시작했어요")); setTimeout(close, 300); }));
@@ -860,7 +860,7 @@ export async function render() {
     document.body.dataset.route = state.route;
     $$("#guide .gi, #mguide a, #bnav a").forEach((a) => a.classList.toggle("act", a.dataset.r === state.route));
     page.innerHTML = "";
-    document.title = siteName();            // a page with a name of its own (a video, music) sets it again
+    document.title = siteName();            // a page with a name of its own (a video) sets it again
     page.classList.remove("enter");         // restart the "rise in" of the new page (app.css: Motion)
     void page.offsetWidth;
     page.classList.add("enter");

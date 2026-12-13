@@ -11,6 +11,15 @@ def gv_url(path):
     return "https://%s/videoplayback?%s" % (host, rest)
 
 
+def gv_agent(url):
+    """the User-Agent of the client a stream address was made for (its c=): YouTube may refuse another one"""
+    c = _qarg(url, "c") or ""
+    for client, _cid, ua in ENG_PLAYERS + [ENG_VR]:
+        if client["clientName"] == c:
+            return ua
+    return VIS_UA
+
+
 def gv_open(url, rng=None, timeout=60):
     """one stream (a googlevideo.com address or our /companion/ path for it) through YT_PROXY, the address it was given to"""
     if url.startswith("/companion/sabr?"):
@@ -22,7 +31,7 @@ def gv_open(url, rng=None, timeout=60):
         url = gv_url(url) or ""
     if not url.startswith("https://"):
         raise ValueError("not a stream address")
-    h = {"User-Agent": VIS_UA, "Origin": "https://www.youtube.com", "Referer": "https://www.youtube.com/"}
+    h = {"User-Agent": gv_agent(url), "Origin": "https://www.youtube.com", "Referer": "https://www.youtube.com/"}
     if rng:
         h["Range"] = rng
     return gv_fetch(url, h, timeout)
@@ -157,6 +166,23 @@ def eng_format_url(vid, itag):
     return same[0]["url"]
 
 
+
+
+def eng_format_size(vid, itag, url):
+    """the byte size of one format: in its address (clen=), or, for one that has none there (a SABR format at
+    /companion/sabr), in the format's own entry; None when neither says"""
+    m = re.search(r"clen=(\d+)", url or "")
+    if m:
+        return int(m.group(1))
+    try:
+        d = _video_json(vid)
+    except Exception:
+        return None
+    for f in (d.get("adaptiveFormats") or []) + (d.get("formatStreams") or []):
+        if str(f.get("itag")) == str(itag) and f.get("url") == url:
+            n = str(f.get("clen") or f.get("contentLength") or "")
+            return int(n) if n.isdigit() and int(n) > 0 else None
+    return None
 
 
 def eng_json(path, timeout=None):

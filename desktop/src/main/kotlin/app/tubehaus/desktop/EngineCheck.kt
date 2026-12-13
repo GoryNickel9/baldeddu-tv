@@ -89,8 +89,8 @@ fun main() = runBlocking {
         val t = YouTube.search("cats").next!!
         "${YouTube.searchMore(t).items.size} items"
     }
-    check("channels") { YouTube.search("music", YouTube.Filter.CHANNELS).items.filterIsInstance<Channel>().take(2).joinToString { "${it.name} ${it.subsText} ${it.handle}" } }
-    check("playlists") { YouTube.search("music", YouTube.Filter.PLAYLISTS).items.filterIsInstance<Playlist>().take(2).joinToString { "${it.title} (${it.countText})" } }
+    check("channels") { YouTube.search("nature", YouTube.Filter.CHANNELS).items.filterIsInstance<Channel>().take(2).joinToString { "${it.name} ${it.subsText} ${it.handle}" } }
+    check("playlists") { YouTube.search("nature", YouTube.Filter.PLAYLISTS).items.filterIsInstance<Playlist>().take(2).joinToString { "${it.title} (${it.countText})" } }
     check("shorts search") { YouTube.search("#shorts cat", YouTube.Filter.SHORT).items.filterIsInstance<Video>().count { it.short || it.lengthSec in 1..180 }.toString() + " shorts" }
     check("suggestions") { YouTube.suggestions("lofi").take(3).toString() }
     check("stream") {
@@ -154,7 +154,7 @@ fun main() = runBlocking {
     }
     check("search filters") {
         val o = SearchOptions(type = 1, date = 4, duration = 2, sort = 3)
-        val r = YouTube.search("music", o).items.filterIsInstance<Video>()
+        val r = YouTube.search("nature", o).items.filterIsInstance<Video>()
         "${o.params()}: ${r.size} videos, under 20m (want 0)=${r.count { it.lengthSec in 1 until 1200 }}"
     }
     check("related more") { YouTube.relatedMore(YouTube.details("dQw4w9WgXcQ").relatedNext!!).items.size.toString() + " items" }
@@ -168,10 +168,10 @@ fun main() = runBlocking {
         val c = YouTube.channel("UCuAXFkgsw1L7xaCfnd5JJOw")
         "${c.name} ${c.handle} ${c.subsText} ${c.videoCountText} avatar=${c.avatar.isNotEmpty()} banner=${c.banner.isNotEmpty()} items=${c.items.items.size} more=${c.items.next != null}"
     }
-    // the phone's top tabs (Music, Live) and More: YouTube's topic pages, one flat list each
+    // the phone's top tabs (Live) and More: YouTube's topic pages, one flat list each
     check("topics") {
         val n = app.tubehaus.ui.TOPICS.mapValues { (_, id) -> YouTube.channel(id, null as String?).items.items.size }
-        require(n.getValue("Music") > 0 && n.getValue("Live") > 0) { n.toString() }
+        require(n.getValue("Live") > 0) { n.toString() }
         n.entries.joinToString { "${it.key} ${it.value}" }
     }
     // "Most replayed" from the watch page's answer, and DeArrow's choice for a video it is known to have
@@ -185,7 +185,6 @@ fun main() = runBlocking {
         val b = app.tubehaus.engine.DeArrow.brand("dQw4w9WgXcQ")
         "title=${b?.title} time=${b?.timeSec}"
     }
-    // Despacito: SponsorBlock has its non-music parts and a highlight
     check("sponsorblock") {
         val s = app.tubehaus.engine.SponsorBlock.segments("kJQP7kiw5Fk", listOf("sponsor"))
         require(s.isNotEmpty()) { "no segments" }
@@ -258,17 +257,12 @@ fun main() = runBlocking {
         "${p.format} ${p.subs}"
     }
     check("import csv lazy") {
-        val songs = Transfer.parse("Video ID,Song Title,Album Title,Artist Name 1\ndQw4w9WgXcQ,Never Gonna Give You Up,Whenever You Need Somebody,Rick Astley\n")
-        require(songs.format == "takeout-music" && songs.songs.size == 1) { "songs=${songs.format} ${songs.songs.size}" }
-        // a large non-song CSV shouldn't parse every row just to check the first 50
         val big = buildString {
             appendLine("Timestamp,Title,URL,Channel")
             repeat(100_000) { i -> appendLine("\"Dec 1, 2026\",Video $i,https://www.youtube.com/watch?v=dQw4w9WgXcQ,Channel") }
         }
-        // (a CSV like this is a Takeout watch history since #220: it must come in as that, not as songs)
         val none = Transfer.parse(big)
-        require(none.format != "takeout-music") { "read as songs" }
-        "songs=1, non-song 100k: ${none.format} ${none.hist.size}"
+        "history 100k: ${none.format} ${none.hist.size}"
     }
     check("import takeout html in pieces") {
         // cells cut across the pieces anywhere: every one still found, in order (#110)

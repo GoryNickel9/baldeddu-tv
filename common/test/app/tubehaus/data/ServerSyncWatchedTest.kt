@@ -153,7 +153,6 @@ class ServerSyncWatchedTest {
                     }
                     send(out, 200, obj.toString())
                 }
-                path == "/api/p/yt/mstate" -> send(out, 200, """{"recent":[],"likes":[],"opened":[],"searches":[]}""")
                 path == "/api/p/yt/sub" -> {
                     val j = storeJson.parseToJsonElement(body) as JsonObject
                     val cid = j["id"].str!!

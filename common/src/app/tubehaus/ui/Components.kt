@@ -182,7 +182,7 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
 fun Modifier.notOnTv(): Modifier = if (LocalPlatform.current.tv) focusProperties { canFocus = false } else this
 
 /**
- * Back closes this first while [enabled] (a panel, the lyrics...), then goes back as usual. Hooks
+ * Back closes this first while [enabled] (a panel or dialog), then goes back as usual. Hooks
  * stack: the newest one gets Back first, and one that is off lets it through, so a panel left open
  * on a page that is no longer in front never swallows a press.
  */

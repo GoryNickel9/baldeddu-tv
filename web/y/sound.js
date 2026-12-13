@@ -68,21 +68,15 @@ function whenRunning(h) {
 function flush() { for (const h of pending) h.attach(); pending.clear(); }
 
 const handles = new Set();
-/**
- * The sound of one player. kind "music": the music player (its volume is ours, so the level and the fades
- * go through it where there are no effects); "video": the video player (its volume is the viewer's slider).
- */
-export function sound(el, kind) {
+export function sound(el) {
   const h = {
-    el, kind, db: NaN, fadeV: 1, g: null,
+    el, db: NaN, g: null,
     /** this video's loudness (dB over YouTube's target), NaN when unknown */
     level(db) { h.db = +db; h.update(); },
-    /** 0..1 on top of everything (fading between songs, the sleep timer) */
-    fade(v) { h.fadeV = Math.max(0, Math.min(1, v)); h.gain(); },
     wanted() {
       if (!CAN_FX) return false;
       const f = fx();
-      return kind === "music" ? effectsOn(f) : (settings.soundVideo && effectsOn(f)) || levelOf(h.db) < 1;
+      return (settings.soundVideo && effectsOn(f)) || levelOf(h.db) < 1;
     },
     update() {
       if (!h.g && h.wanted()) whenRunning(h);
@@ -90,12 +84,11 @@ export function sound(el, kind) {
       h.gain();
     },
     gain() {
-      const v = (CAN_LEVEL ? levelOf(h.db) : 1) * h.fadeV;
+      const v = (CAN_LEVEL ? levelOf(h.db) : 1);
       if (h.g) {
         // the element's own volume (the video's slider) still applies before the graph
-        if (kind === "music") el.volume = 1;
         h.g.level.gain.setTargetAtTime(v, h.g.c.currentTime, 0.015);
-      } else if (kind === "music" && CAN_LEVEL) el.volume = v;
+      }
     },
     attach() {
       if (h.g) return;
@@ -103,7 +96,7 @@ export function sound(el, kind) {
       let src;
       try { src = c.createMediaElementSource(el); } catch { return; }
       const level = c.createGain();
-      // a mono song upmixed to both sides first, so width and balance have two channels to work with
+      // a mono track upmixed to both sides first, so width and balance have two channels to work with
       level.channelCount = 2; level.channelCountMode = "explicit"; level.channelInterpretation = "speakers";
       const bands = BANDS.map((hz, i) => {
         const b = c.createBiquadFilter();
@@ -131,7 +124,7 @@ export function sound(el, kind) {
     },
     // the chain: level -> equalizer -> width -> balance -> night mode -> speakers, leaving out what is off
     wire() {
-      const g = h.g, f = fx(), video = kind === "video" && !settings.soundVideo;
+      const g = h.g, f = fx(), video = !settings.soundVideo;
       const on = (x) => !video && x;
       const sig = JSON.stringify([video, f.eq, f.width !== 100, f.balance !== 0, f.night]);
       g.bands.forEach((b, i) => { b.gain.value = on(f.eq) ? f.gains[i] : 0; });

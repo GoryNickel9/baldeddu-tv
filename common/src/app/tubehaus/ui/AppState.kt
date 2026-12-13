@@ -49,18 +49,8 @@ sealed interface Screen {
     data object ManageSubs : Screen
     /** videos saved on this device */
     data object Downloads : Screen
-    /** one of YouTube's topic pages (TOPICS): Music, Live, News... */
+    /** one of YouTube's topic pages (TOPICS): Live, News... */
     data class Topic(val key: String) : Screen
-    /** the music tab: search, recent songs, albums and artists */
-    data object Music : Screen
-    /** the music tab's search on a page of its own (the phone's opened-up bar) */
-    data object MusicSearch : Screen
-    /** the songs you liked and played, the albums and artists you opened */
-    data object MusicLibrary : Screen
-    /** what is playing as music: the cover, the lyrics, the queue */
-    data object NowPlaying : Screen
-    data class Album(val id: String, val title: String = "") : Screen
-    data class Artist(val id: String, val name: String = "") : Screen
     /** one category of Settings ("display", "player"...); a search through all of them when [query] is set */
     data class SettingsPage(val key: String) : Screen
     /** Settings → Wellbeing: watch time by day, channel and month */
@@ -73,8 +63,8 @@ sealed interface Screen {
     data object Perks : Screen
 }
 
-/** the screens a tab opens: going to one starts over from it (Music and Live are tabs at the top on phones) */
-val TABS = listOf(Screen.Home, Screen.Shorts, Screen.Subs, Screen.Library, Screen.Music) + TOP_TOPICS.map { Screen.Topic(it) }
+/** the screens a tab opens: going to one starts over from it (Live is a tab at the top on phones) */
+val TABS = listOf(Screen.Home, Screen.Shorts, Screen.Subs, Screen.Library) + TOP_TOPICS.map { Screen.Topic(it) }
 
 /** [parent]: the app's first window, when this is another one (a video opened with a middle click) */
 class AppState(val platform: Platform, val store: Store, private val parent: AppState? = null) {
@@ -315,11 +305,8 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** the pages each tab was left on (Library → a playlist, say), opened again when that tab is chosen */
     private val tabPages = mutableMapOf<Screen, List<Screen>>()
 
-    val showMusic: Boolean get() = platform.name != "android" && !store.settings.value.hideMusicTab
 
     fun go(s: Screen) {
-        if (platform.name == "android" && (s == Screen.Music || s == Screen.MusicLibrary ||
-                s == Screen.MusicSearch || s == Screen.Topic("Music"))) return go(Screen.Home)
         ahead.clear()
         // a channel opened anew starts on its first tab
         if (s is Screen.Channel) { channelTabs.remove(s.id); keptPages.keys.removeAll { k -> ((k as? Pair<*, *>)?.second as? Triple<*, *, *> ?: k as? Triple<*, *, *>)?.first == s.id } }
@@ -356,7 +343,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
     /** false when there is nowhere to go back to (the app may close) */
     /** the TV's pages: Back first moves to the menu, and on Home asks to be pressed again (TvApp) */
     var tvBack: (() -> Boolean)? = null
-    /** what's open on the page in front (a panel, lyrics...): Back closes the newest one first; see BackHook */
+    /** what's open on the page in front (a panel or dialog): Back closes the newest one first; see BackHook */
     val backHooks = mutableListOf<() -> Boolean>()
 
     fun back(hooks: Boolean = true): Boolean {
@@ -424,7 +411,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         // when we can reuse the playing stream.
         if (listKey != null) playback.selectSavedList(listKey, title.orEmpty(), before, v, queue)
         // the video already playing (the mini player's): its page opens where it is, not from the start (Discord, as YouTube)
-        if (playback.video?.id == v.id && !playback.music && playback.stream?.id == v.id) { go(Screen.Watch(v.id)); return }
+        if (playback.video?.id == v.id && playback.stream?.id == v.id) { go(Screen.Watch(v.id)); return }
         playback.open(v, queue, title = title, before = before, keepList = listKey != null)
         go(Screen.Watch(v.id))
     }

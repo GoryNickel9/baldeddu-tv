@@ -300,7 +300,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
                 fun <T> keep(server: T, mine: T, empty: (T) -> Boolean): T = if (empty(server) && !empty(mine)) { kept = true; mine } else server
                 lib.copy(groups = keep(lib.groups, cur.groups) { it.isEmpty() }, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
                     subs = keep(lib.subs, cur.subs) { it.isEmpty() },
-                    playlists = keep(mergeServerPlaylists(lib.playlists, cur.playlists), cur.playlists) { it.isEmpty() },
+                    playlists = keep(lib.playlists, cur.playlists) { it.isEmpty() },
                     wl = keep(lib.wl, cur.wl) { it.isEmpty() }, likes = keep(lib.likes, cur.likes) { it.isEmpty() })
             }
             store.lib.flushNow()
@@ -317,27 +317,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
                 else now
             }
         }
-        pullMusic(base)
         syncedAt.value = Sys.nowMs()
-    }
-
-    private var musicSent = false
-
-    /** the music tab's lists: this device's go up once (the server keeps its own first), then the server's come down;
-     *  an older server without them is left alone */
-    private suspend fun pullMusic(base: String) {
-        try {
-            if (!musicSent) {
-                musicSent = true
-                val m = store.music.value
-                if (m.recent.isNotEmpty() || m.liked.isNotEmpty() || m.opened.isNotEmpty() || m.searches.isNotEmpty())
-                    Net.post("$base/api/p/yt/mstate", store.musicLists().toString(), headers())
-            }
-            val o = storeJson.parseToJsonElement(Net.get("$base/api/p/yt/mstate", headers())) as? JsonObject ?: return
-            if (store.queue.value.none { it.path == "/yt/mstate" }) store.takeServerMusic(o)
-        } catch (e: HttpError) {
-            if (e.code == 401 || e.code == 403) throw e
-        }
     }
 
     /** the whole library to the server, which merges it with its own (adds, never removes) */
@@ -497,13 +477,6 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     private fun causes(e: Throwable): List<Throwable> = generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(8).toList()
 
     companion object {
-        internal fun mergeServerPlaylists(
-            server: Map<String, PlaylistData>,
-            local: Map<String, PlaylistData>,
-        ): Map<String, PlaylistData> = server.mapValues { (id, pl) ->
-            if (!pl.music && local[id]?.music == true) pl.copy(music = true) else pl
-        }
-
         private val addressPattern = Regex("""https?://(?:\[([0-9a-fA-F:.]+)\]|[^/\[\]?#:]+)(?::([0-9]+))?(?:[/?#].*)?""")
         private val hextet = Regex("[0-9a-fA-F]{1,4}")
         private val octet = Regex("0|[1-9][0-9]{0,2}")

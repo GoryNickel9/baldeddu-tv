@@ -97,7 +97,6 @@ class ServerSyncRecTest {
         val srv = Mock(token)
         try {
             exportText?.let { srv.routes[export] = 200 to it }
-            srv.routes["GET /api/p/yt/mstate"] = 200 to """{"recent":[],"likes":[],"opened":[],"searches":[]}"""
             srv.routes["GET /api/p/auth/me"] = 200 to RecFixtures.NEW_AUTH_ME
             val store = Store(dir.toOkioPath())
             // signed in to alice's account, and the app knows it is hers
@@ -168,7 +167,7 @@ class ServerSyncRecTest {
         assertEquals(before, store.settings.value)
         watch(store)
         assertTrue(store.queue.value.isEmpty())
-        assertEquals(listOf(export, "GET /api/p/yt/mstate"), srv.requests.map { it.first })
+        assertEquals(listOf(export), srv.requests.map { it.first })
         assertNull(RecSync.get(store, sync))
         assertFalse(RecSync.set(store, sync, home = true))
         assertFalse(store.settings.value.recHome)
@@ -248,7 +247,7 @@ class ServerSyncRecTest {
             sync.sync()
             assertEquals(obj(RecFixtures.MERGE_REQUEST), obj(srv.sent(merge).single().second))
             // read again at once: what the server made of it is used here
-            assertEquals(listOf(export, merge, export, "GET /api/p/yt/mstate"), srv.requests.map { it.first })
+            assertEquals(listOf(export, merge, export), srv.requests.map { it.first })
             assertTrue(store.settings.value.recMerged)
             assertEquals(scores(shorts(after), "ch"), store.taste.value.ch)
             assertEquals(scores(shorts(after), "kw"), store.taste.value.kw)
@@ -285,7 +284,7 @@ class ServerSyncRecTest {
             store.ownTaste.update { null }
             store.taste.update { mine }
             sync.sync()
-            assertEquals("$code", listOf(export, merge, "GET /api/p/yt/mstate"), srv.requests.map { it.first })
+            assertEquals("$code", listOf(export, merge), srv.requests.map { it.first })
             assertTrue("$code", store.settings.value.recMerged)
             assertEquals(account, store.taste.value.ch)
             sync.sync()

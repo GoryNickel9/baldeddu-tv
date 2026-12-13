@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo as _ZoneInfo, ZoneInfoNotFoundError as _NoZone
 
 
 _STATS_SOURCES = ("subscriptions", "related", "interests", "discovery", "explore")
-_STATS_MEDIA = ("video", "shorts", "music")
+_STATS_MEDIA = ("video", "shorts")
 _STATS_COUNTS = ("views", "finished", "skipped", "shown", "opened", "repeat", "titles", "images", "attempts")
 _STATS_COLUMNS = _STATS_MEDIA + _STATS_COUNTS + _STATS_SOURCES + ("shortViews", "sessions", "sponsor")
 _STATS_LIMITS = {**dict.fromkeys(_STATS_COUNTS, 1), "seconds": 300, "sponsor": 36000}
@@ -344,9 +344,12 @@ def _stats_add_window(db, totals, by_channel, now, day, hour, device=""):
                           ON CONFLICT(id) DO UPDATE SET last_play=excluded.last_play""", (now,))
         totals["sessions"] = int(not last or last[0] is None or now - last[0] >= _STATS_GAP)
     # Names and totals only. Repeated reports for an hour share one row.
-    fields = ",".join(_STATS_COLUMNS)
+    # Earlier databases require a third media counter with no default.
+    # Supply zero on new rows, leaving historical counters intact on conflict.
+    legacy = any(row[1] == "music" for row in db.execute(f"PRAGMA table_info({prefix}hourly)"))
+    fields = ",".join(_STATS_COLUMNS) + (",music" if legacy else "")
     inc = ",".join(f"{key}={key}+excluded.{key}" for key in _STATS_COLUMNS)
-    marks = ",".join("?" for _ in _STATS_COLUMNS)
+    marks = ",".join("?" for _ in _STATS_COLUMNS) + (",0" if legacy else "")
     db.execute(f"""INSERT INTO {prefix}hourly({key}day,hour,{fields}) VALUES({placeholder}?,?,{marks})
                    ON CONFLICT({key}day,hour) DO UPDATE SET {inc}""", (*params, day, hour, *totals.values()))
     for cid, (name, seconds, views) in by_channel.items():
@@ -363,7 +366,7 @@ def _stats_control(db, user, now):
     if result["enabled"]:
         day = _dt.datetime.fromtimestamp(now, _stats_zone()).date().isoformat()
         seconds = db.execute(
-            "SELECT COALESCE(SUM(video + shorts + music), 0) FROM hourly WHERE day=?", (day,)
+            "SELECT COALESCE(SUM(video + shorts), 0) FROM hourly WHERE day=?", (day,)
         ).fetchone()[0]
         result.update(today=day, todaySeconds=seconds)
     return result

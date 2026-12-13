@@ -132,3 +132,24 @@ def eng_img(path):
         return e.code, "text/plain", b""
     except Exception:
         return 502, "text/plain", b""
+
+
+AVATAR_HOSTS = ("lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com", "i.ytimg.com")
+
+
+def avatar_img(qs):
+    """(status, content type, bytes): a channel avatar, fetched for the browser"""
+    u = qs.get("u") or ""
+    pu = urllib.parse.urlparse(u)
+    if pu.scheme != "https" or pu.hostname not in AVATAR_HOSTS:
+        return 400, "text/plain", b"bad picture"
+    try:
+        with YT.open(urllib.request.Request(u, headers={"User-Agent": BROWSER_UA}), timeout=15) as r:
+            ctype = r.headers.get("Content-Type") or ""
+            body = r.read(3_000_000)
+            if not ctype.startswith("image/") or not body:
+                return 404, "text/plain", b"no picture"
+            return 200, ctype, body
+    except Exception as ex:
+        log("avatar", f"img FAIL {repr(ex)[:100]}")
+        return 404, "text/plain", b"no picture"

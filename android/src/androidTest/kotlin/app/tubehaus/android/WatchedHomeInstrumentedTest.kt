@@ -58,7 +58,7 @@ class WatchedHomeInstrumentedTest {
             instrumentation.runOnMainSync {
                 state.store.settings.update { it.copy(lang = "it", server = "", welcomed = true, checkUpdates = false,
                     noIntro = true, kids = false, dearrow = false, hideOriginals = true, continueHome = true,
-                    aiSlop = false, blockWords = emptyList(), homeMusic = true, resumeHidden = "") }
+                    aiSlop = false, blockWords = emptyList(), resumeHidden = "") }
                 state.store.lib.update { Library(hist = listOf(video.meta()), pos = mapOf(video.id to listOf(900L, 3600L))) }
                 state.go(Screen.SettingsPage("quality"))
             }

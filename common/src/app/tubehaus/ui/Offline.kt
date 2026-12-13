@@ -1,6 +1,5 @@
 package app.tubehaus.ui
 
-import app.tubehaus.data.SongMeta
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -99,6 +98,16 @@ data class SavedVideo(
 @Serializable
 data class OfflineIndex(val items: Map<String, SavedVideo> = emptyMap())
 
+/** a download not finished yet, kept so it starts again after the app was closed (discussion #455) */
+@Serializable
+data class QueuedDownload(val v: app.tubehaus.data.Meta, val height: Int, val track: String? = null, val audioOnly: Boolean = false,
+                          val h264: Boolean = false, val kbps: Int = 0,
+                          val captionLang: String? = null, val captionName: String? = null,
+                          val allowMetered: Boolean = false)
+
+@Serializable
+data class DownloadQueue(val items: Map<String, QueuedDownload> = emptyMap())
+
 /** "123 MB", "1.4 GB" */
 fun sizeText(bytes: Long): String = when {
     bytes >= 1L shl 30 -> oneDecimal(bytes / (1024.0 * 1024 * 1024)) + " GB"
@@ -183,7 +192,7 @@ fun OfflineDialog(app: AppState, v: Video) {
                     RadioButton(pick == h, onClick = { pick = h; picked = true })
                     Text(if (h == 144) "${h}p · " + tr("smallest") else if (h == 4320) "8K" else "${h}p")
                 }
-                // the sound alone, as a song is kept: much smaller, and it plays with the screen off
+                // the sound alone: much smaller, and it plays with the screen off
                 Row(
                     Modifier.fillMaxWidth().clickable { pick = 0 }.padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -282,30 +291,13 @@ private fun DownloadFolder(app: AppState) {
     }
 }
 
-/**
- * The songs saved in the music tab, which its library shows rather than Downloads. Those saved before the
- * list was kept (2.2.0: the sound alone, no picture) are put into it once.
- */
-@Composable
-fun savedSongIds(app: AppState): Set<String> {
-    val md by app.store.music.state.collectAsState()
-    val saved by app.offline.saved.collectAsState()
-    LaunchedEffect(md.savedSorted, saved.items.size) {
-        if (md.savedSorted || saved.items.isEmpty()) return@LaunchedEffect
-        val old = saved.items.values.filter { it.video.file == it.audio.file && it.video.height <= 0 && md.saved.none { m -> m.id == it.id } }
-        app.store.music.update { m -> m.copy(saved = m.saved + old.map { SongMeta(it.id, it.title, it.author, it.channelId, len = it.lengthSec) }, savedSorted = true) }
-    }
-    return md.saved.map { it.id }.toSet()
-}
-
 /** Library → Downloads: what is being saved, and what is saved (it plays without internet). */
 @Composable
 fun DownloadsScreen(app: AppState) {
     // ones deleted in the gallery or a file app since: off the list
     androidx.compose.runtime.LaunchedEffect(Unit) { app.offline.prune() }
     val saved by app.offline.saved.collectAsState()
-    val songs = savedSongIds(app)
-    val items = saved.items.values.filter { it.id !in songs }.sortedByDescending { it.at }
+    val items = saved.items.values.sortedByDescending { it.at }
     var note by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -322,7 +314,7 @@ fun DownloadsScreen(app: AppState) {
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
         }
-        items(app.offline.pending.values.filter { it.id !in songs }, key = { "p" + it.id }) { v ->
+        items(app.offline.pending.values.toList(), key = { "p" + it.id }) { v ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

@@ -14,6 +14,8 @@ export function mediaKind(v) {
   return "video";
 }
 
+// Only legacy library entries and imported history can carry an audio-only marker.
+export const isVideoItem = v => mediaKind(v) !== "music";
 export const isShortVideo = v => mediaKind(v) === "shorts";
 export const isRegularVideo = v => mediaKind(v) === "video";
 

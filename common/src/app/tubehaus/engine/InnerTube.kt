@@ -31,7 +31,6 @@ data class Client(
     val id: Int,
     val userAgent: String,
     val extra: Map<String, Any> = emptyMap(),
-    /** the site it belongs to: YouTube Music answers on its own (music.youtube.com) */
     val host: String = "www.youtube.com",
 )
 
@@ -58,23 +57,6 @@ object Clients {
         "IOS_PRODUCER", "0.147.945", 92,
         "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
         mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82"),
-    )
-    /** YouTube Music's web site: albums and artists (its songs and charts are Premium-only in some countries) */
-    val MUSIC = Client(
-        "WEB_REMIX", "1.20261104.00.00", 67,
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
-        host = "music.youtube.com",
-    )
-    /**
-     * YouTube Music's Android app: the only client its lyrics come with times for (the web site gets
-     * the same lyrics as plain text). Asked for lyrics only, never for a video. No sign-in: lyrics
-     * come to signed-out requests in the countries where YouTube Music is free (not from Korea)
-     */
-    val MUSIC_ANDROID = Client(
-        "ANDROID_MUSIC", "7.21.50", 21,
-        "com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 14) gzip",
-        mapOf("osName" to "Android", "osVersion" to "14", "androidSdkVersion" to 34),
-        host = "music.youtube.com",
     )
     /**
      * A Samsung TV's YouTube: its links come locked (signature and n, solved by [Cipher]), but it

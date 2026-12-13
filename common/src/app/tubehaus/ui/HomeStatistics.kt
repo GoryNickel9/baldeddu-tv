@@ -389,7 +389,6 @@ private fun StatsReport(data: JsonObject, tab: String) {
             Metric(daText("Visti almeno all’80%", "Watched at least 80%"), pct("finished", "views"))
             Metric(daText("Sessioni", "Sessions"), t.count("sessions").toString())
             Metric(tr("Videos"), duration(t.count("video")))
-            Metric(tr("Music"), duration(t.count("music")))
             Metric("Shorts", duration(t.count("shorts")))
             data["previous"].obj?.let { Metric(daText("Tempo nel periodo precedente", "Previous period watch time"), duration(it.count("seconds"))) }
         }

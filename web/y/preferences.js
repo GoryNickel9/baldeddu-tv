@@ -2,12 +2,12 @@
 // private browsing choices, credentials or hardware settings from yt.settings.
 const keys = `
   autoplay calm captions sponsor dislikes heatmap dearrow dearrowThumbs
-  hideMusic hideShorts homeShorts homeContinue homeRelated soundNorm soundVideo
-  homeTrending homeMusic homeFocused homeOff subsHideAll homeStart homeGreeting hideComments hideRelated hideThumbs
+  hideShorts homeShorts homeContinue homeRelated soundNorm soundVideo
+  homeTrending homeFocused homeOff subsHideAll homeStart homeGreeting hideComments hideRelated hideThumbs
   resume autoTranslate breakMinutes dailyMinutes
   daTitles daCrowd daOriginal daFormatOriginal daFormatCustom daEmoji daUntranslated daAvatar
   daNoAB daHide daCasual daCasualThumb daCasualFormat daRemember daHover daAlways
-  lang theme quality fpsPref speed capLang capSize capBg audioLang sponsorCats
+  lang theme quality fpsPref speed capLang capSize capBg audioLang sponsorCats sponsorIgnore
   daFormat daLines daFallback daSaturation daService daThresholds fx
 `.trim().split(/\s+/);
 

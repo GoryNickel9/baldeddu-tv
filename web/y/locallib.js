@@ -199,15 +199,41 @@ export function libMerge(p) {
     else d.groups.push(g);
   }
   d.groups = cleanGroups(d.groups);
-  // compared as kept (as on the server): "Imported" for no title, 5,000 videos at most
-  const same = (pl) => (pl.title || "Imported") + "\n" + pl.items.slice(0, 5000).map((x) => x.id).join(",");
-  const seen = new Set(Object.values(d.playlists).map(same));
+  // Stable IDs win. Without one, a matching name alone could join two unrelated playlists.
+  const uniq = items => {
+    const ids = new Set();
+    return items.filter(x => !ids.has(x.id) && ids.add(x.id));
+  };
+  const names = new Map();
+  function index(pl) {
+    const title = pl.title || "Imported";
+    if (!names.has(title)) names.set(title, []);
+    names.get(title).push(pl);
+  }
+  Object.values(d.playlists).forEach(index);
   for (const pl of p.playlists || []) {
-    if (!pl.items?.length || seen.has(same(pl))) continue;
-    seen.add(same(pl));
-    const pid = PLID.test(pl.id || "") && !Object.hasOwn(d.playlists, pl.id) ? pl.id
-      : "HP" + [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("");
-    d.playlists[pid] = { title: pl.title || "Imported", items: pl.items.slice(0, 5000), updated: t };
+    const items = uniq(pl.items || []).slice(0, 5000);
+    if (!items.length) continue;
+    const title = pl.title || "Imported", candidates = names.get(title) || [];
+    const pid = PLID.test(pl.id || "") ? pl.id : null;
+    let into = pid ? d.playlists[pid] : null;
+    if (!into && candidates.some(x => x.items.length === items.length && x.items.every((v, i) => v.id === items[i].id))) continue;
+    if (!pid && candidates.length === 1) {
+      const ids = new Set(items.map(x => x.id));
+      if (candidates[0].items.some(x => ids.has(x.id))) into = candidates[0];
+    }
+    if (into) {
+      const merged = uniq(into.items.concat(items)).slice(0, 5000);
+      if (merged.length !== into.items.length || merged.some((x, i) => x.id !== into.items[i].id)) {
+        n.merged = (n.merged || 0) + Math.max(0, merged.length - new Set(into.items.map(x => x.id)).size);
+        into.items = merged;
+        into.updated = t;
+      }
+      continue;
+    }
+    const key = pid || "HP" + [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, "0")).join("");
+    d.playlists[key] = { title, items, updated: t };
+    index(d.playlists[key]);
     n.playlists++;
   }
   save(d);

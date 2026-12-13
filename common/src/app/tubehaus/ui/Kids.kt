@@ -37,7 +37,7 @@ import app.tubehaus.engine.Sys
 
 /*
  * Kids mode: only videos from the channels a parent picked, an optional daily time limit, and a PIN to
- * leave it. While it is on, the Music and Shorts tabs and the comments are hidden (the switches as they
+ * leave it. While it is on, the Shorts tab and the comments are hidden (the switches as they
  * were come back when it is turned off), Home shows the picked channels' new videos, and Settings is
  * locked behind the PIN.
  */
@@ -60,14 +60,14 @@ fun AppState.setKids(on: Boolean, pin: String = "", channels: List<String> = emp
     store.settings.update { s ->
         if (on) s.copy(
             kids = true, kidsPin = pin, kidsChannels = channels, kidsMinutes = minutes,
-            kidsSaved = listOf(s.hideMusicTab, s.hideShorts, s.hideComments),
-            hideMusicTab = true, hideShorts = true, hideComments = true,
+            kidsSaved = listOf(s.hideShorts, s.hideComments),
+            hideShorts = true, hideComments = true,
         ) else {
-            val b = s.kidsSaved
+            val b = s.kidsSaved.takeLast(2)
             s.copy(
                 kids = false, kidsPin = "",
-                hideMusicTab = b.getOrElse(0) { s.hideMusicTab }, hideShorts = b.getOrElse(1) { s.hideShorts },
-                hideComments = b.getOrElse(2) { s.hideComments }, kidsSaved = emptyList(),
+                hideShorts = b.getOrElse(0) { s.hideShorts },
+                hideComments = b.getOrElse(1) { s.hideComments }, kidsSaved = emptyList(),
             )
         }
     }
@@ -127,7 +127,7 @@ fun KidsSetupDialog(app: AppState, close: () -> Unit) {
         title = { Text(tr("Kids mode")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("Only videos from the channels you pick can be watched. Music, Shorts and comments are hidden, and Settings needs the PIN."),
+                Text(tr("Only videos from the channels you pick can be watched. Shorts and comments are hidden, and Settings needs the PIN."),
                     style = MaterialTheme.typography.bodySmall)
                 Text(tr("Channels"), style = MaterialTheme.typography.titleSmall)
                 if (subs.isEmpty()) Text(tr("Subscribe to the channels first, then pick them here."), style = MaterialTheme.typography.bodySmall,

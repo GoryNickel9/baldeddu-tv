@@ -72,7 +72,7 @@ function claimHomePlayback(track) {
   if (!destination) return;
   const target = destination;
   destination = null;
-  if (track.kind !== "music" && target.id === track.id && performance.now() < target.expires) return target.impression;
+  if (target.id === track.id && performance.now() < target.expires) return target.impression;
 }
 
 export function setStatsConsent(user, enabled, data) {
@@ -171,6 +171,10 @@ export function mediaCounter(media, describe, accept, clock = () => performance.
       reset();
     }
     if (!next?.id) return;
+    if (next.kind !== "video" && next.kind !== "shorts") {
+      destination = null;
+      return;
+    }
     if (!track || destination?.id === next.id) impression = claimHomePlayback(next);
     track = next;
     const pos = media.currentTime;

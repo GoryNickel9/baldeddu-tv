@@ -29,8 +29,12 @@ export function homeSelection(search, settings, library) {
   return { chip, groups, group, channels: subscriptionChannels(group, library.subs) };
 }
 
-export function subscriptionView(groups, wanted, settings) {
+export function subscriptionView(groups, wanted, settings, subs = {}) {
   const groupsOnly = !!settings.subsHideAll && groups.length > 0;
+  if (wanted === "\0" && groups.length) {
+    const grouped = new Set(groups.flatMap(g => g.channels));
+    return { groupsOnly, group: { name: wanted, ungrouped: true, channels: Object.keys(subs).filter(id => !grouped.has(id)) } };
+  }
   const group = groups.find(g => g.name === wanted) || (groupsOnly ? groups[0] : null);
   return { group, groupsOnly };
 }

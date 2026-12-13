@@ -15,6 +15,7 @@ services:
     environment:
       TUBEHAUS_AUTH: ${TUBEHAUS_AUTH:-auto}
       TUBEHAUS_SERVER: server:3010
+      TUBEHAUS_TRUSTED_PROXIES: ${TUBEHAUS_TRUSTED_PROXIES:-}
     depends_on:
       - server
     healthcheck:
@@ -30,6 +31,7 @@ services:
     restart: unless-stopped
     environment:
       HT_WARP: "0"
+      HT_PUBLIC_PROXIES: ${TUBEHAUS_PUBLIC_PROXIES:-}
       HT_PROXY: ${HT_PROXY:-}
       HT_SUB_LANG: ${TUBEHAUS_SUB_LANG:-}
       TUBEHAUS_AUTH: ${TUBEHAUS_AUTH:-}

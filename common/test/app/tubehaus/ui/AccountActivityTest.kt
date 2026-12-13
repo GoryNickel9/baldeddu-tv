@@ -57,7 +57,7 @@ class AccountActivityTest {
 
     @Test fun boundedCountersExcludeClientSecretsAndVideoIdentity() {
         val events = mutableListOf<JsonObject>()
-        val clock = ActivityPlayback(video.copy(channelId = "not-a-channel"), "music") { events.add(it) }
+        val clock = ActivityPlayback(video.copy(channelId = "not-a-channel"), "video") { events.add(it) }
         for (n in 0..400) clock.sample(playing, n * 1000L)
         clock.close()
         assertEquals(400, events.countMetric("seconds"))

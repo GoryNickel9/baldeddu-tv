@@ -397,7 +397,7 @@ class H(BaseHTTPRequestHandler):
                     admin_fails.setdefault(ip, []).append(now)
                 return self.send(403, {"error": "Wrong key"})
             return self.send(200, admin_stats())
-        # (a /latest_version without a title is the music player's audio, a redirect to the stream: open)
+        # (a /latest_version without a title is an audio request, a redirect to the stream: open)
         if public_blocked("GET", p) and not (p.endswith("/latest_version") and not self.qs().get("title")):
             return self.send(403, {"error": "Not available on public instances"})
         if (PUBLIC_MODE or guest()) and p.endswith("/yt/feed"):
@@ -484,17 +484,15 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if "/yt/music/" in p and "/api/p/" in p:
-            if p.endswith("/yt/music/img"):
-                code, ctype, body = music_img(self.qs())
-                self.send_response(code)
-                self.send_header("Content-Type", ctype)
-                self.send_header("Cache-Control", "public, max-age=604800" if code == 200 else "public, max-age=600")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return
-            return self.send(*music_api(p, self.qs()))
+        if p.endswith("/api/p/yt/avatar"):
+            code, ctype, body = avatar_img(self.qs())
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "public, max-age=604800" if code == 200 else "public, max-age=600")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if p.endswith("/yt/topic"):
             d = topic_page(self.qs())
             return self.send(404 if d.get("error") == "unknown topic" else 502 if d.get("error") else 200, d)
@@ -974,8 +972,7 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            m = re.search(r"clen=(\d+)", url)
-            size = int(m.group(1)) if m else None
+            size = eng_format_size(vid, itag, url)
         except Exception as ex:
             log("download", f"latest_version {vid}/{itag} FAIL 502 {repr(ex)[:120]}", t0, every=0)
             return self.send(502, {"error": f"Couldn't get the video URL: {ex}"})
@@ -1194,11 +1191,14 @@ class H(BaseHTTPRequestHandler):
             else:                                      # media playlist
                 pl = live_pull(vid, itag) if itag in e["variants"] else None
                 text = pl.playlist() if pl else None
-                win = pl.window() if text else None
+                # Apple's own player (AVPlayer: the Apple apps, Safari on iPhone and iPad) stops following a live
+                # playlist with the hour of history in front (#466): it gets the plain live window
+                back = "AppleCoreMedia" not in (self.headers.get("User-Agent") or "")
+                win = pl.window(back) if text else None
                 if win:
                     body = win.encode()
                 elif text:
-                    body = live_window(text, vid, itag).encode()
+                    body = live_window(text, vid, itag, back).encode()
                 else:
                   try:
                     text = YT.open(e["variants"][itag][1], timeout=20).read().decode()
@@ -1206,7 +1206,7 @@ class H(BaseHTTPRequestHandler):
                     log("live", f"playlist {vid}/{itag} stale ({repr(ex)[:80]}) -> re-resolve", t0, every=0)
                     e = live_entry(vid, force=True)
                     text = YT.open(e["variants"][itag][1], timeout=20).read().decode()
-                  body = live_window(text, vid, itag).encode()
+                  body = live_window(text, vid, itag, back).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/vnd.apple.mpegurl")
             self.send_header("Cache-Control", "no-store")

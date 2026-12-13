@@ -47,6 +47,13 @@ class HomeGroups(unittest.TestCase):
         self.assertTrue(selected[0]["live"])
         self.assertEqual(self.feed(), unfiltered)
 
+    def test_ungrouped_is_filtered_before_the_feed_limit(self):
+        self.lib["groups"][0]["channels"] = [self.popular]
+        self.assertEqual([v["published"] for v in self.feed(g="\0")], [7, 3, 1])
+        self.lib["groups"][0]["channels"].append(self.quiet)
+        self.assertEqual(self.feed(g="\0"), [])
+        self.assertEqual(ts._yt_groups([{"name": "\0", "channels": []}]), [])
+
     def test_missing_empty_and_unsubscribed_do_not_show_other_channels(self):
         for name in ("", "Removed", "Empty"):
             self.assertEqual(self.feed(g=name), [])

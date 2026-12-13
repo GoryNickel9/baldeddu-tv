@@ -221,7 +221,7 @@ private fun RecommendedHome(app: AppState) {
             error = e.message ?: tr("Something went wrong")
         } finally { loading = false }
     }
-    LaunchedEffect(settings.homeStart, settings.homeFocused, settings.homeMusic, settings.homeTrending, settings.recHome, settings.recLearn) {
+    LaunchedEffect(settings.homeStart, settings.homeFocused, settings.homeTrending, settings.recHome, settings.recLearn) {
         // the app just opened: the last Home at once, while the fresh one loads (HomeCache.at stays 0, so it does)
         if (HomeCache.items.isEmpty() && HomeCache.at == 0L && !app.discover && !app.newToYou && !app.subscriptionsOnly) {
             val last = app.readHomeSnap()

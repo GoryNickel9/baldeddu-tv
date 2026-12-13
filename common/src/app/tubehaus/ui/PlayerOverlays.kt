@@ -203,7 +203,7 @@ internal fun PlayerRightClickMenu(app: AppState, at: Offset?, close: () -> Unit,
                     },
                     onClick = go,
                 )
-            if (!pb.music) row(Sym.Replay.outline, tr("Loop video"), check = pb.loop) { pb.loopVideo(!pb.loop); close() }
+            row(Sym.Replay.outline, tr("Loop video"), check = pb.loop) { pb.loopVideo(!pb.loop); close() }
             if (id != null && !id.startsWith("local:")) {
                 row(Sym.Link.outline, tr("Copy video URL")) { copy("https://www.youtube.com/watch?v=$id", "Link copied") }
                 if (pb.video?.live != true) {
@@ -211,7 +211,7 @@ internal fun PlayerRightClickMenu(app: AppState, at: Offset?, close: () -> Unit,
                     row(Sym.Link.outline, tr("Copy video URL at current time")) { copy("https://www.youtube.com/watch?v=$id&t=${sec}s", "Link copied") }
                 }
             }
-            if (player.canScreenshot && !pb.music) row(Sym.PhotoCamera.outline, tr("Screenshot")) { close(); scope.launch { takeScreenshot(app) } }
+            if (player.canScreenshot) row(Sym.PhotoCamera.outline, tr("Screenshot")) { close(); scope.launch { takeScreenshot(app) } }
             if (app.platform.canPip && !app.platform.inPip && app.casting.link == null) row(Sym.Pip.outline, tr("Picture in picture")) { close(); app.platform.startPip() }
             androidx.compose.material3.HorizontalDivider()
             row(Sym.Tune.outline, tr("Keyboard shortcuts"), key = "?") { close(); keys() }

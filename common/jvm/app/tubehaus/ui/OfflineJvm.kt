@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.tubehaus.data.JsonFile
+import app.tubehaus.data.meta
 import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Format
 import app.tubehaus.engine.Vtt
@@ -54,6 +55,8 @@ class Offline(private val app: AppState) {
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO + Quiet)
     private val index = JsonFile(File(home, "index.json").toOkioPath(), OfflineIndex.serializer(), OfflineIndex(), io)
     val folder: String get() = dir.absolutePath
+    /** the downloads under way, so the ones the app was closed during start again (discussion #455) */
+    private val queue = JsonFile(File(home, "queue.json").toOkioPath(), DownloadQueue.serializer(), DownloadQueue(), io)
 
     /** a folder of the user's own (not the app's): the files go straight into it under their titles, where a
      *  gallery shows them (Discord: they were in folders named with the video's id) */
@@ -81,6 +84,24 @@ class Offline(private val app: AppState) {
     }
 
     init {
+        // Rebuild the interrupted queue from user choices, never persisting signed URLs.
+        app.scope.launch {
+            kotlinx.coroutines.delay(5_000)
+            val pending = queue.value.items.values.toMutableList()
+            while (pending.isNotEmpty()) {
+                val q = pending.firstOrNull { it.allowMetered || !app.platform.metered() }
+                if (q == null) {
+                    pending.removeAll { it.v.id !in queue.value.items }
+                    kotlinx.coroutines.delay(30_000)
+                    continue
+                }
+                pending.remove(q)
+                if (queue.value.items[q.v.id] != q) continue
+                if (has(q.v.id)) { queue.update { it.copy(items = it.items - q.v.id) }; continue }
+                val caption = q.captionLang?.let { Caption(it, q.captionName.orEmpty(), "", false) }
+                start(q.v.video(), q.height, q.track, caption, q.audioOnly, q.h264, q.kbps)
+            }
+        }
         // saved videos from before the index (MuxIndex) are given one, once each, a little after start
         io.launch {
             kotlinx.coroutines.delay(15_000)
@@ -166,12 +187,13 @@ class Offline(private val app: AppState) {
     }
 
     /** [track] = an audio track other than the original; [caption] = captions to keep with it */
-    /** [audioOnly] a song: only its sound, one small .m4a (the music player's save button) */
     fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null, audioOnly: Boolean = false, h264: Boolean = app.store.settings.value.offlineH264,
               audioKbps: Int = app.store.settings.value.offlineAudioKbps) {
         if (has(v.id) || downloading(v.id)) return
         progress[v.id] = 0f
         pending[v.id] = v
+        queue.update { it.copy(items = it.items + (v.id to QueuedDownload(v.meta(), maxHeight, track, audioOnly, h264, audioKbps,
+            caption?.lang, caption?.name, app.platform.metered()))) }
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
         jobs[v.id] = app.scope.launch {
             try {
@@ -185,6 +207,7 @@ class Offline(private val app: AppState) {
                     } else s
                 } }
                 index.update { it.copy(items = it.items + (v.id to got)) }
+                queue.update { it.copy(items = it.items - v.id) }
                 app.toast(if (caption != null && got.caption == null) tr("The captions couldn't be added, the video was saved without them")
                     else tr("Saved for offline: {t}").replace("{t}", got.title))
             } catch (e: CancellationException) {
@@ -192,6 +215,7 @@ class Offline(private val app: AppState) {
                 throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.IO) { File(dir, v.id).deleteRecursively() }
+                queue.update { it.copy(items = it.items - v.id) }
                 app.toast(tr("Couldn't download: {e}").replace("{e}", e.message ?: e.toString()))
             } finally {
                 progress.remove(v.id); pending.remove(v.id); jobs.remove(v.id)
@@ -199,7 +223,10 @@ class Offline(private val app: AppState) {
         }
     }
 
-    fun cancel(id: String) { jobs[id]?.cancel() }
+    fun cancel(id: String) {
+        queue.update { it.copy(items = it.items - id) }
+        jobs[id]?.cancel()
+    }
 
     /** the picture and the sound put together into one file next to the downloads; [done] gets its path, or null */
     fun export(id: String, done: (String?) -> Unit) {
@@ -240,7 +267,7 @@ class Offline(private val app: AppState) {
         // the captions, cleaned as the player shows them; without them the video is still saved
         val cap = caption?.let { want ->
             runCatching {
-                val c = s.captions.firstOrNull { it.lang == want.lang && it.name == want.name } ?: want
+                val c = s.captions.firstOrNull { it.lang == want.lang && it.name == want.name } ?: want.takeIf { it.url.isNotBlank() } ?: return@let null
                 val text = Vtt.clean(Net.get(YouTube.captionUrl(c)))
                 require("-->" in text)
                 val name = "${v.id}/captions.vtt"
@@ -270,7 +297,7 @@ class Offline(private val app: AppState) {
         )
     }
 
-    /** a song's sound alone: the best mp4 (AAC) track, which every player opens, saved as one file */
+    /** a video's audio track: the best mp4 (AAC) track, which every player opens, saved as one file */
     private suspend fun downloadSound(v: Video, audioKbps: Int = 0): SavedVideo {
         val s = YouTube.stream(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
@@ -283,7 +310,7 @@ class Offline(private val app: AppState) {
         val raw = File(dir, "${v.id}/audio.raw.${ext(audio)}")
         fetch(v.id, audio, raw) { got -> report(v.id, got.toFloat() / total) }
         if (!folder.isDirectory) error("folder gone")
-        // an ordinary .m4a, not YouTube's pieces: phones' music and file apps played those crackling (Discord)
+        // an ordinary .m4a, not YouTube's pieces: some external players played those crackling (Discord)
         if (ext(audio) == "m4a") runCatching { Mux.single(raw, File(dir, name)) }.onFailure { raw.copyTo(File(dir, name), overwrite = true) }
         else raw.copyTo(File(dir, name), overwrite = true)
         raw.delete()

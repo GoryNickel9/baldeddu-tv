@@ -77,11 +77,11 @@ fun presetOf(gains: List<Float>): String = SOUND_PRESETS.firstOrNull { it.second
 fun eqGains(set: Settings): List<Float> =
     set.eqGains.takeIf { it.size == SOUND_BANDS.size }?.map { it.coerceIn(-12f, 12f) } ?: List(SOUND_BANDS.size) { 0f }
 
-/** what to play [s] with: its loudness turned down to YouTube's level, and the effects (music; videos when asked) */
-fun soundFor(set: Settings, s: Stream?, music: Boolean): SoundFx {
+/** what to play [s] with: its loudness turned down to YouTube's level, and the effects (when enabled) */
+fun soundFor(set: Settings, s: Stream?): SoundFx {
     val loud = s?.loudnessDb
     val gain = if (set.soundNorm && loud != null && loud > 0f) -loud.coerceAtMost(20f) else 0f
-    if (!music && !set.soundVideo) return SoundFx(gainDb = gain)
+    if (!set.soundVideo) return SoundFx(gainDb = gain)
     return SoundFx(
         gainDb = gain,
         eq = if (set.eqOn) eqGains(set) else emptyList(),
@@ -93,7 +93,7 @@ fun soundFor(set: Settings, s: Stream?, music: Boolean): SoundFx {
 
 /**
  * The sound panel: loudness matching, the equalizer (presets and ten bands) and the effects.
- * From Settings → Music and from the player's settings (music and videos).
+ * From Settings and the player's menu.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @androidx.compose.runtime.Composable
@@ -109,7 +109,7 @@ fun SoundDialog(app: AppState, close: () -> Unit) {
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 if (!can) Text(tr("This player can't change the sound"), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
-                Switchy(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos and songs are turned down so everything plays at a similar level"), s.soundNorm, can) { b -> set { it.copy(soundNorm = b) } }
+                Switchy(tr("Loudness matching"), tr("Uses the loudness YouTube gives for each video: loud videos are turned down so everything plays at a similar level"), s.soundNorm, can) { b -> set { it.copy(soundNorm = b) } }
                 Switchy(tr("Equalizer"), "", s.eqOn, can) { b -> set { it.copy(eqOn = b) } }
                 FlowRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((k, v) in SOUND_PRESETS) androidx.compose.material3.FilterChip(
@@ -146,7 +146,7 @@ fun SoundDialog(app: AppState, close: () -> Unit) {
                     androidx.compose.material3.Slider(s.soundBalance.toFloat(), { w -> set { it.copy(soundBalance = (kotlin.math.round(w / 10) * 10).toInt()) } }, valueRange = -100f..100f, steps = 19, enabled = can)
                 }
                 Switchy(tr("Night mode"), tr("Quiet parts up, loud parts down. Good for listening softly at night"), s.nightSound, can) { b -> set { it.copy(nightSound = b) } }
-                Switchy(tr("For videos too"), tr("Use the equalizer and effects for videos as well (off: music only)"), s.soundVideo, can) { b -> set { it.copy(soundVideo = b) } }
+                Switchy(tr("Equalizer & effects"), tr("Sound"), s.soundVideo, can) { b -> set { it.copy(soundVideo = b) } }
             }
         },
         confirmButton = { androidx.compose.material3.TextButton(onClick = close) { Text(tr("Done")) } },
