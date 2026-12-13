@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
-import { acceptsVideo, homeView, homeSelection, words, parseIds, startViewingClock, loadChannelLists } from "../web/y/content-options.js";
+import { subscriptionView, acceptsVideo, homeView, homeSelection, words, parseIds, startViewingClock, loadChannelLists } from "../web/y/content-options.js";
 import { sharedSettings, preferenceRequest } from "../web/y/preferences.js";
+
+{
+  const groups = [{name: "A"}, {name: "B"}];
+  assert.deepEqual(subscriptionView([], "", {subsHideAll:true}), {group:null, groupsOnly:false});
+  assert.equal(subscriptionView(groups, "removed", {subsHideAll:true}).group, groups[0]);
+  assert.equal(subscriptionView(groups, "B", {subsHideAll:true}).group, groups[1]);
+  assert.equal(subscriptionView(groups, "", {}).group, null);
+  const shared = sharedSettings({homeOff:true, subsHideAll:true, bellOff:true, subsFeedOff:true});
+  assert.equal(shared.homeOff, true);
+  assert.equal(shared.subsHideAll, true);
+  assert.equal(shared.bellOff, undefined);
+  assert.equal(shared.subsFeedOff, undefined);
+}
 
 for (const key of ["all", "recent", "new", "discover"]) assert.equal(homeView(null, { homeStart: key }), key);
 assert.equal(homeView("watched", { homeStart: "recent" }), "all");

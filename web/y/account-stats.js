@@ -96,13 +96,12 @@ export function mountAccountStats(root, cleanup) {
     const select = root.querySelector("[data-stat-device]");
     const options = [new Option(l("Tutti i dispositivi", "All devices"), "")];
     const current = statsDevice(ACCOUNT, result.enabled);
-    const label = (name, id) => name + " · " + id.slice(0, 4).toUpperCase();
     const selected = result.devices?.find(item => item.id === device);
     const here = result.devices?.find(item => item.id === current);
-    if (current) options.push(new Option(label((here ? here.name + " · " : "") + l("Questo dispositivo", "This device"), current), current));
+    if (current) options.push(new Option((here ? here.name + " · " : "") + l("Questo dispositivo", "This device"), current));
     for (const item of result.devices || []) {
       if (item.id !== current && /^[a-f0-9]{32}$/.test(item.id))
-        options.push(new Option(label(item.name, item.id), item.id));
+        options.push(new Option(item.name, item.id));
     }
     select.replaceChildren(...options);
     select.value = device;

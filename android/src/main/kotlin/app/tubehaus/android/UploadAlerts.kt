@@ -12,6 +12,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -103,22 +104,30 @@ object UploadAlerts {
         return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
-    internal suspend fun notify(ctx: Context, fresh: List<Video>, person: String) {
+    internal suspend fun notify(ctx: Context, fresh: List<Video>, person: String, fetch: (suspend (String) -> Bitmap?)? = null) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         L.lang = ctx.tube.state.store.settings.value.lang.ifEmpty { "en" }
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, tr("New video notifications"), NotificationManager.IMPORTANCE_DEFAULT))
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         // Remove the previous version's combined alert, never another video's alert.
         nm.cancel(NOTIFY_ID)
-        for ((index, video) in fresh.withIndex()) {
-            if (index > 0) delay(POST_INTERVAL_MS)
-            if (ctx.tube.state.store.people.value.current != person) return
-            val tag = "upload:$person:${video.id}"
-            nm.notify(tag, NOTIFY_ID, notification(ctx, video, person, tag, index > 0))
+        AlertPictures(ctx, fetch).use { pictures ->
+            val store = ctx.tube.state.store
+            for ((index, video) in fresh.withIndex()) {
+                if (index > 0) delay(POST_INTERVAL_MS)
+                if (store.people.value.current != person) return
+                val before = store.settings.value
+                val picture = pictures.load(video, before)
+                val now = store.settings.value
+                if (store.people.value.current != person || now.kids || !now.uploadAlerts || now.subsFeedOff) return
+                if (video.channelId in now.bellMuted) continue
+                val tag = "upload:$person:${video.id}"
+                nm.notify(tag, NOTIFY_ID, notification(ctx, video, person, tag, index > 0, picture.takeIf { before == now }))
+            }
         }
     }
 
-    private fun notification(ctx: Context, video: Video, person: String, tag: String, quiet: Boolean): android.app.Notification {
+    private fun notification(ctx: Context, video: Video, person: String, tag: String, quiet: Boolean, picture: Bitmap?): android.app.Notification {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val open = Intent(ctx, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -137,7 +146,14 @@ object UploadAlerts {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(video.author.ifEmpty { "Baldeddu TV" })
             .setContentText(video.title)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(video.title))
+            .apply {
+                if (picture == null) setStyle(NotificationCompat.BigTextStyle().bigText(video.title))
+                else {
+                    setLargeIcon(Bitmap.createScaledBitmap(picture, 128, (128 * picture.height / picture.width).coerceIn(1, 128), true))
+                    setStyle(NotificationCompat.BigPictureStyle().bigPicture(picture)
+                        .bigLargeIcon(null as Bitmap?).setSummaryText(video.title))
+                }
+            }
             .setGroup(tag)
             .setSilent(quiet)
             .setOnlyAlertOnce(true)

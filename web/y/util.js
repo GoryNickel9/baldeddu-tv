@@ -103,6 +103,10 @@ const DEFAULTS = {
   homeTrending: true,     // Home: trending videos
   homeFocused: false,
   homeStart: "all",
+  homeOff: false,
+  subsHideAll: false,
+  subsFeedOff: false,
+  bellOff: false,
   homeGreeting: true,
   aiSlop: false,
   blockWords: [],

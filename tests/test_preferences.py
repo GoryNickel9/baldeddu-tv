@@ -22,6 +22,11 @@ class SharedPreferences(unittest.TestCase):
         self.assertEqual(status, 200)
         return response["values"]
 
+    def test_home_and_subscription_layout(self):
+        layout = {"homeOff": True, "subsHideAll": True}
+        self.assertEqual(self.exchange(changes=layout), layout)
+        self.assertEqual(self.exchange(changes={"homeOff": False}), {**layout, "homeOff": False})
+
     def test_seed_does_not_replace_existing_settings(self):
         self.exchange(seed={"autoplay": False, "quality": "720"})
         self.exchange(seed={"autoplay": True, "dearrow": True})

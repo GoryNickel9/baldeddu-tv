@@ -105,7 +105,7 @@ class AccountActivityTest {
         val choices = statsDevices(data, local)
         assertEquals(listOf("", local, remote), choices.map { it.first })
         assertTrue(choices[1].second.startsWith("Desktop · "))
-        assertEquals("Desktop · 2222", choices.last().second)
+        assertEquals("Desktop", choices.last().second)
         assertEquals("Studio", deviceAliasRequest("owner", remote, " Studio ")["alias"].toString().trim('"'))
         assertEquals("", deviceAliasRequest("owner", local, " ")["alias"].toString().trim('"'))
         assertTrue(runCatching { deviceAliasRequest("owner", "", "Tablet") }.isFailure)

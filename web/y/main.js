@@ -311,7 +311,17 @@ guideObserver.observe(document.documentElement, { attributes: true, attributeFil
 updateGuide();
 
 // ---------------------------------------------------------------- notifications (new videos from subscriptions)
+function applyBell() {
+  $("#bell").hidden = !!settings.bellOff;
+}
+applyBell();
+addEventListener("settings", e => {
+  if (e.detail !== "bellOff") return;
+  applyBell();
+  if (!settings.bellOff) bell();
+});
 async function bell() {
+  if (settings.bellOff) return [];
   try {
     const f = await lib("feed", { ttl: 120000, quiet: true });
     const seen = local.get("bellSeen", 0);

@@ -84,7 +84,7 @@ internal fun statsDevices(data: JsonObject?, local: String): List<Pair<String, S
         if (id in devices && id != local) continue
         val name = row.string("name")?.trim()?.takeIf { it.isNotBlank() }?.take(48) ?: daText("Dispositivo", "Device")
         val here = if (id == local) " · " + daText("Questo dispositivo", "This device") else ""
-        devices[id] = "$name$here · ${id.take(4).uppercase()}"
+        devices[id] = "$name$here"
     }
     return devices.toList()
 }

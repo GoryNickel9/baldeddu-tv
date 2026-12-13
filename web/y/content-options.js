@@ -26,6 +26,12 @@ export function homeSelection(search, settings, library) {
   return { chip, groups, group, channels: subscriptionChannels(group, library.subs) };
 }
 
+export function subscriptionView(groups, wanted, settings) {
+  const groupsOnly = !!settings.subsHideAll && groups.length > 0;
+  const group = groups.find(g => g.name === wanted) || (groupsOnly ? groups[0] : null);
+  return { group, groupsOnly };
+}
+
 export function subscriptionChannels(group, subs) {
   if (!group) return null;
   return new Set(group.channels.filter(id => /^UC[\w-]{22}$/.test(id) && Object.hasOwn(subs, id)));

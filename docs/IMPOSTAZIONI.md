@@ -24,6 +24,13 @@ La Home, le righe Shorts e i suggerimenti automatici escludono sempre i video gi
 3. La ricerca diretta e le Iscrizioni mantengono i video già visti e mostrano il tag **Guardato**. Il tag compare anche sulla pagina del canale. I suggerimenti restano filtrati.
 4. Per far tornare un video tra i candidati, scegli **Segna come non visto**. Il server comunica la modifica agli altri dispositivi alla sincronizzazione della libreria. Senza connessione l’app usa i dati locali.
 
+## Home e Iscrizioni
+
+1. **Home solo ricerca** sostituisce le righe della Home con la ricerca. Le scelte sulle righe restano salvate.
+2. **Solo i miei gruppi in Iscrizioni** nasconde Tutti quando esiste almeno un gruppo. Se il gruppo scelto scompare, si apre il primo disponibile. Entrambe le preferenze seguono la sincronizzazione dell’account.
+3. Sul web, in **Contenuti e pause**, puoi nascondere la campanella o mostrare solo i canali in Iscrizioni. Queste due scelte restano nel browser.
+4. Su Android le notifiche dei video e delle dirette usano le preferenze delle miniature al momento dell’invio. Se DeArrow è attivo, una sostituzione assente o troppo lenta lascia la notifica senza immagine. Le notifiche già consegnate conservano il loro aspetto.
+
 ## Impostazioni su web e Android
 
 Su Android usa **Cerca nelle impostazioni** per trovare un’opzione in tutte le categorie. In **Aspetto → Generale** trovi lingua, tema, dimensioni del testo e animazione iniziale. **Schede** regola le liste, gli angoli e i suggerimenti accanto al lettore. **Navigazione** regola la visibilità degli Shorts, le barre e i collegamenti. La regione segue la lingua dell’app. Italiano usa IT, inglese US e portoghese PT. Per il cinese semplificato la regione è HK e per quello tradizionale TW. **Audio** e **Sottotitoli** hanno ciascuno una propria pagina. Per controllare la versione installata apri **Informazioni**.
@@ -82,7 +89,7 @@ Il limite **Bambini** rimane attivo anche senza account e senza connessione. L�
 2. In **I tuoi dati → Privacy** puoi sospendere **Raccogli statistiche dell’account** su tutti i dispositivi. Le statistiche precedenti restano consultabili. In incognito e come ospite la raccolta rimane sospesa.
 3. Il server somma il tempo di riproduzione dei dispositivi collegati, anche quando due riproduzioni avvengono contemporaneamente. Dopo 30 minuti di inattività inizia una nuova sessione. Una riproduzione conta come completata all’80%. Per il filtro dei video già visti vale la soglia distinta del 93%.
 4. I dati dei canali includono solo le riproduzioni per cui è disponibile un identificativo del canale. L’app raggruppa i canali in base alle iscrizioni attuali. Le apparizioni senza apertura sono una stima. Le metriche della personalizzazione delle ultime 48 ore restano separate e continuano a dipendere dall’apprendimento dei consigli.
-5. Il filtro **Dispositivo** permette di scegliere **Tutti i dispositivi**, **Questo dispositivo** o un’altra installazione dell’account. Due browser sullo stesso computer contano come due installazioni. Ogni account ha un codice casuale distinto. Cancellare i dati dell’app o del browser genera un nuovo codice.
+5. Il filtro **Dispositivo** permette di scegliere **Tutti i dispositivi**, **Questo dispositivo** o un’altra installazione dell’account. Due browser sullo stesso computer contano come due installazioni. Il selettore mostra i nomi dei dispositivi. Il codice casuale resta interno e distinto per account. Cancellare i dati dell’app o del browser genera un nuovo codice.
 
 In **Statistiche → Dispositivo**, scegli un’installazione che ha già inviato attività, poi **Rinomina dispositivo**. Puoi cambiare anche il nome di un altro dispositivo del tuo account. Per riconoscere due telefoni con lo stesso nome, apri Statistiche su ciascuno e cerca **Questo dispositivo**. Salva il campo vuoto per tornare al nome automatico. Il nome vale per le statistiche e lascia invariato il nome del ricevitore TV.
 

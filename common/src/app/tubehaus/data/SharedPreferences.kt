@@ -32,6 +32,8 @@ internal object AccountPreferences {
         put("homeMusic", s.homeMusic)
         put("homeTrending", s.homeTrending)
         put("homeFocused", s.homeFocused)
+        put("homeOff", s.homeOff)
+        put("subsHideAll", s.subsHideAll)
         put("hideComments", s.hideComments)
         put("hideRelated", s.hideRelated)
         put("hideThumbs", s.hideThumbs)
@@ -145,6 +147,7 @@ internal object AccountPreferences {
             homeHidden = hidden, continueHome = flag("homeContinue", s.continueHome),
             homeStart = starts.indexOf(text("homeStart")).takeIf { it >= 0 } ?: s.homeStart,
             homeMusic = flag("homeMusic", s.homeMusic), homeTrending = flag("homeTrending", s.homeTrending),
+            homeOff = flag("homeOff", s.homeOff), subsHideAll = flag("subsHideAll", s.subsHideAll),
             homeFocused = flag("homeFocused", s.homeFocused), hideComments = flag("hideComments", s.hideComments),
             hideOriginals = flag("dearrow", s.dearrow) || flag("hideThumbs", s.hideThumbs),
             hideRelated = flag("hideRelated", s.hideRelated),

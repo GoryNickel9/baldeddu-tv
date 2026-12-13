@@ -1,4 +1,4 @@
-import { acceptsVideo, homeSelection, subscriptionChannels, words, channelLists, loadChannelLists } from "./content-options.js";
+import { subscriptionView, acceptsVideo, homeSelection, subscriptionChannels, words, channelLists, loadChannelLists } from "./content-options.js";
 import { placeHomeShorts, HOME_SHORTS_LIMIT, homeShortsPreview } from "./home-layout.js";
 import { daControls, setupDeArrow } from "./dearrow-settings.js";
 import { mountAccountStats } from "./account-stats.js";
@@ -94,6 +94,12 @@ export function unseenFilter(scope = "home") {
 }
 
 export async function home(page, m, alive) {
+  if (settings.homeOff) {
+    page.innerHTML = empty("search", l("Cerca un video o un canale", "Search for a video or channel"),
+      `<button class="pill" data-home-search>${l("Cerca", "Search")}</button>`);
+    $("[data-home-search]", page).onclick = () => $("#msearch").click();
+    return;
+  }
   page.innerHTML = `<div class="chips home-chips"></div>
     <div class="shorts-shelf" hidden></div><div data-ctx="home">${grid("home")}</div>`;
   const box = $(".vgrid", page);
@@ -740,12 +746,12 @@ export async function subscriptions(page, m, alive) {
   // groups (#171): a tab each, "All" first; the one picked is remembered
   const groups = state.lib.groups || [];
   const want = new URLSearchParams(location.search).get("g") ?? local.get("subsGroup", "");
-  const group = groups.find((g) => g.name === want) || null;
+  const { group, groupsOnly } = subscriptionView(groups, want, settings);
   local.set("subsGroup", group ? group.name : "");
   const channels = subscriptionChannels(group, state.lib.subs);
   const inGroup = (cid) => !channels || channels.has(cid);
   const subs = Object.entries(state.lib.subs).filter(([id]) => inGroup(id));
-  const tabs = groups.length ? `<div class="chips small sub-groups"><a class="chip ${group ? "" : "on"}" href="/feed/subscriptions?g=" data-nav>${$t("전체")}</a>${groups.map((g) =>
+  const tabs = groups.length ? `<div class="chips small sub-groups">${groupsOnly ? "" : `<a class="chip ${group ? "" : "on"}" href="/feed/subscriptions?g=" data-nav>${$t("전체")}</a>`}${groups.map((g) =>
     `<a class="chip ${group === g ? "on" : ""}" href="/feed/subscriptions?g=${encodeURIComponent(g.name)}" data-nav>${esc(g.name)}</a>`).join("")}</div>` : "";
   page.innerHTML = `<div class="feedhead"><h2>${$t("최신순")}</h2><a class="pill ghost" href="/feed/channels" data-nav>${$t("관리")}</a></div>${tabs}
     <div class="sub-strip">${subs.slice(0, 30).map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")}<span dir="auto">${esc(s.name)}</span></a>`).join("")}</div>
@@ -754,6 +760,12 @@ export async function subscriptions(page, m, alive) {
   if (!subs.length) {
     box.outerHTML = group ? empty("subs", $t("이 그룹에 채널이 없어요"), `<a class="pill" href="/feed/channels" data-nav>${$t("그룹 관리")}</a>`)
       : empty("subs", $t("구독한 채널이 없어요"), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`);
+    return;
+  }
+  if (settings.subsFeedOff) {
+    $(".sub-strip", page).remove();
+    $(".feedhead h2", page).textContent = l("Canali iscritti", "Subscribed channels");
+    box.innerHTML = subs.map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav>${avatar(s.thumb, "md")} <span dir="auto">${esc(s.name)}</span></a>`).join("");
     return;
   }
   box.innerHTML = skel();
@@ -1182,6 +1194,7 @@ export async function settingsPage(page, _match, alive = () => true) {
       ${subnav("home", [["look",l("Aspetto Home","Home layout")],["sources",l("Contenuti","Content")],["personal",l("Consigli personalizzati","Personal recommendations")]])}
       <div id="sx-home-look" class="sx-panel">
       ${S.calm ? `<p class="sx-note">${$t("차분 모드에서는 홈 화면에 구독 채널의 새 영상만 보여요")}</p>` : ""}
+      ${tog("homeOff", l("Home solo ricerca","Search-only Home"), l("Nascondi le righe della Home e cerca direttamente un video o un canale.","Hide Home rows and search for a video or channel."))}
       ${row(l("Apri la Home su","Home opens on"), sel("homeStart", [["all",$t("전체")],["new",l("Nuovi per te","New to you")],["discover",l("Scopri","Discover")],["recent",l("Iscrizioni","Subscriptions")]]), "", "wide")}
       ${tog("homeGreeting", l("Saluto","Greeting"))}
       ${tog("homeContinue", $t("이어서 보기"), l("Riprendi i video lasciati a metà.","Resume videos you started."))}
@@ -1204,6 +1217,9 @@ export async function settingsPage(page, _match, alive = () => true) {
       ${tog("aiSlop",l("Filtra i canali generati con IA","Filter AI-generated channels"),
           l("Scarica gli elenchi AiSList da GitHub. I canali a cui sei iscritto restano visibili.","Download AiSList from GitHub. Subscriptions remain visible."))}
       <small class="sx-note" data-ai-status></small>
+      ${tog("bellOff", l("Nascondi la campanella","Hide notification bell"), l("Solo in questo browser.","Only in this browser."))}
+      ${tog("subsFeedOff", l("Mostra solo i canali in Iscrizioni","Show only channels in Subscriptions"), l("Nasconde il feed dei video in questo browser. Le notifiche restano disponibili.","Hide the video feed in this browser. Notifications remain available."))}
+      ${tog("subsHideAll", l("Solo i miei gruppi in Iscrizioni","Only my groups in Subscriptions"), l("Se hai creato gruppi, nasconde la scheda Tutti.","Hide the All tab when you have groups."))}
       ${tog("hideComments",l("Nascondi commenti","Hide comments"))}
       ${tog("hideRelated",l("Nascondi suggerimenti","Hide suggestions"),l("Disattiva anche la riproduzione automatica dei suggerimenti. La coda e le playlist restano disponibili.","Skip suggested autoplay. Queues and playlists remain available."))}
       </div><div id="sx-content-time" class="sx-panel" hidden>
@@ -1373,9 +1389,11 @@ export async function settingsPage(page, _match, alive = () => true) {
     toast($t("저장됨"));
   };
   const homeControls = () => {
-    $('[data-k="homeTrending"]', page).disabled = !!S.homeFocused;
-    $('[data-k="homeShorts"]', page).disabled = !!S.hideShorts;
-    $('[data-k="homeStart"]', page).disabled = !!S.calm;
+    for (const key of ["homeGreeting","homeContinue","homeFocused","homeMusic","homeRelated"])
+      $(`[data-k="${key}"]`, page).disabled = !!S.homeOff;
+    $('[data-k="homeTrending"]', page).disabled = S.homeOff || !!S.homeFocused;
+    $('[data-k="homeShorts"]', page).disabled = S.homeOff || !!S.hideShorts;
+    $('[data-k="homeStart"]', page).disabled = S.homeOff || !!S.calm;
   };
   homeControls();
   const reflectPreferences = ({ detail }) => {
@@ -1418,7 +1436,7 @@ export async function settingsPage(page, _match, alive = () => true) {
     S[k] = t.type === "checkbox" ? t.checked : (/^\d+$/.test(t.value) && k !== "quality") || k === "speed" ? +t.value : t.value;
 
     if (k === "aiSlop") aiStatus();
-    if (k === "homeFocused" || k === "hideShorts") homeControls();
+    if (k === "homeOff" || k === "homeFocused" || k === "hideShorts") homeControls();
     if (k === "sponsor") $(".sx-cats", page).classList.toggle("off", !t.checked);
     if (k === "lang" || k === "calm") return location.reload();     // the whole interface changes
     toast($t("저장됨"));

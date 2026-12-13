@@ -2,7 +2,7 @@
 PREF_SWITCHES = frozenset("""
     autoplay calm captions sponsor dislikes heatmap dearrow dearrowThumbs
     hideMusic hideShorts homeShorts homeContinue homeRelated soundNorm soundVideo
-    homeTrending homeMusic homeFocused homeGreeting hideComments hideRelated hideThumbs
+    homeTrending homeMusic homeFocused homeOff subsHideAll homeGreeting hideComments hideRelated hideThumbs
     resume autoTranslate
     daTitles daCrowd daOriginal daFormatOriginal daFormatCustom daEmoji daUntranslated daAvatar
     daNoAB daHide daCasual daCasualThumb daCasualFormat daRemember daHover daAlways
