@@ -28,6 +28,8 @@ data class Video(
     val experimentThumb: String = "",
     /** Opened from Music, independent of title, channel or genre. */
     val music: Boolean = false,
+    /** Explicit recommendation lane of this result, never copied to history or derived from the title. */
+    val homeSource: String = "",
 ) : Item {
     val thumb: String get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
     val thumbHigh: String get() = "https://i.ytimg.com/vi/$id/maxresdefault.jpg"

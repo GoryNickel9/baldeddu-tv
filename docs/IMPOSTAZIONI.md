@@ -24,6 +24,18 @@ La Home, le righe Shorts e i suggerimenti automatici escludono sempre i video gi
 3. La ricerca diretta e le Iscrizioni mantengono i video già visti e mostrano il tag **Guardato**. Il tag compare anche sulla pagina del canale. I suggerimenti restano filtrati.
 4. Per far tornare un video tra i candidati, scegli **Segna come non visto**. Il server comunica la modifica agli altri dispositivi alla sincronizzazione della libreria. Senza connessione l’app usa i dati locali.
 
+## Statistiche → Algoritmo → Consigli in Home
+
+La misurazione uniforme inizia con il web aggiornato e Android 1.0.14. Per confrontare due dispositivi, accedi allo stesso account e abilita le statistiche. Le vecchie versioni alimentano solo i totali generali. Non è possibile ricostruire le posizioni o le fonti mancanti del passato.
+
+1. Un’apparizione richiede almeno il 50% della scheda visibile per un secondo continuo con la finestra attiva. Un tocco prima della soglia può avviare la riproduzione, ma non crea un’apparizione né un’apertura attribuita.
+2. La prima apparizione ricevuta dal server apre una finestra di 20 minuti per account, video e sezione. Altre apparizioni nello stesso intervallo non prolungano la finestra. Dopo 20 minuti una nuova apparizione conta come ripetizione se ce n’è una precedente nelle ultime 48 ore. L’ordine di ricezione può differire da quello di visualizzazione quando la rete è lenta.
+3. Il report separa Tutti, Nuovi per te, Caricati di recente, Scopri, gruppi e riga Shorts della Home. I gruppi condividono una categoria senza trasmettere il nome. La posizione parte da uno nella lista o riga. La fonte indica da dove arriva il video, anche quando la scheda ha un altro nome. Se manca, resta sconosciuta. La sigla v1 identifica la prima versione misurata.
+4. La prima apparizione determina giorno, dispositivo, piattaforma, fonte e posizione. Se dopo cinque minuti apri sul telefono la stessa proposta vista sul PC nella stessa sezione, il report dei consigli attribuisce l’apertura al PC. Il tempo generale per dispositivo continua a indicare il telefono. L’apertura conta una sola volta nella finestra. Il tempo attribuito include i secondi di riproduzione collegati alle aperture, senza sommarli di nuovo alla panoramica. Una nuova scheda del browser non eredita il collegamento.
+5. Ospiti, incognito e raccolta sospesa restano esclusi. Le nuove apparizioni usano un’impronta SHA-256 del video legata all’account e un codice casuale per il collegamento. Il server elimina i riferimenti al primo accesso alle statistiche dopo 48 ore o alla sospensione. Restano gli aggregati. Il registro di personalizzazione e i pesi dei consigli rimangono separati.
+
+Per valutare la copertura, controlla **Fonte sconosciuta** dopo sette giorni di attività. L’obiettivo è meno del 5%. Gli elementi già in cache possono avere una fonte sconosciuta fino all’aggiornamento della Home.
+
 ## Home e Iscrizioni
 
 1. **Home solo ricerca** sostituisce le righe della Home con la ricerca. Le scelte sulle righe restano salvate.

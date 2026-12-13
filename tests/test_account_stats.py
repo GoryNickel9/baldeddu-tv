@@ -7,6 +7,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -182,7 +183,7 @@ class AccountStatistics(unittest.TestCase):
         phone, tablet = "1" * 32, "2" * 32
         video = dict(kind="video", seconds=20, channel=a, views=1)
         self.send(video, device=phone)
-        with sqlite3.connect(os.path.join(ts._udir("alice"), "statistics.sqlite3")) as db:
+        with closing(sqlite3.connect(os.path.join(ts._udir("alice"), "statistics.sqlite3"))) as db, db:
             db.execute("DROP TABLE video_plays")
         self.assertEqual(self.read()["channels"], [])
         self.send(dict(video, kind="shorts", seconds=200), device=phone)
@@ -194,6 +195,112 @@ class AccountStatistics(unittest.TestCase):
         self.assertEqual(self.read()["channels"], [dict(id=a, name=a, views=3, seconds=60, subscribed=False)])
         for device in [phone, tablet]:
             self.assertEqual(self.read(device=device)["channels"][0]["seconds"], 20)
+
+    @staticmethod
+    def card(n, **overrides):
+        return {**dict(kind="home", shown=1, surface="all", item="a" * 64, impression=f"{n:032x}",
+                       platform="web", algorithm="v1", position=3, source="interests", format="video"), **overrides}
+
+    def test_cross_platform_repeat_window_uses_first_exposure_and_surface(self):
+        pc, phone = "1" * 32, "2" * 32
+        first = self.card(1)
+        again = self.card(2, platform="android", source="trending", position=8)
+        self.send(first, device=pc)
+        self.clock.time.return_value += 1199
+        self.send(again, device=phone)
+        self.send(dict(kind="home", opened=1, impression=again["impression"]), device=phone)
+        self.clock.time.return_value += 1
+        self.send(self.card(3, platform="android", source="trending"), device=phone)
+        self.send(self.card(4, platform="android", surface="group"), device=phone)
+        self.send(first, device=pc)  # same impression cannot open a new window
+        before = self.read()
+        self.assertEqual(self.read(device=pc)["recommendations"], [
+            dict(surface="all", source="interests", platform="web", format="video",
+                 algorithm="v1", shown=1, opened=1, positionSum=3, repeat=0, seconds=0)])
+        self.assertEqual({r["surface"]: r["repeat"] for r in self.read(device=phone)["recommendations"]},
+                         {"all": 1, "group": 0})
+        self.assertEqual([before["totals"][k] for k in ("shown", "opened", "repeat")], [3, 1, 1])
+        self.assertNotIn(first["item"], str(before))
+        self.assertNotIn(first["impression"], str(before))
+        self.send(dict(kind="home", shown=1, opened=1, source="discovery"))
+        self.assertEqual(self.read()["recommendations"], before["recommendations"])
+        self.assertEqual(self.read()["totals"]["shown"], 4)
+        ts._req.user = "bob"
+        self.assertEqual(self.read()["recommendations"], [])
+        self.send(first, device=pc)
+        self.assertEqual(self.read()["totals"]["repeat"], 0)
+
+    def test_opens_and_seconds_require_a_valid_link_not_another_device_or_format(self):
+        phone, tablet = "1" * 32, "2" * 32
+        card = self.card(1, format="live", source="unknown", platform="desktop")
+        opening = dict(kind="home", opened=1, impression=card["impression"])
+        play = dict(kind="video", seconds=25, impression=card["impression"])
+        self.send(card, play, device=phone)
+        self.send(opening, play, device=tablet)
+        self.send(dict(opening, impression="f" * 32), device=phone)
+        self.assertEqual(self.read()["totals"]["opened"], 0)
+        self.at("2024-03-01", hour=0)
+        self.send(opening, opening, play, dict(play, kind="shorts"), device=phone, batch="linked-playback-01")
+        self.send(opening, opening, play, dict(play, kind="shorts"), device=phone, batch="linked-playback-01")
+        report = self.read(device=phone)
+        self.assertEqual(self.read()["totals"]["seconds"], 100)
+        self.assertEqual(report["recommendations"][0]["seconds"], 25)
+        self.assertEqual(report["recommendations"][0]["opened"], 1)
+        self.assertEqual(report["totals"]["opened"], 1)
+        self.assertEqual(self.read(period="today")["recommendations"], [])
+        self.assertEqual(self.read(period="today")["previous"]["opened"], 1)
+        short = self.card(2, format="shorts", source="shorts", surface="shorts", platform="android")
+        self.send(short, dict(opening, impression=short["impression"]),
+                  dict(play, impression=short["impression"], kind="shorts"))
+        self.assertEqual(self.read(period="today")["recommendations"][0]["seconds"], 25)
+
+    def test_simultaneous_platforms_share_one_qualified_exposure(self):
+        barrier = threading.Barrier(2, timeout=15)
+
+        def watch(n):
+            ts._req.user = "alice"
+            card = self.card(n, platform="android" if n == 1 else "web")
+            barrier.wait()
+            self.send(card, dict(kind="home", opened=1, impression=card["impression"]),
+                      dict(kind="video", seconds=10, impression=card["impression"]),
+                      batch=f"concurrent-{n:016d}", device=str(n) * 32)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(watch, (1, 2)))
+        report = self.read()
+        self.assertEqual(len(report["recommendations"]), 1)
+        row = report["recommendations"][0]
+        self.assertEqual((row["shown"], row["opened"], row["repeat"], row["seconds"]), (1, 1, 0, 20))
+        self.assertEqual(report["totals"]["seconds"], 20)
+
+    def test_expiry_and_pause_clear_links_and_preserve_aggregate_rows(self):
+        def link_count():
+            with closing(ts._stats_db(ts._udir("alice"))) as db:
+                return [db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                        for table in ("rec_windows", "rec_links")]
+        self.send(self.card(1), self.card(2))
+        self.assertEqual(link_count(), [1, 2])
+        self.clock.time.return_value += 48 * 3600
+        self.read(control="1")
+        self.assertEqual(link_count(), [0, 0])
+        self.send(self.card(3))
+        self.toggle(False)
+        self.assertEqual(link_count(), [0, 0])
+        self.send(self.card(4))
+        self.toggle(True)
+        self.send(dict(kind="home", opened=1, impression=self.card(3)["impression"]))
+        row = self.read()["recommendations"][0]
+        self.assertEqual((row["shown"], row["repeat"], row["opened"], row["positionSum"]), (2, 0, 0, 6))
+
+    def test_recommendation_validation_rejects_bad_batch_atomically(self):
+        for bad in (dict(position=True), dict(position=0), dict(position=100001), dict(position=2.0),
+                    dict(source="arbitrary"), dict(platform="ios"), dict(surface="search"), dict(algorithm="v2"),
+                    dict(format="music"), dict(item="raw-video-id"), dict(item="X" * 64), dict(item=[]),
+                    dict(impression=None), dict(impression="a"*33), dict(repeat=1), dict(channel=""),
+                    dict(shown=True), dict(opened=1)):
+            body = dict(account="alice", batch="mixed-batch-test", events=[self.card(1), self.card(2, **bad)])
+            self.assertEqual(ts.account_stats_post(body)[0], 400, bad)
+        self.assertEqual(self.read()["recommendations"], [])
 
     def test_device_validation(self):
         valid = dict(account="alice", batch="accepted-batch-id", events=[{"kind": "video", "seconds": 1}])

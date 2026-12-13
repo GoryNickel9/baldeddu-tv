@@ -174,10 +174,12 @@ internal fun TvShelf(
                 contentPadding = PaddingValues(start = TV_EDGE, end = 120.dp, top = 8.dp, bottom = 8.dp),
             ) {
                 items(items, key = { it.id }) { v ->
-                    TvCard(
-                        v, app, Modifier.width(CARD).let { if (first != null && v.id == items[0].id) it.focusRequester(first) else it },
-                        queue = emptyList(), onFocus = { onFocus(v) },
-                    )
+                    CompositionLocalProvider(LocalHomePosition provides (LocalHomePosition.current + items.indexOf(v) + 1)) {
+                        TvCard(
+                            v, app, Modifier.width(CARD).let { if (first != null && v.id == items[0].id) it.focusRequester(first) else it },
+                            queue = emptyList(), onFocus = { onFocus(v) },
+                        )
+                    }
                 }
                 if (more != null) item { TvMoreTile(tr("See all"), CARD, more) }
             }
@@ -361,7 +363,16 @@ fun TvHome(app: AppState) {
                 ) {
                     items(shelves.size, key = { shelves[it].first + it }) { i ->
                         val (t, l, more) = shelves[i]
-                        TvShelf(t, l, app, first = if (i == 0) first else null, onFocus = { hero = it }, more = more)
+                        val source = when {
+                            l === cont -> "continue"
+                            l === subs -> "subscriptions"
+                            topics.any { it.second === l } -> "interests"
+                            else -> ""
+                        }
+                        val offset = if (l === cont) 0 else shelves.take(i).filter { it.second !== cont }.sumOf { it.second.size }
+                        CompositionLocalProvider(LocalHomeSource provides source, LocalHomePosition provides offset) {
+                            TvShelf(t, l, app, first = if (i == 0) first else null, onFocus = { hero = it }, more = more)
+                        }
                     }
                     if (loading || more) item { Busy() }
                 }

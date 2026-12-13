@@ -1,3 +1,4 @@
+import { recommendationSummary } from "./recommendation-report.js";
 import { ACCOUNT, api, esc, icon, incognito, modeReady } from "./util.js";
 import { LANG, LOCALE } from "./i18n.js";
 import { flushStats, setStatsConsent, statsDevice } from "./stats-events.js";
@@ -28,6 +29,37 @@ function bars(values, labels) {
     + '</span><meter min="0" max="' + max + '" value="' + Number(value) + '"></meter><b>' + duration(value) + '</b></div>').join("");
 }
 
+function recommendations(records) {
+  if (!Array.isArray(records)) return "";
+  const { rows, shown, opened, repeats, unknown, seconds } = recommendationSummary(records);
+  const title = '<h4>' + l("Consigli in Home · misurazione uniforme", "Home recommendations · unified measurement") + '</h4>';
+  if (!shown) return title + note(l("Nessuna apparizione valida per questa selezione.", "No qualifying impressions for this selection."));
+  const labels = {
+    all:l("Tutti","All"), recent:l("Caricati di recente","Recently uploaded"), new:l("Nuovi per te","New to you"),
+    group:l("Gruppi","Groups"), discover:l("Scopri","Discover"), shorts:"Shorts", web:"Web", android:"Android",
+    desktop:"Desktop", live:"Live", video:"Video", subscriptions:l("Iscrizioni","Subscriptions"),
+    interests:l("Interessi","Interests"), related:l("Correlati","Related"), discovery:l("Canali affini","Similar channels"),
+    explore:l("Esplorazione","Exploration"), trending:l("Tendenze","Trending"), continue:l("Riprendi","Resume"),
+    unknown:l("Sconosciuta","Unknown")
+  };
+  const labelsFor = (...keys) => keys.map(k => esc(Object.hasOwn(labels,k) ? labels[k] : k)).join(" · ");
+  const headings = [l("Scheda e fonte","Tab and source"), l("Apparizioni","Impressions"), l("Ripetizioni","Repeats"),
+    l("Aperture","Opens"), l("Visione","Watch time"), l("Posizione media","Mean position")];
+  return title + note(l("Almeno metà scheda visibile per un secondo. La prima apparizione per account, video e scheda apre una finestra di 20 minuti.",
+    "At least half the card visible for one second. The first impression per account, video and tab starts a 20-minute window."))
+    + row(l("Apparizioni valide","Qualifying impressions"),number(shown))
+    + row(l("Ripetizioni entro 48 ore","Repeats within 48 hours"),percent(repeats,shown),number(repeats))
+    + row(l("Aperture","Opens"),percent(opened,shown),number(opened))
+    + row(l("Tempo di visione attribuito","Attributed watch time"),duration(seconds))
+    + row(l("Fonte sconosciuta","Unknown source"),percent(unknown,shown),number(unknown))
+    + '<details><summary>' + l("Dettaglio per scheda, piattaforma e fonte","Breakdown by tab, platform and source") + '</summary>'
+    + '<div class="stat-scroll" tabindex="0"><table><thead><tr>' + headings.map(h => '<th scope="col">'+h+'</th>').join("")
+    + '</tr></thead><tbody>' + rows.map(r => '<tr><th scope="row">' + labelsFor(r.surface,r.source)
+      + '<small>' + labelsFor(r.platform,r.format,r.algorithm) + '</small></th>'
+      + [number(r.shown),number(r.repeat),number(r.opened),duration(r.seconds),number(Math.round(10*r.positionSum/r.shown)/10)]
+        .map(v => '<td>'+v+'</td>').join("") + '</tr>').join("") + '</tbody></table></div></details>';
+}
+
 function report(data, tab) {
   const t = data.totals, p = data.previous, recent = data.recent;
   const before = (key, fmt = number) => p && l("Periodo precedente · ", "Previous period · ") + fmt(p[key]);
@@ -56,7 +88,9 @@ function report(data, tab) {
         + data.channels.map(c => row(c.name, duration(c.seconds), number(c.views) + l(" riproduzioni", " plays")
           + (c.subscribed ? l(" · Iscritto", " · Subscribed") : ""))).join("");
     case 3:
-      return row(l("Consigli aperti in Home", "Home open rate"), percent(t.opened, t.shown),
+      return recommendations(data.recommendations)
+        + (data.recommendations ? '<h4>' + l("Totali incluse le versioni precedenti","Totals including earlier versions") + '</h4>' : "")
+        + row(l("Consigli aperti in Home", "Home open rate"), percent(t.opened, t.shown),
         number(t.opened) + l(" su ", " of ") + number(t.shown))
         + row(l("Consigli senza apertura", "Unopened recommendations"), number(t.ignored), l("Stima basata sulla differenza tra apparizioni e aperture.", "Estimated as impressions minus opens."))
         + row(l("Ripetizioni", "Repeats"), number(t.repeat))

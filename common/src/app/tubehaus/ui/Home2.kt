@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -272,7 +273,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
             if ("interests" !in off) item(key = "words") { Words(app, edge) }
             for ((n, s) in shelves.withIndex()) {
                 item(key = "shelf:" + s.key, contentType = "shelf") {
-                    Column(Modifier.arrive("shelf:" + s.key, n, seen)) { ShelfRow(app, labels[s.key] ?: "", s.videos, edge) }
+                    Column(Modifier.arrive("shelf:" + s.key, n, seen)) { ShelfRow(app, labels[s.key] ?: "", s.videos, edge, shelves.take(n).sumOf { it.videos.size }) }
                 }
                 // the Shorts after the first row
                 if (n == 0 && "shorts" !in off) item(key = "shorts") { ShortsShelf(app, edge) }
@@ -282,7 +283,9 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
             val rows = rest.chunked(cols)
             items(rows.size, key = { "row:" + rows[it].first().id }, contentType = { "row" }) { r ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = if (phone) 0.dp else edge - 5.dp).arrive("row:" + rows[r].first().id, r, seen)) {
-                    for (v in rows[r]) Box(Modifier.weight(1f)) { BigCard(v, app) }
+                    for ((col, v) in rows[r].withIndex()) Box(Modifier.weight(1f)) {
+                        CompositionLocalProvider(LocalHomePosition provides (inShelf.size + r * cols + col + 1)) { BigCard(v, app) }
+                    }
                     repeat(cols - rows[r].size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -318,8 +321,10 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
             for ((i, v) in videos.withIndex()) {
                 if (i == 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
                 item(key = v.id, contentType = if (compact) 1 else 0) {
-                    if (compact) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { VideoRow(v, app, videos, thumbWidth = 160.dp) }
-                    else VideoCard(v, app, videos)
+                    CompositionLocalProvider(LocalHomePosition provides (i + 1)) {
+                        if (compact) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { VideoRow(v, app, videos, thumbWidth = 160.dp) }
+                        else VideoCard(v, app, videos)
+                    }
                 }
             }
             if (videos.size <= 2 && shorts) item(key = "shorts") { ShortsShelf(app, 12.dp) }
@@ -394,7 +399,7 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
         modifier = Modifier.padding(bottom = 22.dp)) {
         items(list, key = { it.id }) { v ->
             val shape = Round(12.dp)
-            val tile = Modifier.width(if (phone) 172.dp else 200.dp).homeImpression(app, v).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }
+            val tile = Modifier.width(if (phone) 172.dp else 200.dp).homeImpression(app, v, list.indexOf(v) + 1).clip(shape).warmOnPress(app, v).tvClickable(shape) { app.watch(v) }
             if (s.hideThumbs) {
                 Text(titleOf(v, app), modifier = tile.background(MaterialTheme.colorScheme.surfaceContainer).padding(10.dp),
                     maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
@@ -461,7 +466,7 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
     val shape = Round(if (phone) 24.dp else 30.dp)
     val calm = app.store.settings.value.calm
     Box(
-        Modifier.fillMaxWidth().homeImpression(app, v).aspectRatio(if (phone) 16f / 9f else 2.5f).clip(shape)
+        Modifier.fillMaxWidth().homeImpression(app, v, i + 1).aspectRatio(if (phone) 16f / 9f else 2.5f).clip(shape)
             .tvClickable(shape) { app.watch(v) },
     ) {
         if (!app.store.settings.state.collectAsState().value.hideThumbs) {
@@ -506,7 +511,7 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
 
 /** one row of videos from the same place, swiped across (with arrows on a computer) */
 @Composable
-private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: androidx.compose.ui.unit.Dp) {
+private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: androidx.compose.ui.unit.Dp, offset: Int) {
     val phone = LocalCompact.current
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope { Quiet }
@@ -520,7 +525,7 @@ private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: an
     }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(videos, key = { it.id }) { v ->
-            Column(Modifier.width(cardW).homeImpression(app, v).clip(Round(20.dp)).tvClickable(Round(20.dp)) { app.watch(v) }) {
+            Column(Modifier.width(cardW).homeImpression(app, v, offset + videos.indexOf(v) + 1).clip(Round(20.dp)).tvClickable(Round(20.dp)) { app.watch(v) }) {
                 Thumb(v, app, Modifier.fillMaxWidth(), rounded = 20)
                 Text(titleOf(v, app), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = arrowLines(app),
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))

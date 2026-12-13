@@ -1,8 +1,5 @@
 package app.tubehaus.ui
 
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import app.tubehaus.data.Settings
 import app.tubehaus.data.ReminderState
 import app.tubehaus.data.reminderOwner
@@ -100,7 +97,6 @@ internal class ActivitySeen {
         last[key] = now
         return true
     }
-    fun has(key: String) = key in last
 }
 
 internal val statsDevicePattern = Regex("[0-9a-f]{32}")
@@ -121,10 +117,10 @@ internal class AccountActivity(private val app: AppState) {
     private var session: Session? = null
     private var worker: Job? = null
     private var playback: ActivityPlayback? = null
-    private class Session(val settings: Settings, val person: String) {
+    private inner class Session(val settings: Settings, val person: String) {
         val pending = ArrayDeque<JsonObject>()
         val seen = ActivitySeen()
-        val sources = linkedMapOf<String, String>()
+        val home = HomeActivity(settings.recAccount!!, if (app.platform.name == "android") "android" else "desktop")
         var verified = false
         fun matches(s: Settings, current: String): Boolean = current == person && s.recAccount == settings.recAccount &&
             s.server == settings.server && s.serverUser == settings.serverUser && s.serverToken == settings.serverToken &&
@@ -211,7 +207,10 @@ internal class AccountActivity(private val app: AppState) {
     fun start(v: Video, kind: String) {
         stop()
         val owner = active() ?: return
-        playback = ActivityPlayback(v, kind) { submit(owner, it) }
+        val impression = owner.home.playback(v.id, Sys.nowMs()).takeIf { kind != "music" }
+        playback = ActivityPlayback(v, kind) {
+            submit(owner, if (impression == null) it else JsonObject(it + ("impression" to JsonPrimitive(impression))))
+        }
     }
 
     fun tick(state: PlayerState, now: Long) {
@@ -223,47 +222,16 @@ internal class AccountActivity(private val app: AppState) {
         playback = null
     }
 
-    /** Keep only the server's explicit lane, never infer interests from a title. */
-    fun sources(response: JsonObject) {
-        val owner = active() ?: return
-        val valid = setOf("subscriptions", "related", "interests", "discovery", "explore")
-        for (item in response.at("items").arr.take(200)) {
-            val id = item.at("id").str ?: continue
-            val lane = item.at("mixSource").str ?: when (item.at("why").str) {
-                "sub" -> "subscriptions"
-                "rel" -> "related"
-                "kw" -> "interests"
-                "explore" -> "explore"
-                else -> continue
-            }
-            if (lane !in valid || id.length != 11) continue
-            if (owner.sources.size >= 1024) owner.sources.remove(owner.sources.keys.first())
-            owner.sources[id] = lane
-        }
+    fun visible(v: Video, slot: HomeSlot): (() -> Unit)? {
+        val owner = active() ?: return null
+        val event = owner.home.show(v, slot, Sys.nowMs())
+        submit(owner, event)
+        return { owner.home.leave(v.id, event) }
     }
 
-    fun home(v: Video, opened: Boolean) {
+    fun open(v: Video, fromHome: Boolean) {
         val owner = active() ?: return
-        val now = Sys.nowMs()
-        val key = "shown/" + v.id
-        val repeat = owner.seen.has(key)
-        val shown = owner.seen.first(key, now)
-        val clicked = opened && owner.seen.first("open/" + v.id, now)
-        if (!shown && !clicked) return
-        submit(owner, buildJsonObject {
-            put("kind", "home")
-            if (shown) put("shown", 1)
-            if (shown && repeat) put("repeat", 1)
-            if (clicked) put("opened", 1)
-            if (shown) {
-                val lane = when {
-                    app.subscriptionsOnly -> "subscriptions"
-                    app.discover -> "discovery"
-                    else -> owner.sources[v.id]
-                }
-                if (lane != null) put("source", lane)
-            }
-        })
+        owner.home.open(v.id, fromHome, Sys.nowMs())?.let { submit(owner, it) }
     }
 
     fun arrow(id: String, metric: String) {
@@ -282,14 +250,3 @@ internal class AccountActivity(private val app: AppState) {
         }
     }
 }
-
-/** Unlike composition, positioning with at least half the card in view excludes prefetched rows. */
-internal fun Modifier.homeImpression(app: AppState, video: Video): Modifier =
-    if (app.current != Screen.Home) this else onGloballyPositioned { position ->
-        if (position.isAttached && app.current == Screen.Home) {
-            val bounds = position.boundsInWindow()
-            val size = position.size
-            if (size.width > 0 && size.height > 0 && bounds.width * bounds.height >= 0.5f * size.width * size.height)
-                app.accountActivity.home(video, opened = false)
-        }
-    }

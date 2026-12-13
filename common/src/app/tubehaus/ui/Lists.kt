@@ -242,7 +242,7 @@ fun ItemGrid(
         // with a shelf: the first items, the shelf across, the rest
         val cut = if (shelf != null) minOf(shelfAt, list.size) else list.size
         val cell: @Composable (Int, Item) -> Unit = { i, it ->
-            androidx.compose.runtime.CompositionLocalProvider(LocalWatchedIds provides accountWatched) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalWatchedIds provides accountWatched, LocalHomePosition provides (i + 1)) {
                 Box((if (tv && it.id == list[0].id) Modifier.focusRequester(first) else Modifier).arrive(it.id, i, seen)) {
                     when (it) {
                         is Video -> if (rows) VideoRow(it, app, queue = if (playsOn) after(list, i) else emptyList(), thumbWidth = if (big) bigThumb else 168.dp, big = big,

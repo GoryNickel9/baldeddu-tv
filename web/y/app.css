@@ -2210,6 +2210,12 @@ html.tv .card .t:focus-visible { outline: 3px solid currentColor; outline-offset
 .stat-row b, .stat-bar b { flex: none; font-weight: 650; }
 .stat-note, .stat-row small { display: block; font-size: 13px; color: var(--fg2); line-height: 1.5; margin-top: 4px; }
 .stat-note { margin: 12px 0; }
+.stat-scroll { max-width: 100%; overflow-x: auto; margin: 12px 0; }
+.stat-scroll table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.stat-scroll th, .stat-scroll td { border-bottom: 1px solid var(--line); padding: 10px 8px; text-align: end; }
+.stat-scroll th:first-child { text-align: start; min-width: 165px; }
+.stat-scroll small { display: block; color: var(--fg2); font-weight: 400; margin-top: 4px; }
+.stat-scroll td { white-space: nowrap; }
 #sx-stats h4, #sx-stats summary { margin: 20px 0 12px; font-size: 15px; font-weight: 650; }
 #sx-stats summary { cursor: pointer; }
 .stat-bar { padding: 6px 0; font-size: 13px; }

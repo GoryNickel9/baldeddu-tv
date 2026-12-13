@@ -4,7 +4,7 @@ const pending = [], trackers = [];
 let account = "", allowed = false, incognito, activeBatch, sending, generation = 0;
 let today = null;
 
-const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+export const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   x => x.toString(16).padStart(2, "0")).join("");
 
 // A browser profile gets a different ID for each account on this origin. There is
@@ -62,16 +62,32 @@ export function recordStat(event) {
   return true;
 }
 
+// The token only follows one same-tab navigation. No ID or token is persisted.
+let destination;
+export function linkHomePlayback(id, impression) {
+  destination = statsEnabled() ? { id, impression, expires: performance.now() + 60000 } : null;
+}
+
+function claimHomePlayback(track) {
+  if (!destination) return;
+  const target = destination;
+  destination = null;
+  if (track.kind !== "music" && target.id === track.id && performance.now() < target.expires) return target.impression;
+}
+
 export function setStatsConsent(user, enabled, data) {
   if (user !== account || !user) return;
+  const wasAllowed = allowed;
   generation++;
   allowed = enabled === true && !incognito.on;
   if (!allowed) {
+    destination = null;
     pending.length = 0;
     activeBatch = null;
     trackers.forEach(t => t.reset());
   }
   updateToday(data);
+  if (wasAllowed !== allowed) document.dispatchEvent(new Event("stats-consent"));
 }
 
 async function checkConsent() {
@@ -140,9 +156,9 @@ export function initAccountStats(user, privacy) {
 // Only advance while media progresses. Wall time excludes pauses, seeks and buffering.
 // The media id stays in memory and is used only to detect changes of track.
 export function mediaCounter(media, describe, accept, clock = () => performance.now()) {
-  let track, last, position, remainder = 0, complete = false, started = false, watched = 0, fraction = 0;
+  let impression, track, last, position, remainder = 0, complete = false, started = false, watched = 0, fraction = 0;
   function reset() {
-    track = last = position = null;
+    impression = track = last = position = null;
     remainder = watched = fraction = 0;
     started = complete = false;
   }
@@ -155,6 +171,7 @@ export function mediaCounter(media, describe, accept, clock = () => performance.
       reset();
     }
     if (!next?.id) return;
+    if (!track || destination?.id === next.id) impression = claimHomePlayback(next);
     track = next;
     const pos = media.currentTime;
     const stopped = ["waiting", "pause", "ended"].includes(type) || media.paused || media.ended;
@@ -182,6 +199,7 @@ export function mediaCounter(media, describe, accept, clock = () => performance.
           event.channel = track.channel;
           event.name = Array.from(String(track.name || "").replace(/[\x00-\x1f\ud800-\udfff]/gu, " ")).slice(0, 120).join("");
         }
+        if (impression) event.impression = impression;
         if (accept(event)) { started = true; complete ||= !!event.finished; }
       }
     }

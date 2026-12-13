@@ -52,4 +52,5 @@ export async function continueRow(before) {
     row.remove();
   };
   before.before(row);
+  return row;
 }

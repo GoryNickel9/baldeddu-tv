@@ -717,7 +717,7 @@ class Recommender(private val store: Store, private val feed: Feed) {
             if (!focused && topic != null && out.size < 20 && (perTopic[topic] ?: 0) >= 3) return false
             if (topic != null) perTopic[topic] = (perTopic[topic] ?: 0) + 1
             words += w
-            out += v; ids += v.id
+            out += v.copy(homeSource = c.src); ids += v.id
             perCh[v.channelId] = (perCh[v.channelId] ?: 0) + 1
             return true
         }

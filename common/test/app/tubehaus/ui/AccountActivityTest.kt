@@ -123,6 +123,58 @@ class AccountActivityTest {
         assertTrue(seen.first("shown/id", 30 * 60_000))
     }
 
+    @Test fun homeThresholdAndLanesAreExplicit() {
+        assertEquals(1000L, HOME_DWELL_MS)
+        assertFalse(halfVisible(100, 100, 50f, 90f))
+        assertTrue(halfVisible(100, 100, 50f, 100f))
+        assertFalse(halfVisible(0, 100, 0f, 100f))
+        assertEquals(HomeSlot("all", 4, "unknown"), homeSlot(video, HomeChoice(0), 4))
+        assertEquals(HomeSlot("new", 1, "interests"), homeSlot(video.copy(homeSource = "kw"), HomeChoice(2), 1))
+        assertEquals(HomeSlot("group", 1, "subscriptions"), homeSlot(video, HomeChoice(3, "Private"), 1))
+        assertEquals(HomeSlot("recent", 2, "subscriptions"), homeSlot(video, HomeChoice(3), 2))
+        assertEquals(HomeSlot("discover", 2, "trending"), homeSlot(video.copy(homeSource = "pop"), HomeChoice(1), 2))
+        assertEquals(HomeSlot("shorts", 1, "shorts"), homeSlot(video.copy(short = true), HomeChoice(0), 1))
+        assertNull(homeSlot(video, HomeChoice(0), 0))
+        assertNull(homeSlot(video.copy(music = true), HomeChoice(0), 1))
+    }
+
+    @Test fun qualifiedCardOpensAndLinksPlaybackOnlyOnce() {
+        val home = HomeActivity("alice", "android")
+        val slot = HomeSlot("all", 7, "interests")
+        assertNull(home.open(video.id, true, 0))
+        val shown = home.show(video, slot, 1000)
+        assertEquals("98979b209f20e718703ccb46ee519cc8f8233300d9adb5a31f1dfe9cfc72f295", shown["item"]!!.jsonPrimitive.content)
+        assertFalse(shown.toString().contains(video.id))
+        assertFalse(shown.toString().contains(video.title))
+        assertFalse(shown.toString().contains("alice"))
+        val token = shown["impression"]!!.jsonPrimitive.content
+        assertTrue(token.matches(Regex("[a-f0-9]{32}")))
+        assertEquals(shown["impression"], home.open(video.id, true, 1500)?.get("impression"))
+        home.leave(video.id, shown)
+        assertEquals(token, home.playback(video.id, 2000))
+        assertNull(home.playback(video.id, 2001))
+        assertNull(home.open(video.id, true, 2001))
+        val other = HomeActivity("bob", "android").show(video, slot, 1000)
+        assertNotEquals(shown["item"], other["item"])
+    }
+
+    @Test fun noStaleAttributionAcrossCardsOrScreens() {
+        val home = HomeActivity("alice", "android")
+        val slot = HomeSlot("all", 1, "unknown")
+        val first = home.show(video, slot, 0)
+        home.leave(video.id, first)
+        assertNull(home.open(video.id, true, 100))
+        val second = home.show(video.copy(live = true), slot, 200)
+        assertEquals(JsonPrimitive("live"), second["format"])
+        home.leave(video.id, first)
+        assertEquals(second["impression"], home.open(video.id, true, 300)?.get("impression"))
+        assertNull(home.playback("different", 400))
+        assertNull(home.playback(video.id, 500))
+        home.show(video, slot, 600)
+        assertNull(home.open(video.id, false, 700))
+        assertNull(home.open(video.id, true, 600 + 20 * 60_000L))
+    }
+
     @Test fun anonymousKidsAndPrivateViewsNeverEnterTheQueue() {
         val s = Settings(server = "https://example.invalid", recAccount = "account-test", serverToken = "test")
         assertTrue(activityAllowed(s, false))

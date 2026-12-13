@@ -133,6 +133,7 @@ internal fun serverPicks(data: JsonObject, skip: Set<String>): List<Video>? {
             lengthSec = item.at("len").int ?: 0, views = item.at("views").long ?: 0L,
             publishedAt = item.at("published").long ?: 0L,
             live = item.at("live").bool, upcoming = item.at("upcoming").bool,
+            homeSource = item.at("mixSource").str ?: item.at("why").str.orEmpty(),
             short = item.at("short").bool || item.at("isShort").bool, music = item.at("music").bool)
             .takeUnless { it.short || it.music }
     }.distinctBy { it.id }
@@ -192,7 +193,6 @@ internal suspend fun AppState.homeRecommendations(n: Int, skip: Set<String> = em
         if (response != null && sync.endpoint() == endpoint && RecSync.on(store.settings.value)) {
             val picks = serverPicks(response, skip + Watched.completed(store.lib.value))
             if (picks != null && (picks.isNotEmpty() || response.at("mixActive").bool)) {
-                accountActivity.sources(response)
                 return picks.filter { !it.members && (s.homeMusic || !musicVideo(it)) }.take(n)
             }
         }

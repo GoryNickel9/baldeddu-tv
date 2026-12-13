@@ -14,6 +14,11 @@ _STATS_LIMITS = {**dict.fromkeys(_STATS_COUNTS, 1), "seconds": 300, "sponsor": 3
 _STATS_FIELDS = {"kind", "channel", "name", "source", *_STATS_LIMITS}
 _STATS_GAP = 30 * 60
 _STATS_RETRY = 2 * 86400
+_REC_WINDOW = 20 * 60
+_REC_RETENTION = 48 * 3600
+_REC_SOURCES = (*_STATS_SOURCES, "unknown", "trending", "continue", "shorts")
+_REC_FIELDS = {"kind", "shown", "item", "impression", "surface", "platform",
+               "source", "position", "format", "algorithm"}
 
 
 def _stats_zone():
@@ -29,6 +34,7 @@ def _stats_db(directory):
     db.row_factory = _sql.Row
     counters = ", ".join(f"{key} INTEGER NOT NULL" for key in _STATS_COLUMNS)
     db.executescript(f"""
+        PRAGMA foreign_keys=ON;
         CREATE TABLE IF NOT EXISTS collection(
             id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, last_play INTEGER);
         CREATE TABLE IF NOT EXISTS batches(id TEXT PRIMARY KEY, received INTEGER NOT NULL);
@@ -60,6 +66,24 @@ def _stats_db(directory):
         CREATE TABLE IF NOT EXISTS device_plays(
             device TEXT NOT NULL, day TEXT NOT NULL, id TEXT NOT NULL, seconds INTEGER NOT NULL, views INTEGER NOT NULL,
             PRIMARY KEY(device,day,id));
+        -- Only aggregate rows survive the attribution window.
+        CREATE TABLE IF NOT EXISTS rec_daily(
+            id INTEGER PRIMARY KEY, day TEXT NOT NULL, device TEXT NOT NULL,
+            surface TEXT NOT NULL, platform TEXT NOT NULL, source TEXT NOT NULL,
+            format TEXT NOT NULL, algorithm TEXT NOT NULL, shown INTEGER NOT NULL,
+            opened INTEGER NOT NULL DEFAULT 0, repeat INTEGER NOT NULL, positionSum INTEGER NOT NULL,
+            seconds INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(day,device,surface,platform,source,format,algorithm));
+        CREATE TABLE IF NOT EXISTS rec_windows(
+            id INTEGER PRIMARY KEY, received INTEGER NOT NULL, hour INTEGER NOT NULL,
+            item BLOB NOT NULL, surface TEXT NOT NULL, daily INTEGER NOT NULL REFERENCES rec_daily(id),
+            opened INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS rec_expiry ON rec_windows(received);
+        CREATE INDEX IF NOT EXISTS rec_last ON rec_windows(item,surface,received);
+        CREATE TABLE IF NOT EXISTS rec_links(
+            impression BLOB PRIMARY KEY, device TEXT NOT NULL, opened INTEGER NOT NULL DEFAULT 0,
+            exposure INTEGER NOT NULL REFERENCES rec_windows(id) ON DELETE CASCADE);
+        CREATE INDEX IF NOT EXISTS rec_alias ON rec_links(exposure);
     """)
     return db
 
@@ -70,7 +94,24 @@ def _stats_enabled(db):
 
 
 def _stats_valid(e):
-    if not isinstance(e, dict) or not e.keys() <= _STATS_FIELDS:
+    if not isinstance(e, dict):
+        return False
+    if "impression" in e:
+        if not isinstance(e["impression"], str) or not re.fullmatch("[a-f0-9]{32}", e["impression"]):
+            return False
+        if e.get("kind") == "home":
+            if e.keys() == {"kind", "opened", "impression"}:
+                return type(e["opened"]) is int and e["opened"] == 1
+            return (e.keys() == _REC_FIELDS and type(e["shown"]) is int and e["shown"] == 1
+                    and isinstance(e["item"], str) and re.fullmatch("[a-f0-9]{64}", e["item"]) is not None
+                    and e["surface"] in ("all", "group", "discover", "recent", "new", "shorts")
+                    and e["platform"] in ("web", "android", "desktop") and e["source"] in _REC_SOURCES
+                    and e["format"] in ("video", "shorts", "live") and e["algorithm"] == "v1"
+                    and type(e["position"]) is int and 1 <= e["position"] <= 100000)
+        if e.get("kind") not in ("video", "shorts") or not e.keys() <= {
+                "kind", "channel", "name", "views", "finished", "skipped", "seconds", "impression"}:
+            return False
+    elif not e.keys() <= _STATS_FIELDS:
         return False
     if e.get("kind") not in (*_STATS_MEDIA, "features", "home"):
         return False
@@ -90,6 +131,70 @@ def _stats_valid(e):
     return True
 
 
+def _stats_expire_links(db, now):
+    # Also run on reads, so a client that stops uploading cannot revive old links.
+    # The expiry index avoids taking a write lock in the usual read-only case.
+    cutoff = (now - _REC_RETENTION,)
+    if db.execute("SELECT 1 FROM rec_windows WHERE received<=? LIMIT 1", cutoff).fetchone():
+        db.execute("DELETE FROM rec_windows WHERE received<=?", cutoff)
+
+
+def _stats_impression(db, event, now, day, hour, device):
+    """First eligible card owns a 20-minute window across the account's devices.
+
+    The server clock at receipt is authoritative. Duplicate cards can still open
+    the same exposure, but neither a retry nor another card extends its lifetime.
+    """
+    token = bytes.fromhex(event["impression"])
+    if db.execute("SELECT 1 FROM rec_links WHERE impression=?", (token,)).fetchone():
+        return None
+    item, surface = bytes.fromhex(event["item"]), event["surface"]
+    prior = db.execute("""SELECT id,received FROM rec_windows WHERE item=? AND surface=?
+                          ORDER BY received DESC LIMIT 1""", (item, surface)).fetchone()
+    if prior and now - prior["received"] < _REC_WINDOW:
+        exposure = prior["id"]
+        counts = None
+    else:
+        dimensions = (day, device, surface, event["platform"], event["source"], event["format"], event["algorithm"])
+        repeated = int(prior is not None)
+        db.execute("""INSERT INTO rec_daily(day,device,surface,platform,source,format,algorithm,shown,repeat,positionSum)
+                      VALUES(?,?,?,?,?,?,?,1,?,?) ON CONFLICT(day,device,surface,platform,source,format,algorithm)
+                      DO UPDATE SET shown=shown+1,repeat=repeat+excluded.repeat,positionSum=positionSum+excluded.positionSum""",
+                   (*dimensions, repeated, event["position"]))
+        exposure = db.execute("""INSERT INTO rec_windows(received,hour,item,surface,daily)
+                                 SELECT ?,?,?,?,id FROM rec_daily WHERE day=? AND device=? AND surface=?
+                                 AND platform=? AND source=? AND format=? AND algorithm=?""",
+                              (now, hour, item, surface, *dimensions)).lastrowid
+        counts = dict(shown=1, repeat=repeated, source=event["source"])
+    db.execute("INSERT INTO rec_links(impression,device,exposure) VALUES(?,?,?)", (token, device, exposure))
+    return counts
+
+
+def _stats_follow_link(db, event, device):
+    """Attribute an opening once. Playback remains ordinary watch time as well."""
+    token = bytes.fromhex(event["impression"])
+    row = db.execute("""SELECT l.exposure,l.opened,w.daily,w.hour,d.day,d.device,d.format
+                        FROM rec_links l JOIN rec_windows w ON l.exposure=w.id JOIN rec_daily d ON w.daily=d.id
+                        WHERE l.impression=? AND l.device=?""", (token, device)).fetchone()
+    if not row:
+        return
+    if event["kind"] != "home":
+        if row["opened"] and event.get("seconds") and (row["format"] == "shorts") == (event["kind"] == "shorts"):
+            db.execute("UPDATE rec_daily SET seconds=seconds+? WHERE id=?", (event["seconds"], row["daily"]))
+        return
+    if row["opened"]:
+        return
+    db.execute("UPDATE rec_links SET opened=1 WHERE impression=?", (token,))
+    if db.execute("UPDATE rec_windows SET opened=1 WHERE id=? AND opened=0", (row["exposure"],)).rowcount:
+        db.execute("UPDATE rec_daily SET opened=opened+1 WHERE id=?", (row["daily"],))
+        # Keep older clients' hourly counters consistent even across midnight.
+        pair = (row["day"], row["hour"])
+        db.execute("UPDATE hourly SET opened=opened+1 WHERE day=? AND hour=?", pair)
+        if row["device"]:
+            db.execute("UPDATE device_hourly SET opened=opened+1 WHERE day=? AND hour=? AND device=?",
+                       (*pair, row["device"]))
+
+
 def _stats_accumulate(db, events, now, device="", device_name=""):
     local = _dt.datetime.fromtimestamp(now, _stats_zone())
     day = local.date().isoformat()
@@ -97,9 +202,15 @@ def _stats_accumulate(db, events, now, device="", device_name=""):
     by_channel, videos = {}, {}
     for event in events:
         kind, cid = event["kind"], event.get("channel")
+        if kind == "home" and "impression" in event:
+            if not event.get("shown"):
+                continue
+            event = _stats_impression(db, event, now, day, local.hour, device)
+            if not event:
+                continue
         for key in (*_STATS_COUNTS, "sponsor"):
             totals[key] += event.get(key, 0)
-        if event.get("shown") and event.get("source"):
+        if event.get("shown") and event.get("source") in _STATS_SOURCES:
             totals[event["source"]] += 1
         if kind in _STATS_MEDIA:
             seconds, views = event.get("seconds", 0), event.get("views", 0)
@@ -211,13 +322,19 @@ def account_stats_post(body):
             elif toggle:
                 if not body["enabled"]:
                     db.execute("UPDATE devices SET last_play=NULL")
+                    db.execute("DELETE FROM rec_windows")
                 db.execute("""INSERT INTO collection VALUES(1,?,NULL)
                               ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,
                               last_play=NULL WHERE enabled!=excluded.enabled""", (body["enabled"],))
             elif _stats_enabled(db):
                 db.execute("DELETE FROM batches WHERE received < ?", (now - _STATS_RETRY,))
                 if db.execute("INSERT OR IGNORE INTO batches VALUES(?,?)", (batch, now)).rowcount:
+                    _stats_expire_links(db, now)
                     _stats_accumulate(db, events, now, device, name.strip())
+                    # Write all hourly windows before attributing same-batch opens.
+                    for event in events:
+                        if "impression" in event and not event.get("shown"):
+                            _stats_follow_link(db, event, device)
             return 200, dict(_stats_control(db, user, now), ok=True)
     except (OSError, _sql.Error):
         return 503, {"error": "Statistics temporarily unavailable"}
@@ -258,7 +375,13 @@ def _stats_window(db, start, end, subs, device=""):
             ORDER BY duration DESC,started DESC,id LIMIT 25""", args):
         top.append(dict(id=row["id"], name=row["name"] or row["id"], seconds=row["duration"],
                         views=row["started"], subscribed=row["id"] in subs))
-    return dict(totals=totals, hours=hours, weekdays=weekdays, channels=top)
+    recommendations = [dict(row) for row in db.execute(f"""
+        SELECT surface,platform,source,format,algorithm,SUM(shown) AS shown,SUM(opened) AS opened,
+               SUM(repeat) AS repeat,SUM(positionSum) AS positionSum,SUM(seconds) AS seconds
+        FROM rec_daily WHERE {scope}day>=? AND day<?
+        GROUP BY surface,platform,source,format,algorithm
+        ORDER BY shown DESC,surface,platform,source,format,algorithm""", args)]
+    return dict(totals=totals, hours=hours, weekdays=weekdays, channels=top, recommendations=recommendations)
 
 
 def account_stats_get(qs):
@@ -274,7 +397,9 @@ def account_stats_get(qs):
         return 400, {"error": "Unknown period"}
     try:
         with _closing(_stats_db(directory)) as db, db:
-            db.execute("BEGIN")
+            _stats_expire_links(db, int(time.time()))
+            if not db.in_transaction:
+                db.execute("BEGIN")
             if qs.get("control") == "1":
                 return 200, _stats_control(db, user, time.time())
             enabled = _stats_enabled(db)

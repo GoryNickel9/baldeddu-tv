@@ -359,7 +359,7 @@ fun DeskShorts(app: AppState, edge: Dp) {
             val n = (maxWidth / 200.dp).toInt().coerceAtLeast(2).coerceAtMost(list.size)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (v in list.take(n)) {
-                    Column(Modifier.weight(1f).homeImpression(app, v).clip(Round(12.dp)).warmOnPress(app, v).tvClickable(Round(12.dp)) { app.watch(v) }) {
+                    Column(Modifier.weight(1f).homeImpression(app, v, list.indexOf(v) + 1).clip(Round(12.dp)).warmOnPress(app, v).tvClickable(Round(12.dp)) { app.watch(v) }) {
                         if (!s.hideThumbs) Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(Round(12.dp)).background(c.surfaceContainer)) {
                             Img(v.thumb, Modifier.fillMaxSize())
                         }

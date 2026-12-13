@@ -345,7 +345,7 @@ fun ResumeCard(app: AppState) {
         } else app.watch(v)
     }
     val surface = Modifier.padding(horizontal = if (phone) 12.dp else 4.dp, vertical = 8.dp)
-        .widthIn(max = 760.dp).fillMaxWidth().clip(Round(18.dp))
+        .widthIn(max = 760.dp).fillMaxWidth().homeImpression(app, v, 1, "continue").clip(Round(18.dp))
         .background(MaterialTheme.colorScheme.surfaceContainer).tvClickable(Round(18.dp)) { go() }
     val compact = phone && app.platform.name == "android"
     @Composable fun Heading(modifier: Modifier = Modifier) {

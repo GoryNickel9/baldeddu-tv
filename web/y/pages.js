@@ -2,9 +2,9 @@ import { subscriptionView, acceptsVideo, homeSelection, subscriptionChannels, wo
 import { placeHomeShorts, HOME_SHORTS_LIMIT, homeShortsPreview } from "./home-layout.js";
 import { daControls, setupDeArrow } from "./dearrow-settings.js";
 import { mountAccountStats } from "./account-stats.js";
-import { observeHomeStats } from "./stats-home.js";
+import { homeSource, observeHomeStats } from "./stats-home.js";
 import { isRegularVideo, isShortVideo } from "./media-kind.js";
-import { recordStat, statsToday } from "./stats-events.js";
+import { statsToday } from "./stats-events.js";
 import { setupSettingsNav, setupSubnav } from "./settings-nav.js";
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { ACCOUNT, $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
@@ -115,8 +115,8 @@ export async function home(page, m, alive) {
   }
   const filter = unseenFilter();
   box.parentElement.dataset.homeUnseen = "";
-  if (!PUBLIC) observeHomeStats(box.parentElement, known, recordStat, pageCleanup,
-    group || chip === "recent" ? "subscriptions" : chip === "discover" ? "explore" : "");
+  // Keep the source as rendered. The shared video cache can be replaced by a later feed.
+  const placements = new Map();
   const later = [];   // parts filled in after the grid (the greeting's half-watched row, Shorts)
   let pool = [];
   if (chip === "all") {
@@ -136,12 +136,18 @@ export async function home(page, m, alive) {
   if (!alive()) return;
   box.innerHTML = "";
   const shelf = $(".shorts-shelf", page);
+  if (!PUBLIC) {
+    for (const v of pool) placements.set(v.id, v);
+    observeHomeStats(pool.length ? box.parentElement : shelf, placements, ACCOUNT, pageCleanup, chip);
+  }
   const showShorts = chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false;
   // The hero stays ahead of the grid, or ahead of the standalone Shorts shelf if the grid is empty.
   if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !document.documentElement.classList.contains("tv")) {
     const { hero } = await import("./hero.js");
     if (!alive()) return;
-    later.push(hero(pool.length ? box.parentElement : shelf));
+    later.push(hero(pool.length ? box.parentElement : shelf).then(row => {
+      if (row && alive() && !PUBLIC) observeHomeStats(row, placements, ACCOUNT, pageCleanup, chip);
+    }));
   }
   // render a bit more on every scroll instead of everything at once
   let i = 0;
@@ -158,7 +164,7 @@ export async function home(page, m, alive) {
       ? empty("subs", $t("구독한 채널이 없어서 보여줄 영상이 아직 없어요. 검색해서 마음에 드는 채널을 구독해 보세요."), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`)
       : empty("info", $t("영상이 없어요"));
   }
-  if (showShorts) later.push(shortsShelf(shelf, filter, alive));
+  if (showShorts) later.push(shortsShelf(shelf, filter, alive, placements));
   return { settled: Promise.allSettled(later) };   // for refresh(): the parts that fill in after this
 }
 
@@ -224,7 +230,7 @@ async function homeMix() {
     const r = await withTimeout(lib(`home?n=120&region=${REGION}&hl=${LANG}&rel=${wantRel ? 1 : 0}&trend=${wantTrend ? 1 : 0}`,
       { quiet: true, ttl: 120000 }), 2500);
     if (serverHomeUsable(r) || (r?.mixActive && Array.isArray(r.items))) {
-      let items = remember(r.items.filter(isRegularVideo).map((x) => ({...normVideo({ ...x, authorThumb: state.lib.subs[x.authorId]?.thumb }),recReason:x.recReason,mixSource:x.mixSource})));
+      let items = remember(r.items.filter(isRegularVideo).map((x) => ({...normVideo({ ...x, authorThumb: state.lib.subs[x.authorId]?.thumb }),recReason:x.recReason,mixSource:homeSource(x)})));
       if (S.homeMusic === false) {
         const f = await withTimeout(lib("feed", { ttl: 120000 }), 2500);   // most often in the cache already
         items = homeMusicFilter(items, f?.items && feedNorm(f.items.filter(isRegularVideo)));
@@ -264,20 +270,22 @@ async function homeMix() {
   let added = true;
   while (added) {
     added = false;
-    for (const p of pools) {
+    for (const [index, p] of pools.entries()) {
+      const mixSource = index === 0 || index === pools.length - 1 ? "subscriptions" :
+        index === pools.length - 2 ? "trending" : "related";
       // mix: two from the subscription feed, then one of the rest
       for (let k = 0; k < (p === pools[0] ? 2 : 1); k++) {
         const v = p.shift();
         if (!v) break;
         added = true;
-        if (!seen.has(v.id)) { seen.add(v.id); out.push(v); }
+        if (!seen.has(v.id)) { seen.add(v.id); out.push({...v, mixSource}); }
       }
     }
   }
   return out.filter(isRegularVideo);
 }
 
-async function shortsShelf(box, filter, alive) {
+async function shortsShelf(box, filter, alive, placements) {
   try {
     let list = [];
     let tailored = false;
@@ -285,21 +293,22 @@ async function shortsShelf(box, filter, alive) {
       // Fetch enough candidates to replace blocked or previously watched Shorts.
       const r=await lib(`shorts/next?n=12&region=${REGION}`, { quiet: true });
       tailored = !!r.personal;
-      list = r.items.map(x=>({...normVideo(x),short:true,recReason:x.recReason,mixSource:x.mixSource}));
+      list = r.items.map(x=>({...normVideo(x),short:true,recReason:x.recReason,mixSource:homeSource(x, "shorts")}));
     } catch { }
     list = homeShortsPreview(await filter(list));
     if (!tailored && list.length < HOME_SHORTS_LIMIT) {
       const f = await lib("feed", { ttl: 120000 });
       const feed = await filter(feedNorm(f.items.filter(isShortVideo)));
-      list = homeShortsPreview(list.concat(feed));
+      list = homeShortsPreview(list.concat(feed.map(v => ({...v, mixSource:"subscriptions"}))));
     }
     if (!tailored && list.length < HOME_SHORTS_LIMIT) {
       const s = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week`, { ttl: 600000 }));
       const extra = await filter(s.filter(isShortVideo));
-      list = homeShortsPreview(list.concat(extra));
+      list = homeShortsPreview(list.concat(extra.map(v => ({...v, mixSource:"trending"}))));
     }
     if (!alive() || !list.length) return;
     remember(list);
+    for (const v of list) placements.set("short:" + v.id, v);
     box.dataset.homeUnseen = "";
     box.hidden = false;
     box.innerHTML = `<div class="shelf-h">${icon("shorts", "red")}<b>Shorts</b></div><div class="shorts-row">${list.map((v) => card(v, "short")).join("")}</div>`;

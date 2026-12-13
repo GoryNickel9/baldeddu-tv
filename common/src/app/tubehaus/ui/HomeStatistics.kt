@@ -329,6 +329,52 @@ private fun TimeBars(label: String, labels: List<String>, data: JsonArray?) {
     }
 }
 
+private fun recommendationLabel(key: String) = when (key) {
+    "all" -> daText("Tutti", "All")
+    "group" -> daText("Gruppi", "Groups")
+    "recent" -> daText("Caricati di recente", "Recently uploaded")
+    "new" -> daText("Nuovi per te", "New to you")
+    "discover" -> daText("Scopri", "Discover")
+    "subscriptions" -> tr("Subscriptions")
+    "interests" -> daText("Interessi", "Interests")
+    "related" -> daText("Correlati", "Related")
+    "discovery" -> daText("Canali affini", "Similar channels")
+    "explore" -> daText("Esplorazione", "Exploration")
+    "trending" -> daText("Tendenze", "Trending")
+    "continue" -> daText("Riprendi", "Resume")
+    "unknown" -> daText("Sconosciuta", "Unknown")
+    else -> key.replaceFirstChar { it.uppercase() }
+}
+
+@Composable
+private fun RecommendationReport(records: JsonArray) {
+    Group(daText("Consigli in Home · misurazione uniforme", "Home recommendations · unified measurement"))
+    val rows = remember(records) { records.mapNotNull { it.obj }.filter { it.count("shown") > 0 }.sortedByDescending { it.count("shown") } }
+    if (rows.isEmpty()) {
+        Note(daText("Nessuna apparizione valida per questa selezione.", "No qualifying impressions for this selection."))
+        return
+    }
+    Note(daText("Almeno metà scheda visibile per un secondo. Una sola apparizione per account, video e scheda in 20 minuti.",
+        "At least half the card visible for one second. One impression per account, video and tab per 20 minutes."))
+    val choices = listOf("" to daText("Tutte le combinazioni", "All combinations")) + rows.mapIndexed { i, record ->
+        i.toString() to listOf("surface", "source", "platform", "format", "algorithm").joinToString(" · ") {
+            recommendationLabel(record.string(it).orEmpty())
+        }
+    }
+    var selected by remember(records) { mutableStateOf("") }
+    Choice(daText("Scheda e fonte", "Tab and source"), choices.first { it.first == selected }.second, choices) { selected = it }
+    val subset = selected.toIntOrNull()?.let { listOf(rows[it]) } ?: rows
+    fun sum(key: String) = subset.sumOf { it.count(key) }
+    val shown = sum("shown")
+    fun share(n: Long) = "$n · ${statPercentage(n, shown)}"
+    Metric(daText("Apparizioni valide", "Qualifying impressions"), shown.toString())
+    Metric(daText("Ripetizioni entro 48 ore", "Repeats within 48 hours"), share(sum("repeat")))
+    Metric(daText("Aperture", "Opens"), share(sum("opened")))
+    Metric(daText("Tempo di visione attribuito", "Attributed watch time"), duration(sum("seconds")))
+    Metric(daText("Posizione media", "Mean position"), ((sum("positionSum") * 10.0 / shown).roundToInt() / 10.0).toString())
+    Metric(daText("Fonte sconosciuta", "Unknown source"), share(subset.filter { it.string("source") == "unknown" }.sumOf { it.count("shown") }))
+}
+
 @Composable
 private fun StatsReport(data: JsonObject, tab: String) {
     val t = data["totals"].obj ?: return
@@ -370,6 +416,10 @@ private fun StatsReport(data: JsonObject, tab: String) {
             }
         }
         "algorithm" -> {
+            (data["recommendations"] as? JsonArray)?.let {
+                RecommendationReport(it)
+                Group(daText("Totali incluse le versioni precedenti", "Totals including earlier versions"))
+            }
             Metric(daText("Video mostrati", "Impressions"), t.count("shown").toString())
             Metric(daText("Aperti", "Opened"), pct("opened", "shown"))
             Metric(daText("Riproposti", "Repeated"), pct("repeat", "shown"))
