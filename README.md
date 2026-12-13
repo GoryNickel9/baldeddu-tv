@@ -18,6 +18,10 @@ Il ramo `main` contiene i sorgenti e i test di tutti i componenti.
 
 La Home può escludere i video già visti nell’archivio esteso di Google Takeout. I consigli personali rispettano le preferenze dell’account. Negli Shorts puoi scegliere la traccia audio e usare il precaricamento adattivo fino a dieci video.
 
+Il server riserva alla cache delle risposte API un massimo di 64 MiB, includendo nel conteggio le chiavi e una stima dello spazio occupato da ogni voce. Quando raggiunge il limite, rimuove le risposte usate meno di recente. Nei log del server, `[cache:api]` riporta lo spazio utilizzato e il numero di voci rimosse.
+
+Per tradurre i sottotitoli il server usa la lingua della traccia selezionata. Se la lingua manca o il codice è invalido, chiede al traduttore di riconoscerla. Alla prima richiesta rigenera le traduzioni salvate con il vecchio metodo.
+
 Dopo i controlli sulle modifiche web e server di `main`, GitHub Actions compila e prova le immagini ARM64 `ghcr.io/gorynickel9/baldeddu-tv` e `ghcr.io/gorynickel9/baldeddu-tv-web`. Usa tag con lo stesso identificativo Git per ripristinare una coppia precisa. Le modifiche di TubeHaus richiedono una verifica prima dell’integrazione.
 
 Per un’installazione ARM64 con le immagini precompilate usa [deploy/homelab/compose.yaml](deploy/homelab/compose.yaml). Configura `TUBEHAUS_PORT` e `TUBEHAUS_URL` in un file `.env` accanto al Compose. I nomi delle variabili restano compatibili con le versioni precedenti. Il progetto `baldeddu-tv` usa i volumi `baldeddu-tv_data` e `baldeddu-tv_warp`. Prima di migrare un’installazione esistente, arresta il vecchio servizio e copia entrambi i volumi con i relativi permessi. Il file `docker-compose.yml` nella radice del repository serve per lo sviluppo con i sorgenti locali.

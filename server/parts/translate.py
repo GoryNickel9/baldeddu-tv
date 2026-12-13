@@ -3,6 +3,10 @@
 SUBS = f"{STATE}/subs"
 SUB_MAX = 1200                        # cues; longer videos get truncated, not dropped
 SUB_PAR = 6                           # chunks translated at once
+SUB_BATCH_LINES = 20
+SUB_BATCH_URL = 6000                  # encoded URL length, including every &q=
+SUB_MAX_URL = 7000                    # allow a single longer line before falling back to LibreTranslate
+SUB_SOURCE_CODE = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?")
 sub_busy, sub_busy_lk = {}, threading.Lock()   # (video, language) -> the translation under way
 sub_part = {}                                  # (video, language) -> the VTT so far, original lines where not yet translated
 
@@ -29,7 +33,7 @@ def _vtt_cues(text):
     return out
 
 
-def _translate(lines, tl=SUB_LANG, on_chunk=None):
+def _translate(lines, tl=SUB_LANG, on_chunk=None, sl="auto"):
     """Google first - a small local model turns "All right" into nonsense - and fall
     back to LibreTranslate (if configured) when Google refuses. Google's dict-chrome endpoint
     takes repeated q= parameters and answers one string per line, in order.
@@ -37,11 +41,14 @@ def _translate(lines, tl=SUB_LANG, on_chunk=None):
     one does not.)"""
     UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                         "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
-    GOOGLE = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=" + tl
+    src = sl if isinstance(sl, str) and SUB_SOURCE_CODE.fullmatch(sl) else "auto"
+    if src.split("-")[0].lower() == "und":
+        src = "auto"
+    google_url = "https://clients5.google.com/translate_a/t?" + urllib.parse.urlencode(
+        {"client": "dict-chrome-ex", "sl": src, "tl": tl})
 
-    def google(chunk):
-        url = GOOGLE + "".join("&q=" + urllib.parse.quote(x) for x in chunk)
-        if len(url) > 7000:
+    def google(chunk, url):
+        if len(url) > SUB_MAX_URL:
             raise ValueError("too long")
         r = json.loads(urllib.request.urlopen(
             urllib.request.Request(url, headers=UA), timeout=60).read())
@@ -53,7 +60,7 @@ def _translate(lines, tl=SUB_LANG, on_chunk=None):
     def libre(chunk):
         if not LT:
             return chunk
-        body = json.dumps({"q": chunk, "source": "en", "target": tl,
+        body = json.dumps({"q": chunk, "source": src.split("-")[0].lower(), "target": tl,
                            "format": "text"}).encode()
         req = urllib.request.Request(LT + "/translate", data=body,
                                      headers={"Content-Type": "application/json"})
@@ -62,9 +69,9 @@ def _translate(lines, tl=SUB_LANG, on_chunk=None):
 
     engine = ["google"]
 
-    def one(chunk):
+    def one(chunk, url):
         try:
-            return google(chunk)
+            return google(chunk, url)
         except Exception as ex:
             log("sub", "google FAIL %s (falling back)" % repr(ex)[:70])
             engine[0] = "libretranslate"
@@ -75,16 +82,25 @@ def _translate(lines, tl=SUB_LANG, on_chunk=None):
                 return chunk
     # a few chunks at once: one after another a long video took a minute and a half
     import concurrent.futures
-    chunks = [lines[i:i + 20] for i in range(0, len(lines), 20)]
-    parts = [None] * len(chunks)
+    def batches():
+        start, url = 0, google_url
+        for i, line in enumerate(lines):
+            param = "&q=" + urllib.parse.quote(line)
+            if i > start and (i - start >= SUB_BATCH_LINES or len(url) + len(param) > SUB_BATCH_URL):
+                yield start, lines[start:i], url
+                start, url = i, google_url
+            url += param
+        if start < len(lines):
+            yield start, lines[start:], url
+
+    done = list(lines)
     with concurrent.futures.ThreadPoolExecutor(SUB_PAR) as ex:
-        futs = {ex.submit(one, c): i for i, c in enumerate(chunks)}
+        futs = {ex.submit(one, chunk, url): start for start, chunk, url in batches()}
         for fu in concurrent.futures.as_completed(futs):
-            i = futs[fu]
-            parts[i] = fu.result()
+            start, texts = futs[fu], fu.result()
+            done[start:start + len(texts)] = texts
             if on_chunk:
-                on_chunk(i * 20, parts[i])
-    done = [x for part in parts for x in part]
+                on_chunk(start, texts)
     engine = engine[0]
     log("sub", "translated %d lines via %s" % (len(lines), engine), every=0)
     return done
@@ -198,7 +214,8 @@ def _sub_vtt(vid, tl):
         raise ValueError("bad video id or language")
     os.makedirs(SUBS, exist_ok=True)
     base = os.path.abspath(SUBS) + os.sep
-    cache = os.path.normpath(os.path.join(base, "%s.%s.vtt" % (vid, tl)))
+    # Older translations assumed English for every track. Keep source captions and regenerate translations on demand.
+    cache = os.path.normpath(os.path.join(base, "tr2.%s.%s.vtt" % (vid, tl)))
     if not cache.startswith(base):
         raise ValueError("bad cache path")
     if os.path.exists(cache):
@@ -207,7 +224,7 @@ def _sub_vtt(vid, tl):
     try:
         tracks = eng_caption_list(vid)
         # prefer English, else whatever the video has
-        pick = next((c for c in tracks if (c.get("languageCode") or "").startswith("en")), None) \
+        pick = next((c for c in tracks if str(c.get("languageCode")).lower().split("-")[0] == "en"), None) \
             or (tracks[0] if tracks else None)
         if not pick:
             raise LookupError("This video has no captions to translate")
@@ -249,7 +266,7 @@ def _sub_vtt(vid, tl):
         sub_part[key] = vtt()
     sub_part[key] = vtt()
     try:
-        _translate(flat, tl, landed)
+        _translate(flat, tl, landed, sl=src)
     finally:
         sub_part.pop(key, None)
     data = vtt()
