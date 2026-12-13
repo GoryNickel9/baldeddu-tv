@@ -82,6 +82,8 @@ export async function setList(list, v, on, quiet) {
       state.lib.dislikes = state.lib.dislikes.filter((x) => x !== v.id);
       if (on) state.lib.dislikes.push(v.id);
     } else if (r && r.playlist) state.lib.playlists[list] = r.playlist;
+    if (/^HP/.test(list)) dropCache("/yt/pl?id=" + encodeURIComponent(list));
+    if (!on) dispatchEvent(new CustomEvent("playlistremove", { detail: { list, id: v.id } }));
     if (!quiet) {
       const name = list === "wl" ? $t("나중에 볼 동영상") : list === "likes" ? $t("좋아요 표시한 동영상") : state.lib.playlists[list]?.title;
       if (list !== "dislikes") toast(on ? `${$t("{0}에 저장됨", name)}` : `${$t("{0}에서 삭제됨", name)}`);
@@ -551,8 +553,7 @@ export function videoMenu(anchor, v, ctx = {}) {
       toast($t("시청 기록에서 삭제됨"));
     }
     if (a === "unpl") {
-      await setList(ctx.pl, v, false);
-      anchor.closest(".card")?.remove();
+      if (await setList(ctx.pl, v, false)) anchor.closest(".plrow")?.remove();
     }
   });
   if (!v.live && !hasPos(v.id)) {

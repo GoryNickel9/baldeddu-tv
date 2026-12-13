@@ -412,7 +412,7 @@ export default {
  "엔딩": "Outro",
  "연결 속도": "Velocità di connessione",
  "영상 색이 플레이어 뒤로 은은하게 번져요 (어두운 테마)": "I colori del video si diffondono delicatamente dietro il player (tema scuro)",
- "영상 속 협찬·광고 구간을 건너뛰어요 (sponsor.ajay.app, 영상 ID 앞 4글자만 보내요)": "Salta i segmenti sponsorizzati dentro i video (sponsor.ajay.app; vengono inviati solo i primi 4 caratteri dell'ID del video)",
+ "영상 속 협찬·광고 구간을 건너뛰어요 (sponsor.ajay.app, 영상 ID 앞 4글자만 보내요)": "Per cercare i segmenti da saltare inviamo a SponsorBlock solo 4 caratteri dell’hash. Se confermi una segnalazione, inviamo l’ID completo del video.",
  "영상과 소리를 서버가 받아서 한 파일로 합친 다음 내려줘요. 창을 닫아도 서버에서 계속 준비하고, 다 되면 알려줘요.": "Il server scarica video e audio, li unisce in un unico file e poi te lo passa. Continua a prepararlo anche se chiudi questa finestra, e ti avvisa quando è pronto.",
  "영상과 소리를 합치는 중...": "Unione di video e audio...",
  "영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.": "Impossibile caricare il video. Riprova tra poco.",

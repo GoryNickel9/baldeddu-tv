@@ -54,6 +54,23 @@ Per il filtro, lo stesso contenuto conta al massimo una volta ogni 20 minuti anc
 
 Il conteggio parte con l’aggiornamento. Le statistiche precedenti non vengono convertite. I risultati già in cache possono restare visibili fino al prossimo caricamento. Se la raccolta è disattivata, il profilo può ancora usare il precedente contatore di personalizzazione. Il motore locale di emergenza non applica le nuove sospensioni.
 
+## Playlist e Correlati nel player
+
+Per rimuovere un video dalla playlist aperta, usa il cestino accanto al titolo sul web o la **×** su Android. Se rimuovi il video che stai guardando, la riproduzione continua. La modifica vale solo per la lista aperta. In **Video piaciuti** togli anche il Mi piace.
+
+Puoi modificare **Guarda più tardi**, i video che ti piacciono e le playlist che hai creato. Per saltare un video solo durante questa sessione, usa il comando per rimuoverlo dalla coda su Android.
+
+Sul web, **Correlati** mostra al massimo 50 video per ogni video aperto, anche se continui a scorrere. Il limite non si applica alle playlist o all'app Android.
+
+## Segnalare un segmento a SponsorBlock
+
+1. Attiva **SponsorBlock** nelle impostazioni. Sul web apri **⋯ → Segnala segmento a SponsorBlock** sotto il video. Su Android tocca **SponsorBlock** tra i comandi del video.
+2. Scegli la categoria e inserisci inizio e fine in secondi. **Qui** copia la posizione del player. Puoi chiudere il pannello per cercare l’altro punto e riaprirlo sullo stesso video.
+3. Usa **Anteprima** per rivedere il tratto e correggi i tempi se necessario. Controlla le [linee guida di SponsorBlock](https://wiki.sponsor.ajay.app/w/Guidelines).
+4. Conferma l’invio per condividere il segmento con la comunità. Per segnalarne un altro, riapri il pannello.
+
+La ricerca dei segmenti usa i primi quattro caratteri dell’hash dell’ID video. Quando confermi una segnalazione, l’app invia direttamente a SponsorBlock l’ID completo del video, la durata, i tempi, la categoria, la versione del client e un identificativo casuale conservato nel browser o nell’app. Le segnalazioni sono pubbliche. Il comando è disattivato in incognito e durante le dirette.
+
 ## Home e Iscrizioni
 
 **Iscrizioni → Tutti** e i gruppi escludono gli Shorts anche quando sono attivi nella Home. I video brevi in formato normale restano visibili.

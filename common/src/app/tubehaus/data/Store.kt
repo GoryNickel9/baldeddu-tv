@@ -133,6 +133,11 @@ class Store(dir: Path) {
     val taste = JsonFile(dir / "taste.json", Taste.serializer(), Taste(), scope)
     // Keep private voter IDs out of settings, sync and library exports.
     val arrowIds = JsonFile(dir / "dearrow-ids.json", MapSerializer(String.serializer(), String.serializer()), emptyMap(), scope)
+    private val sponsorId = JsonFile(dir / "sponsor-id.json", String.serializer(), "", scope)
+    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+    internal fun sponsorIdentity(): String = sponsorId.value.ifBlank {
+        kotlin.uuid.Uuid.random().toString().also { id -> sponsorId.update { id } }
+    }
     val arrowVotes = JsonFile(dir / "dearrow-votes.json", MapSerializer(String.serializer(), JsonObject.serializer()), emptyMap(), scope)
     // Installation-local pseudonyms. Neither settings sync nor library exports carry these.
     private val statsDevices = JsonFile(dir / "stats-devices.json", MapSerializer(String.serializer(), String.serializer()), emptyMap(), scope)

@@ -303,6 +303,7 @@ export class Player {
     if (this.retriedId !== info.videoId) { this.retriedId = info.videoId; this.retried = 0; }
     this.skipped = new Set(); this.sbLast = -1;
     this.segments = [];
+    this.sponsorDraft = this.sponsorPreview = null;
     this.heat = null;
     this.cues = null;
     this.capTrack = null;
@@ -984,6 +985,7 @@ export class Player {
       this.rate = v.playbackRate;
     });
     v.addEventListener("ended", () => {
+      if (this.sponsorPreview) { this.sponsorPreview(v); return; }
       if (v.loop) return;
       this.setBuffering(false);   // a "waiting" right at the end would otherwise leave the spinner up for good
       this.ended = true;
@@ -1565,6 +1567,12 @@ export class Player {
   sponsorCheck() {
     const v = this.video, t = v.currentTime;
     const btn = this.q(".ytp-skipbtn");
+    if (this.sponsorPreview) {
+      btn.classList.remove("show");
+      this.pendingSkip = null;
+      this.sponsorPreview(v);
+      return;
+    }
     // where the last check found the video: was a part played into, or jumped into
     const before = this.sbLast ?? -1;
     this.sbLast = t;

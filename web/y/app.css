@@ -345,9 +345,15 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .plp-btns button.on { color: var(--fg); background: var(--hover); border-radius: 50%; }
 .plp-list { max-height: 360px; overflow-y: auto; }
 .plp.folded .plp-list { display: none; }
-.plp-it { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 0; }
-.plp-it:hover { background: var(--hover); }
-.plp-it.cur { background: var(--chip-h); }
+.plp-row { display: flex; align-items: center; }
+.plp-row:hover { background: var(--hover); }
+.plp-row.cur { background: var(--chip-h); }
+.plp-it { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 0; }
+.plp-remove { flex: none; width: 40px; height: 40px; margin-inline-end: 4px; display: grid; place-items: center; color: var(--fg2); border-radius: 50%; }
+.plp-remove .ic { width: 19px; height: 19px; }
+.plp-remove:hover, .plp-remove:focus-visible { background: var(--hover); color: var(--fg); }
+.plp-remove:disabled { opacity: .45; cursor: wait; }
+.plp-empty { padding: 16px; color: var(--fg2); }
 .plp-it .ix { width: 24px; text-align: center; font-size: 12px; color: var(--fg2); flex: none; }
 .plp-it .ix .ic { width: 14px; height: 14px; }
 .plp-it .th { width: 100px; flex: none; }
@@ -2115,6 +2121,11 @@ html[dir="rtl"].tv body[data-route="watch"] { padding-right: 0; }
 .da-line { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .da-panel p { margin: 10px 0; overflow-wrap: anywhere; }
 .da-panel a { text-decoration: underline; }
+.sb-panel .da-line label { flex: 1; min-width: 100px; }
+.sb-panel .sb-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.sb-panel .sb-submit { background: var(--fg); color: var(--bg); }
+.sb-panel button:disabled { opacity: .5; cursor: default; }
+.sb-panel .sb-title { font-weight: 600; }
 .da-pending.da-title-pending .t, .da-pending.da-frame-pending .th img, .w-title.da-pending.da-title-pending { visibility: hidden; }
 .card.da-active:not(.short) .t { -webkit-line-clamp: var(--da-lines); max-height: none; }
 .da-active > .th :is(img, .da-frame) { filter: saturate(var(--da-sat)); }

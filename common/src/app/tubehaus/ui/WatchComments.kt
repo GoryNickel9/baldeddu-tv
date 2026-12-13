@@ -157,16 +157,15 @@ internal fun Comments(app: AppState, token: String, info: Details? = app.playbac
 /** Keep “Up next” for an actual queue and the autoplay countdown. */
 internal fun relatedHeading(app: AppState): String {
     val pb = app.playback
-    val hasQueue = pb.queue.isNotEmpty() || pb.list.size > 1 && pb.list.any { it.id == pb.video?.id }
+    val hasQueue = pb.hasListPanel
     return if (!hasQueue && app.platform.name == "android" && L.lang == "it") "Correlati" else tr("Up next")
 }
 
 /** big: phones show related videos as full-width cards, wide screens as rows with larger pictures */
 internal fun LazyListScope.related(app: AppState, library: app.tubehaus.data.Library, big: Boolean, thumb: Dp = 200.dp, heading: Boolean = false) {
     val pb = app.playback
-    val queue = pb.queue
     // the list that is playing (a playlist, a Mix, your queue) gets a box of its own above the related videos
-    val boxed = queue.isNotEmpty() || pb.list.size > 1 && pb.list.any { it.id == pb.video?.id }
+    val boxed = pb.hasListPanel
     if (boxed) item(key = "list") { ListBox(app, thumb, if (big) 360.dp else 520.dp) }
     if (app.store.settings.value.hideRelated) return
     // a phone's list under the video starts with its name, so it reads apart from the video's own details
@@ -299,15 +298,21 @@ private fun Named(name: String, content: @Composable () -> Unit) {
  * The header folds the box away (it then says what plays next).
  */
 @Composable
-private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
+internal fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
     val pb = app.playback
     val cur = pb.video ?: return
     val queue = pb.queue
     val c = MaterialTheme.colorScheme
     // played: the list's videos before the one playing that aren't to come again
-    val played = (if (pb.list.any { it.id == cur.id }) pb.list.takeWhile { it.id != cur.id } else emptyList())
-        .filter { p -> queue.none { it.id == p.id } }
-    val all = played + cur + queue
+    val key = pb.savedListKey
+    val showCurrent = key == null || pb.list.any { it.id == cur.id }
+    val played = remember(pb.list, queue, cur.id, key) {
+        val upcoming = queue.mapTo(hashSetOf()) { it.id }
+        if (key == null && pb.list.none { it.id == cur.id }) emptyList()
+        else pb.list.takeWhile { it.id != cur.id }.filterNot { it.id in upcoming }
+    }
+    val all = played + listOfNotNull(cur.takeIf { showCurrent }) + queue
+    val firstQueued = all.size - queue.size
     // Settings → Display → Neon frame: the playing one in its frame of light, or (off) just tinted
     val neon = !app.store.settings.state.collectAsState().value.noNeon
     // saved, not just remembered: the page drops the box when it scrolls it away and makes it again when it comes back
@@ -325,7 +330,8 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // where you are and how long it all is, as YouTube's box says it; folded: what plays next
                 val total = all.sumOf { it.lengthSec.coerceAtLeast(0) }
-                val where = "${played.size + 1} / ${all.size}" + (if (total > 0) " · " + duration(total) else "")
+                val position = if (showCurrent) (played.size + 1).toString() else "–"
+                val where = "$position / ${all.size}" + (if (total > 0) " · " + duration(total) else "")
                 Text(if (open) where else queue.firstOrNull()?.let { tr("Next") + ": " + it.title } ?: where,
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -408,7 +414,11 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
         }.scrollBar(state), state = state, contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = BAR_ROOM)) {
             itemsIndexed(all, key = { i, v -> "$i/" + v.id }) { i, v ->
                 // where in the queue: -1 is the one playing, below that the played ones
-                val at = i - played.size - 1
+                val at = when {
+                    i < played.size -> -2
+                    i < firstQueued -> -1
+                    else -> i - firstQueued
+                }
                 // the handle at the end drags a video to another place in the queue (#85); the menu moves it one step
                 var dy by remember(v.id) { mutableStateOf(0f) }
                 var rowH by remember { mutableStateOf(1) }
@@ -430,12 +440,19 @@ private fun ListBox(app: AppState, thumb: Dp, maxHeight: Dp) {
                             (tr("Move up") to { pb.moveInQueue(v, at - 1) }).takeIf { at > 0 },
                             (tr("Move down") to { pb.moveInQueue(v, at + 1) }).takeIf { at < queue.lastIndex },
                             tr("Remove from queue") to { pb.unqueue(v) },
-                        ), thumbWidth = minOf(thumb, 120.dp)) {
+                        ), thumbWidth = minOf(thumb, if (key != null && LocalCompact.current) 80.dp else 120.dp)) {
                             when {
                                 at == -1 -> {}
                                 // a played one again: the list goes on from it
-                                at < -1 -> { pb.open(v, all.drop(i + 1)); app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
-                                else -> { pb.open(v, queue.dropWhile { it.id != v.id }.drop(1)); app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
+                                else -> { pb.open(v, all.drop(i + 1), keepList = true); app.stack[app.stack.size - 1] = Screen.Watch(v.id) }
+                            }
+                        }
+                    }
+                    if (key != null) {
+                        val action = tr(if (key == "wl") "Remove from Watch later" else "Remove from this list")
+                        Named(action) {
+                            IconButton(onClick = { pb.removeSavedVideo(key, v) }) {
+                                Icon(Sym.Close.outline, "$action · ${v.title}", tint = c.onSurfaceVariant)
                             }
                         }
                     }

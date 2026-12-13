@@ -1,10 +1,11 @@
 package app.tubehaus.engine
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.*
 
 /**
  * SponsorBlock (sponsor.ajay.app): the parts of a video its users marked, sponsors, intros, reminders to
- * subscribe and so on, and the highlight. Only the first 4 characters of the video ID's hash are sent;
+ * subscribe and so on, and the highlight. Lookups send only the first 4 characters of the video ID's hash;
  * the answer covers every video under that prefix.
  */
 object SponsorBlock {
@@ -29,6 +30,29 @@ object SponsorBlock {
 
     fun cat(key: String): Cat? = CATS.firstOrNull { it.key == key }
     fun color(key: String): Long = cat(key)?.color ?: 0xFFFF1684
+
+    /** Manual submissions require the full video ID. Keep the private contributor ID out of the URL. */
+    internal data class Report(val video: String, val category: String, val start: Double, val end: Double, val duration: Double) {
+        init {
+            require(video.matches(Regex("[a-zA-Z0-9_-]{11}")) && cat(category) != null)
+            require(duration.isFinite() && start >= 0 && start < end && end <= duration)
+        }
+
+        fun body(user: String, version: String) = buildJsonObject {
+            require(user.length >= 32)
+            put("videoID", video)
+            put("userID", user)
+            put("userAgent", "BaldedduTV/$version")
+            put("videoDuration", duration)
+            putJsonArray("segments") {
+                addJsonObject {
+                    put("category", category)
+                    put("actionType", "skip")
+                    putJsonArray("segment") { add(start); add(end) }
+                }
+            }
+        }
+    }
 
     /** the parts of [id]; "filler" is so common it is asked for only when it is skipped by itself ([auto]) */
     suspend fun segments(id: String, auto: List<String>): List<Segment> {

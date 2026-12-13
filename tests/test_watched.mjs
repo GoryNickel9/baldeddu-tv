@@ -4,6 +4,7 @@ import {
   WATCHED_RATIO,
   unseenHomeItems,
   nextRelated,
+  takeRelated,
   isWatchedPos,
   resolveWatchedLength,
   mergeHistoryMeta,
@@ -12,6 +13,17 @@ import {
   createPosStore,
 } from "../web/y/watched.js";
 import { libGet, libQuery, libPost, libAll } from "../web/y/locallib.js";
+
+{
+  const shown = new Set();
+  const videos = Array.from({length: 100}, (_, i) => ({id: String(i)}));
+  assert.equal(takeRelated(videos, "0", new Set()).length, 50);
+  assert.equal(takeRelated(videos.slice(0, 31), "0", shown).length, 30);
+  const more = takeRelated(videos.slice(15), "0", shown);
+  assert.deepEqual(more, videos.slice(31, 51));
+  assert.equal(shown.size, 50);
+  assert.deepEqual(takeRelated(videos.slice(51), "0", shown), []);
+}
 
 {
   const history = new Set(["imported", "partial", "live", "next", "boundary", "unknown"]);

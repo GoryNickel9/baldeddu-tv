@@ -1,6 +1,20 @@
 // Pure watched-state and position-cache helpers shared by the web UI and browser-local library.
 export const WATCHED_RATIO = 0.93;
 
+export const MAX_RELATED_VIDEOS = 50;
+
+// Count distinct videos after visibility filtering, across all pages of one watch view.
+export function takeRelated(videos, currentId, shown) {
+  const page = [];
+  for (const video of videos) {
+    if (shown.size >= MAX_RELATED_VIDEOS) break;
+    if (!video.id || video.id === currentId || shown.has(video.id)) continue;
+    shown.add(video.id);
+    page.push(video);
+  }
+  return page;
+}
+
 export function isWatchedPos(p) {
   if (!Array.isArray(p) || p.length < 2) return false;
   const t = +p[0] || 0;

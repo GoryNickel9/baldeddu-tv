@@ -78,7 +78,7 @@ class Playback(private val app: AppState) {
     /** "Play now" */
     fun playUpNext() { if (upNext == null) return; cancelUpNext(); next?.let(::goNext) }
     private fun goNext(n: Video) {
-        open(n, rest(n))
+        open(n, rest(n), keepList = round.any { it.id == n.id })
         if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(n.id)
     }
     /** "Up next" when there is no queue */
@@ -93,6 +93,37 @@ class Playback(private val app: AppState) {
     private var round by mutableStateOf<List<Video>>(emptyList())
     /** that list, for the watch page's list box: the videos already played in it stay there, above the one playing */
     val list: List<Video> get() = round
+    internal var savedListKey by mutableStateOf<String?>(null)
+        private set
+    internal val hasListPanel: Boolean
+        get() = queue.isNotEmpty() || if (savedListKey != null) round.isNotEmpty()
+            else round.size > 1 && round.any { it.id == video?.id }
+
+    internal fun selectSavedList(key: String, title: String, before: List<Video>, current: Video, after: List<Video>) {
+        savedListKey = key
+        listTitle = title
+        ownQueue = false
+        queue = after
+        round = before + current + after
+    }
+
+    private fun leaveSavedList() {
+        if (savedListKey == null) return
+        savedListKey = null
+        listTitle = ""
+        round = emptyList()
+        ownQueue = false
+        loopList = false
+    }
+
+    /** Remove membership and repeat order without interrupting the stream, even for the current video. */
+    internal fun removeSavedVideo(key: String, v: Video) {
+        if (savedListKey != key || round.none { it.id == v.id }) return
+        if (store.inList(key, v.id)) store.setInList(key, v, false)
+        round = round.filterNot { it.id == v.id }
+        unqueue(v)
+        if (round.isEmpty()) leaveSavedList()
+    }
     /** that list's name (a playlist's, a Mix's), "" when it has none: a queue made by hand, a list from a page */
     var listTitle by mutableStateOf("")
         private set
@@ -194,6 +225,7 @@ class Playback(private val app: AppState) {
     /** where the last check found the player: was the part played into, or jumped into */
     private var lastSponsorPos = -1L
     private var noticeJob: Job? = null
+    internal var sponsorEditor by mutableStateOf(SponsorEditor())
     private var sponsorActivity: Job? = null
 
     /** the button: past the part, or to the highlight */
@@ -332,7 +364,8 @@ class Playback(private val app: AppState) {
                     prefetched = true
                     next?.let { n -> if (!app.platform.metered() || queue.isNotEmpty() || music) Streams.prefetch(app.scope, n.id) }
                 }
-                sponsorCheck(s)
+                val reviewing = sponsorEditor.preview(player, s)
+                if (!reviewing) sponsorCheck(s)
                 // the audio language picked before (#355), once per video, when this one has it
                 val al = store.settings.value.audioLang
                 if (al.isNotEmpty() && audioLangFor != v.id && s.audioTracks.size > 1) {
@@ -354,14 +387,18 @@ class Playback(private val app: AppState) {
                 // playing again after an end (replayed, sought back, the player reopened it): the next end counts
                 // too; before, a video that had "ended" once never went on to the next one again (#186)
                 if (!s.ended && endHandled && (s.playing || s.buffering)) endHandled = false
-                if (s.ended && !endHandled) { endHandled = true; runCatching { onEnded() } }
+                if (s.ended && !endHandled) {
+                    endHandled = true
+                    if (!reviewing) runCatching { onEnded() }
+                }
             }
         }
     }
 
     /** [title]: the name of the list [newQueue] comes from (a new list takes it; null keeps the one going on);
      *  [before]: that list's videos ahead of [v], when it was picked from the middle of it */
-    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null, before: List<Video> = emptyList()) {
+    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null, before: List<Video> = emptyList(), keepList: Boolean = false) {
+        if (!keepList) leaveSavedList()
         openVideo(v, newQueue, startSec, asSong = false, title, before)
     }
 
@@ -378,14 +415,17 @@ class Playback(private val app: AppState) {
         lastTick = 0L
         // another video starts at its own speed; the same one again keeps the one picked for it
         if (picked?.id != v.id) picked = null
+        if (video?.id != v.id) sponsorEditor = SponsorEditor()
         video = v
         app.accountActivity.start(v, if (asSong || v.music) "music" else if (v.short) "shorts" else "video")
         // a queue made by hand (#59) keeps going when another video is opened on the way, and as it plays;
         // a playlist's list replaces it
-        val mine = ownQueue && !asSong && newQueue.all { n -> queue.any { it.id == n.id } }
+        if (asSong) leaveSavedList()
+        val mine = ownQueue && savedListKey == null && !asSong && newQueue.all { n -> queue.any { it.id == n.id } }
         queue = (if (mine && newQueue.isEmpty()) queue else newQueue).filter { it.id != v.id }
         ownQueue = mine && queue.isNotEmpty()
         when {
+            savedListKey != null -> Unit // selected explicitly, including the last or only item
             asSong -> { round = emptyList(); loopList = false; listTitle = "" }
             // going on through the same list keeps all of it; another list replaces it
             // the whole list, the videos ahead of this one too (picked from the middle of it, or its last one)
@@ -585,7 +625,7 @@ class Playback(private val app: AppState) {
             ?: list.firstOrNull { it.lang.substringBefore('-') == want }
             ?: list.firstOrNull { !it.auto } ?: list.firstOrNull()
 
-    fun retry() { video?.let { Streams.forget(it.id); open(it, queue) } }
+    fun retry() { video?.let { Streams.forget(it.id); open(it, queue, keepList = true) } }
 
     /** plays this and the next videos the [method] way ("" the usual order), from where this one is */
     fun playWith(method: String) {
@@ -593,7 +633,7 @@ class Playback(private val app: AppState) {
         YouTube.force = method
         Streams.clear()
         val v = video ?: return
-        open(v, queue, startSec = player.state.value.positionMs / 1000)
+        open(v, queue, startSec = player.state.value.positionMs / 1000, keepList = true)
     }
 
     private fun onEnded() {
@@ -657,11 +697,13 @@ class Playback(private val app: AppState) {
 
     /** close the video entirely */
     fun close() {
+        sponsorEditor = SponsorEditor()
         cancelUpNext()
         finishCurrent()
         job?.cancel()
         player.stop()
         video = null; stream = null; details = null; related = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
+        leaveSavedList()
         round = emptyList(); loopList = false; watchedLocked = false; unwatchedAtSec = null
         segments = emptyList(); skippable = null; justSkipped = null
         music = false; songs = emptyList(); songAt = 0; radio = false; abA = -1L; abB = -1L
@@ -685,9 +727,7 @@ class Playback(private val app: AppState) {
 
     /** the next video, whatever chapters are left in this one */
     fun nextVideo() {
-        val n = next ?: return
-        open(n, rest(n))
-        if (app.current is Screen.Watch) app.stack[app.stack.size - 1] = Screen.Watch(n.id)
+        next?.let(::goNext)
     }
 
     /** A speed adjustment belongs to the current player only. */
@@ -792,6 +832,7 @@ class Playback(private val app: AppState) {
     /** a video's ⋮ menu: right after the one playing (nothing playing: it plays now) */
     fun queueNext(v: Video) {
         if (video == null || music) { app.watch(v); return }
+        leaveSavedList()
         // the rest of the list this video was opened from is not a queue you made: yours starts here (#66)
         val mine = if (ownQueue) queue else emptyList()
         queue = listOf(v) + mine.filter { it.id != v.id }
@@ -800,6 +841,7 @@ class Playback(private val app: AppState) {
 
     fun queueAdd(v: Video) {
         if (video == null || music) { app.watch(v); return }
+        leaveSavedList()
         val mine = if (ownQueue) queue else emptyList()
         queue = if (mine.any { it.id == v.id }) mine else mine + v
         ownQueue = true
@@ -822,6 +864,7 @@ class Playback(private val app: AppState) {
 
     /** the queue made by hand, gone; the list this video came from isn't brought back */
     fun clearQueue() {
+        leaveSavedList()
         queue = emptyList()
         ownQueue = false
     }

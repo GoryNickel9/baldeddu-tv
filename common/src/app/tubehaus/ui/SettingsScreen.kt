@@ -75,7 +75,7 @@ val UNDER_PARTS = listOf(
     "description" to "Description",
 )
 
-const val VERSION = "1.0.15"
+const val VERSION = "1.0.16"
 
 /** Default YouTube markets for the offered UI languages. Mainland China is not a supported gl. */
 internal fun regionForLanguage(language: String): String = when (language) {

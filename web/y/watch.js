@@ -4,13 +4,14 @@ import { thumbSlot } from "./dearrow.js";
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
 import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
-import { WATCHED_RATIO, nextRelated } from "./watched.js";
+import { WATCHED_RATIO, nextRelated, MAX_RELATED_VIDEOS, takeRelated } from "./watched.js";
 import { loadPlaylist, plFill, plTotal, unseenFilter } from "./pages.js";
 import { capText, TV_DEVICE } from "./player.js";
 import { ShortPreloads, ShortLookahead, MAX_SHORTS_AHEAD } from "./shorts-preload.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
 import { recOn, recTick, recDoneOnHide } from "./homerec.js";
 import { videoAspect } from "./video-aspect.js";
+import { playingIndex, removeSavedRow, savedListKey } from "./playlist-edit.js";
 
 const W = {
   id: null, info: null, v: null,        // now playing
@@ -111,7 +112,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && rec
 // ---------------------------------------------------------------- next / previous
 function nextItem() {
   if (W.plWait) return null;    // not yet found in its list (placeInList): which one comes next isn't known yet
-  let at = W.plIndex;
+  let at = playingIndex(W);
   if (W.pl?.id === "QUEUE") {   // "Play next" or "Add to queue" may have changed the queue while this video played
     W.pl.videos = queue.get().map(normVideo);
     const i = W.pl.videos.findIndex((x) => x.id === W.id);
@@ -124,12 +125,13 @@ function nextItem() {
     let i;
     if (shuffle && p >= 0 && p !== at) i = p;   // "Play next" plays next, shuffled or not
     else if (shuffle) { const left = W.pl.videos.map((_, k) => k).filter((k) => k !== at && !W.watchedSession.has(W.pl.videos[k].id)); i = left.length ? left[Math.floor(Math.random() * left.length)] : -1; }
-    else i = at + 1;
+    else i = at < 0 && savedListKey(W.pl) ? W.plIndex : at + 1;
     // repeat: back to the first one at the list's real end, not while a long playlist has pages more (player.on.ended waits)
     if (i >= W.pl.videos.length && sessionStorage.getItem("yt.plloop") === W.pl.id && !W.pl.next) i = 0;
     if (i >= 0 && i < W.pl.videos.length) return { v: W.pl.videos[i], href: `/watch?v=${W.pl.videos[i].id}&list=${encodeURIComponent(W.pl.id)}&index=${i + 1}` };
     return null;
   }
+  if (savedListKey(W.pl)) return null; // the last item was removed
   const q = queue.get();
   if (q.length) {
     const i = q.findIndex((x) => x.id === W.id);
@@ -345,7 +347,7 @@ export async function watch(page, m, alive) {
         await placeInList(pl, id, index);   // a long playlist: up to this one and the next
         if (!alive()) return;
         const at = pl ? posIn(pl, id, index) : -1;
-        const i = (at >= 0 ? at : index) + 1;
+        const i = at < 0 && savedListKey(pl) ? index : (at >= 0 ? at : index) + 1;
         if (pl && i < pl.videos.length) {
           const href = `/watch?v=${pl.videos[i].id}&list=${encodeURIComponent(pl.id)}&index=${i + 1}`;
           const timer = setTimeout(() => { if (alive() && location.search.includes(`v=${id}`)) goWatch(href); }, 4000);
@@ -386,7 +388,7 @@ export async function watch(page, m, alive) {
       let shown = pl.videos.length;
       const place = () => {
         const i = posIn(pl, id, index);
-        W.plIndex = Math.max(0, i >= 0 ? i : Math.min(index, pl.videos.length - 1));
+        W.plIndex = Math.max(0, i >= 0 ? i : Math.min(index, savedListKey(pl) ? pl.videos.length : pl.videos.length - 1));
         return i;
       };
       // a long playlist (or a channel played as a list, #395): the video may be further in than the pages loaded, and the
@@ -569,6 +571,7 @@ function renderInfo(page, info) {
       mi("queue", "playlists", $t("현재 재생목록에 추가")),
       mi("watched", watched ? "replay" : "check", watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시")),
       settings.dearrow ? mi("da", "tune", "DeArrow") : "",
+      settings.sponsor && !incognito.on && !info.liveNow ? mi("sb", "skip", LANG === "it" ? "Segnala segmento a SponsorBlock" : "Submit segment to SponsorBlock") : "",
       mi("transcript", "notes", $t("스크립트 표시")),
       player.chapters.length ? mi("chapters", "sort", $t("챕터")) : "",
       mi("yt", "open", $t("YouTube 에서 열기")),
@@ -578,6 +581,7 @@ function renderInfo(page, info) {
       if (a === "queue") queue.add(v);
       if (a === "watched") await setWatched(v, !watched);
       if (a === "da") (await import("./dearrow-panel.js")).openDeArrow(v);
+      if (a === "sb") (await import("./sponsor-panel.js")).openSponsor(v);
       if (a === "transcript") openPanel("transcript");
       if (a === "chapters") openPanel("chapters");
       if (a === "yt") open(`https://www.youtube.com/watch?v=${v.id}`, "_blank", "noopener");
@@ -612,7 +616,8 @@ async function renderRelated(page, info, alive) {
   const videos = norm(info.recommendedVideos || []);
   const visible = await filter(videos);
   if (stale()) return;
-  W.related = visible.filter((v) => v.id !== id);
+  const shown = new Set();
+  W.related = takeRelated(visible, id, shown);
   player.next = nextItem()?.v || null;
   player.setIcons();
   if (player.mode === "mini") syncMiniBtns();
@@ -629,18 +634,18 @@ async function renderRelated(page, info, alive) {
   // the next pages as the list scrolls into view (most mixes and playlists come there); autoplay keeps to the first
   let tok = info.relatedContinuation;
   box.parentElement.querySelectorAll(":scope > .sentinel").forEach((s) => s.remove());
-  if (tok) infinite(box, async () => {
+  if (tok && shown.size < MAX_RELATED_VIDEOS) infinite(box, async () => {
     if (stale() || !alive()) return false;
     const r = await api(`/api/v1/videos/${id}/related?continuation=${encodeURIComponent(tok)}`, { ttl: 600000 });
     if (stale() || !alive()) return false;
     const more = norm(r.recommendedVideos || []);
-    const allowed = await filter(more);
+    const allowed = takeRelated(await filter(more), id, shown);
     if (stale() || !alive()) return false;
     const seen = new Set($$("[data-vid], [data-list]", box).map((x) => x.dataset.vid || x.dataset.list));
     box.insertAdjacentHTML("beforeend", relatedCards(more, r.recommendedLists || [], allowed, seen));
     fillProgress(box);
     tok = r.continuation;
-    return !!tok;
+    return !!tok && shown.size < MAX_RELATED_VIDEOS;
   });
 }
 
@@ -688,7 +693,7 @@ addEventListener("plmore", (e) => {
 });
 
 // "12/321" (the playing one's place, "–" before it's found), and the mini player's "list • 12/321"
-const plPos = (pl) => `${W.plWait ? "–" : W.plIndex + 1}/${plTotal(pl)}`;
+const plPos = (pl) => `${playingIndex(W) < 0 ? "–" : W.plIndex + 1}/${plTotal(pl)}`;
 const plLine = (pl) => `${pl.title} • ${plPos(pl)}`;
 // where a video is in a list: at the link's index when it's there (a list may have it twice), else where it first is
 const posIn = (pl, id, index) => pl.videos[index]?.id === id ? index : pl.videos.findIndex((x) => x.id === id);
@@ -706,23 +711,54 @@ async function placeInList(pl, id, index, step = () => { }) {
   await plFill(pl, (at >= 0 ? at : index) + 6);
   step();
 }
-function renderPlaylistPanel(page) {
+// A successful write from the panel, Save dialog or video menu updates the same playing list.
+addEventListener("playlistremove", ({ detail: { list, id } }) => {
+  if (!removeSavedRow(W, list, id)) return;
+  if (list === "likes" && W.id === id && W.vote === "likes") { W.vote = ""; showVote(); }
+  player.next = nextItem()?.v || null;
+  player.hasPrev = !!prevItem();
+  player.setIcons();
+  if (player.info?.videoId === W.id) player.mediaSession();
+  if (player.mode === "mini") {
+    mini().querySelector(".mp-a").textContent = plLine(W.pl);
+    syncMiniBtns();
+  }
+  const url = new URL(location.href);
+  if (url.searchParams.get("v") === W.id && url.searchParams.get("list") === W.pl.id) {
+    url.searchParams.set("index", W.plIndex + 1);
+    history.replaceState(history.state, "", url);
+    if ($(".w-plpanel")) renderPlaylistPanel(document, true);
+  }
+});
+
+function renderPlaylistPanel(page, editing = false) {
   const box = $(".w-plpanel", page);
   if (!W.pl) { box.innerHTML = ""; return; }
   // drawn again as more of it comes: folded stays folded, and the list stays where it was looked at
   const p = W.pl, folded = !!box.querySelector(".plp.folded"), was = box.querySelector(".plp-list");
-  const keep = was && box.dataset.ix === String(W.plIndex) ? was.scrollTop : null;
+  const keep = was && (editing || box.dataset.ix === String(W.plIndex)) ? was.scrollTop : null;
   box.dataset.ix = W.plWait ? "" : W.plIndex;
-  const cur = W.plWait ? -1 : W.plIndex;   // not found yet (placeInList): none marked
+  const cur = playingIndex(W);
+  const key = savedListKey(p);
+  const remove = key === "wl" ? $t("나중에 볼 동영상에서 삭제") : $t("재생목록에서 삭제");
   const loopOn = sessionStorage.getItem("yt.plloop") === p.id, shufOn = sessionStorage.getItem("yt.shuffle") === p.id;
   box.innerHTML = `<div class="plp${folded ? " folded" : ""}">
     <div class="plp-h"><div><b dir="auto">${esc(p.title)}</b><div class="s">${esc(p.author || "")} - ${plPos(p)}</div></div>
       <div class="plp-btns"><button class="lp ${loopOn ? "on" : ""}" title="${$t("재생목록 반복")}">${icon("loop")}</button><button class="sf ${shufOn ? "on" : ""}" title="${$t("셔플")}">${icon("shuffle")}</button>
       <button class="cl" title="${$t("접기")}">${icon("expand")}</button></div></div>
-    <div class="plp-list">${p.videos.map((v, i) => `<a class="plp-it ${i === cur ? "cur" : ""}" data-vid="${esc(v.id)}" data-da-length="${+v.len || 0}" data-da-channel="${esc(v.authorId || "")}" href="/watch?v=${esc(v.id)}&list=${encodeURIComponent(p.id)}&index=${i + 1}" data-nav>
+    <div class="plp-list">${p.videos.map((v, i) => `<div class="plp-row ${i === cur ? "cur" : ""}"><a class="plp-it ${i === cur ? "cur" : ""}" data-vid="${esc(v.id)}" data-da-length="${+v.len || 0}" data-da-channel="${esc(v.authorId || "")}" href="/watch?v=${esc(v.id)}&list=${encodeURIComponent(p.id)}&index=${i + 1}" data-nav>
       <span class="ix">${i === cur ? icon("play") : i + 1}</span>${thumbSlot(thumb(v.id, "mqdefault"), v.len ? `<span class="dur">${fmtTime(v.len)}</span>` : "")}
-      <span class="tx"><span class="t" dir="auto">${esc(v.title)}</span><span class="s" dir="auto">${esc(v.author)}</span></span></a>`).join("")}</div></div>`;
-  const on = box.querySelector(".plp-it.cur");
+      <span class="tx"><span class="t" dir="auto">${esc(v.title)}</span><span class="s" dir="auto">${esc(v.author)}</span></span></a>
+      ${key ? `<button type="button" class="plp-remove" data-index="${i}" title="${esc(remove)}" aria-label="${esc(remove + " · " + v.title)}">${icon("trash")}</button>` : ""}</div>`).join("") || `<div class="plp-empty">${$t("재생목록에 동영상이 없어요")}</div>`}</div></div>`;
+  const on = box.querySelector(".plp-row.cur");
+  if (key) box.querySelector(".plp-list").onclick = async (e) => {
+    const button = e.target.closest(".plp-remove");
+    if (!button || button.disabled || W.pl !== p) return;
+    const v = p.videos[+button.dataset.index];
+    button.disabled = true;
+    try { await setList(key, v, false); }
+    finally { button.disabled = false; }
+  };
   if (keep != null) box.querySelector(".plp-list").scrollTop = keep;
   else if (on) on.parentElement.scrollTop = on.offsetTop - on.parentElement.offsetTop - 40;
   box.querySelector(".lp").onclick = (e) => { const on = sessionStorage.getItem("yt.plloop") !== p.id; on ? sessionStorage.setItem("yt.plloop", p.id) : sessionStorage.removeItem("yt.plloop"); e.currentTarget.classList.toggle("on", on); player.next = nextItem()?.v || null; player.setIcons(); };

@@ -243,6 +243,7 @@ fun App(app: AppState) {
                     if (app.chaptersOpen) ChaptersSheet(app) { app.chaptersOpen = false }
                     if (app.casting.picking) CastDialog(app)
                     app.arrowVideo?.let { ArrowPanel(app, it) }
+                    if (app.playback.sponsorEditor.open) app.playback.video?.let { SponsorPanel(app, it) }
                     if (!android) {
                         app.whatsNew?.let { WhatsNewDialog(app, it) }
                         // first thing on opening (after the first-run pages), then once a month

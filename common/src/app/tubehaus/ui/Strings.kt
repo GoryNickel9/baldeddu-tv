@@ -19326,7 +19326,7 @@ private val IT by lazy { mapOf(
     "A frame people picked, straight from DeArrow's server" to "Un fotogramma scelto dalla comunità, direttamente dal server di DeArrow",
     "Show dislikes" to "Mostra il numero di Non mi piace",
     "An estimate from Return YouTube Dislike (returnyoutubedislikeapi.com), which is sent the video's ID" to "Stima di Return YouTube Dislike (returnyoutubedislikeapi.com), che riceve l’ID del video",
-    "Skips sponsors and other parts people marked inside videos (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video" to "Salta le sponsorizzazioni e le altre parti segnalate dalla comunità (sponsor.ajay.app). Vengono inviati solo 4 caratteri di un hash, senza trasmettere il video",
+    "Skips sponsors and other parts people marked inside videos (sponsor.ajay.app). Only 4 characters of a hash are sent, not the video" to "Per cercare i segmenti da saltare inviamo a SponsorBlock solo 4 caratteri dell’hash. Se confermi una segnalazione, inviamo l’ID completo del video.",
     "Switched on: skipped by itself. Off: a button offers to skip it." to "Se attivo, salta automaticamente. Altrimenti mostra un pulsante per saltare.",
     "Sponsor" to "Sponsor",
     "Self-promotion" to "Autopromozione",

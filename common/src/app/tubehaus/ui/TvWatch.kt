@@ -216,7 +216,10 @@ fun TvWatch(app: AppState) {
     }
     fun play(n: Video) {
         val qi = pb.queue.indexOfFirst { it.id == n.id }
-        app.watch(n, if (qi >= 0) pb.queue.drop(qi + 1) else emptyList())
+        if (qi >= 0 && pb.savedListKey != null) {
+            pb.open(n, pb.queue.drop(qi + 1), keepList = true)
+            app.stack[app.stack.lastIndex] = Screen.Watch(n.id)
+        } else app.watch(n, if (qi >= 0) pb.queue.drop(qi + 1) else emptyList())
         nextOpen = false; reveal()
     }
 
@@ -355,11 +358,17 @@ fun TvWatch(app: AppState) {
                         }
                         // into one of your playlists (or a new one)
                         TvRoundButton(Sym.LibraryAdd.outline, tr("Save to playlist")) { pickList = true }
+                        pb.savedListKey?.takeIf { pb.list.any { item -> item.id == v.id } }?.let { key ->
+                            TvRoundButton(Sym.Close.outline, tr("Remove from this list")) { pb.removeSavedVideo(key, v) }
+                        }
                         if (pickList) AppDirection { PlaylistPicker(v, app) { pickList = false } }
                     }
                     val token = pb.details?.commentsToken?.takeIf { !app.store.settings.value.hideComments }
                     if (token != null) TvRoundButton(Sym.Comment.outline, tr("Comments"), Modifier.focusRequester(commentsButton), on = comments) { settings = false; comments = !comments }
                     if (app.store.settings.value.dearrow && v != null) TvRoundButton(Sym.Tune.outline, "DeArrow") { app.arrowVideo = v }
+                    if (v != null && !v.live && app.store.settings.value.sponsor && !app.store.incognito.value) {
+                        TvRoundButton(Sym.SkipNext.outline, "SponsorBlock") { pb.sponsorEditor.show() }
+                    }
                     TvRoundButton(Sym.Settings.fill, tr("Settings"), Modifier.focusRequester(settingsFocus).onFocusChanged { settingsFocused = it.isFocused }, on = settings) { settings = !settings }
                     Spacer(Modifier.weight(1f))
                     // the channel: its page, and subscribing
@@ -385,7 +394,12 @@ fun TvWatch(app: AppState) {
                         ) {
                             items(upNext, key = { it.id }) { n ->
                                 androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) {
-                                    TvCard(n, app, Modifier.width(200.dp).let { if (n.id == upNext[0].id) it.focusRequester(nextFocus) else it }, onClick = { play(n) })
+                                    Column {
+                                        TvCard(n, app, Modifier.width(200.dp).let { if (n.id == upNext[0].id) it.focusRequester(nextFocus) else it }, onClick = { play(n) })
+                                        pb.savedListKey?.takeIf { pb.queue.any { item -> item.id == n.id } }?.let { key ->
+                                            TvPill(tr("Remove from this list"), false) { pb.removeSavedVideo(key, n) }
+                                        }
+                                    }
                                 }
                             }
                         }
