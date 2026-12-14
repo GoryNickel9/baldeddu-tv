@@ -175,6 +175,8 @@ def _tax_exclude(model, video):
     key = source["ids"].get(vid) or source.get("predicted", {}).get(vid)
     if key:
         return key in banned
+    if _topic_local(source.get("localRules"), video.get("title"), video.get("author")) in banned:
+        return True
     # Until classification, only use strong evidence. A music channel alone
     # should not suppress interviews or documentaries.
     title = video.get("title") or ""
@@ -194,7 +196,8 @@ def _tax_candidates(profile, ranked):
         vid = video["id"]
         if (not re.fullmatch(r"[a-zA-Z0-9_-]{11}", vid) or vid in src["ids"]
                 or vid in src.get("predicted", {}) or not video.get("title")
-                or _yt_kind(video) == "music"):
+                or _yt_kind(video) == "music"
+                or _topic_local(src.get("localRules"), video["title"], video.get("author"))):
             continue
         queue[vid] = [video["title"][:160], (video.get("author") or "")[:70]]
         if len(queue) >= 100:
@@ -258,6 +261,9 @@ def _tax_match(profile, video):
     vid = video["id"]
     key = src["ids"].get(vid) or src.get("predicted", {}).get(vid)
     confidence = 1.0
+    if not key and vid not in src["ids"]:
+        key = _topic_local(src.get("localRules"), video.get("title"), video.get("author"))
+        confidence = 0.9
     if not key and vid not in src["ids"] and model["seed"]:
         # For unseen candidates, use only correlations measured in the labeled
         # corpus. Never save an estimate as a confirmed classification.

@@ -145,6 +145,47 @@ class TaxonomyTests(unittest.TestCase):
             self.assertEqual(service.update(self.catalog,snap,None),0)
             self.assertEqual(self.catalog["short"]["predicted"],{})
 
+    def test_local_rules_abstain_on_conflict_and_duplicates(self):
+        s = self.s
+        rows = [(f"Scacchi finale {i}", "Club", "1") for i in range(6)]
+        self.assertFalse(s._topic_fit([rows[0]] * 10))
+        rules = s._topic_fit(rows)
+        self.assertEqual(s._topic_local(rules, "Scacchi finale", "Club"), "1")
+        self.assertIsNone(s._topic_local(rules, "Argomento ignoto", "Club"))
+        rules["w:finale"] = ["2", 7, 7]
+        self.assertIsNone(s._topic_local(rules, "Scacchi finale", "Club"))
+
+    def test_hybrid_ranking_and_history_limit(self):
+        self.enable()
+        s = self.s
+        self.catalog["preview"] = True
+        self.catalog["long"]["localRules"] = s._topic_fit(
+            [(f"Scacchi finale {i}", "Club", "1") for i in range(8)])
+        self.path.write_text(json.dumps(self.catalog))
+        profile = self.profile("long")
+        local = dict(id="x"*11, title="Scacchi finale", author="Club")
+        unknown = dict(id="y"*11, title="Qualcosa", author="Club")
+        self.assertGreater(s._tax_match(profile,local)[0],0)
+        s._tax_candidates(profile, [(1,local),(0,unknown)])
+        queue = json.loads(self.path.with_name("topics.queue.long.json").read_text())
+        self.assertEqual(list(queue),[unknown["id"]])
+        data = {x["id"]:[x["title"],x["author"]] for x in (local,unknown)}
+        snap = dict(owner="example",home=True,learn=True,authorized=True,
+                    history={"long":{}},hasHistory=True,candidates={"long":data})
+        with patch.object(service,"classify",return_value=[1]) as classify:
+            self.assertEqual(service.update(self.catalog,snap,None),1)
+            self.assertEqual(classify.call_args.args[0],[["Qualcosa","Club"]])
+            self.assertNotIn(local["id"], self.catalog["long"]["ids"])
+        self.catalog["long"]["predicted"].clear()
+        snap.update(long=list(data),history={"long":data},candidates={})
+        with patch.object(service,"classify",side_effect=RuntimeError("budget")) as classify:
+            self.assertEqual(service.update(self.catalog,snap,None),1)
+            self.assertEqual(classify.call_args.args[0],[["Qualcosa","Club"]])
+            self.assertEqual(self.catalog["long"]["ids"][local["id"]],"1")
+            self.assertNotIn(unknown["id"],self.catalog["long"]["ids"])
+        self.catalog["excluded"] = ["1"]
+        self.assertTrue(s._tax_exclude(s._tax_policy(self.catalog,"long"),local))
+
     def test_budget_and_minimisation(self):
         self.enable()
         with tempfile.TemporaryDirectory() as folder, patch.object(service.api,"request") as post:

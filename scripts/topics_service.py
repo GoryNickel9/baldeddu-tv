@@ -12,9 +12,11 @@ from zoneinfo import ZoneInfo
 if __package__:
     from .deepseek_full import api, RULES, sanitized
     from .topics_discovery import discover
+    from .topics_train import train, _topic_local
 else:
     from deepseek_full import api, RULES, sanitized
     from topics_discovery import discover
+    from topics_train import train, _topic_local
 
 MONTHLY = 5_000_000  # micro USD, both formats together
 BATCH = 50
@@ -116,7 +118,7 @@ def preview(data, snapshot, ledger, guard):
             if vid in cache or vid in lane["ids"] or not re.fullmatch(r"[a-zA-Z0-9_-]{11}", vid):
                 continue
             safe = sanitized(vid, row)
-            if safe[0]:
+            if safe[0] and not _topic_local(lane.get("localRules"), *safe):
                 todo[vid] = safe
             if len(todo) == BATCH:
                 break
@@ -162,23 +164,42 @@ def update(data, snapshot, ledger, guard=None, attempts=None):
                 count += 1
                 continue
             safe = sanitized(vid, history[vid][:2])
-            if safe[0]:
+            local = _topic_local(data[kind].get("localRules"), *safe)
+            if local:
+                cache[vid] = local
+                count += 1
+            elif safe[0]:
                 todo[vid] = safe
             if len(todo) == BATCH:
                 break
         if todo:
             if guard:
                 guard(kind, todo)
-            values = classify(list(todo.values()), data, ledger)
-            for vid, code in zip(todo, values, strict=True):
-                cache[vid] = str(code) if code else ""
-                count += 1
+            try:
+                values = classify(list(todo.values()), data, ledger)
+            except (RuntimeError, ValueError, OSError) as exc:
+                print("History classification deferred", type(exc).__name__)
+            else:
+                for vid, code in zip(todo, values, strict=True):
+                    cache[vid] = str(code) if code else ""
+                    count += 1
         def ask(prompt, payload):
             if guard:
                 guard(kind, history)
-            return completion(prompt+"\n"+api.encode(payload).decode(), ledger, MONTHLY, 2500)
+            try:
+                return completion(prompt+"\n"+api.encode(payload).decode(), ledger, MONTHLY, 2500)
+            except RuntimeError as exc:
+                # The guard above must still abort on revoked consent.
+                raise OSError("Remote discovery unavailable") from exc
 
-        count += discover(data, kind, history, ask, attempts=attempts)
+        try:
+            added = discover(data, kind, history, ask, attempts=attempts)
+        except (ValueError, OSError) as exc:
+            print("Discovery deferred", type(exc).__name__)
+        else:
+            count += added
+            if added and attempts is not None and data[kind].get("localRules"):
+                train(attempts.parent, data)
     return count + preview(data, snapshot, ledger, guard)
 
 
@@ -240,6 +261,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("user")
     parser.add_argument("--prepare", action="store_true")
+    parser.add_argument("--train", action="store_true")
     parser.add_argument("--publish", action="store_true")
     parser.add_argument("--tick", action="store_true")
     args = parser.parse_args()
@@ -257,6 +279,9 @@ def main():
     if data["owner"] != args.user:
         raise ValueError("Catalog belongs to another account")
     cmd = ["docker", "exec", "-i", "baldeddu-tv-server-1", "python3", "-B", "-c"]
+    if args.train:
+        train(Path.cwd(), data)
+        api.save(path, api.encode(data))
     if args.tick:
         def snapshot_now():
             if not Path("consent").is_file() or Path("consent").read_text().strip() != args.user:

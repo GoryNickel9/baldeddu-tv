@@ -4,7 +4,7 @@ Il catalogo va attivato per singolo account con i profili separati. La prima let
 
 ## Cosa determina il punteggio
 
-Il modello associa un video a una sottocategoria del catalogo. Il Raspberry calcola separatamente il punteggio della sottocategoria e quello della categoria madre.
+Il Raspberry consulta prima le classificazioni salvate. Per i contenuti sconosciuti cerca una sottocategoria con il modello locale. Se gli indizi sono insufficienti o discordanti, delega il caso a DeepSeek. Il Raspberry calcola separatamente il punteggio della sottocategoria e quello della categoria madre.
 
 1. La cronologia dà un contributo iniziale solo da tre video distinti in poi. Il valore è il minore tra 3 e 0,45 volte il logaritmo naturale di uno più il numero di video.
 2. Una nuova visione vale da −0,5 a +0,5 secondo il tempo visto e le reazioni. Rivedere lo stesso video sostituisce il segnale precedente. Il peso dei segnali recenti cala del 3% al giorno. Ogni profilo conserva al massimo 2.000 segnali.
@@ -13,13 +13,21 @@ Il modello associa un video a una sottocategoria del catalogo. Il Raspberry calc
 
 ## Attività del Raspberry
 
-Il servizio utente esegue un controllo ogni 15 minuti. Invia a DeepSeek solo i titoli e i nomi dei canali dei video nuovi in coda, con un indice temporaneo e la tassonomia condivisa. I titoli stessi possono rivelare interessi personali. La chiave resta sul Raspberry. La riproduzione non attende il modello.
+Il servizio utente esegue un controllo ogni 15 minuti. Invia a DeepSeek solo i titoli e i nomi dei canali dei casi ambigui e delle voci da riesaminare, con un indice temporaneo e la tassonomia condivisa. I titoli stessi possono rivelare interessi personali. La chiave resta sul Raspberry. La riproduzione non attende il modello.
 
 La coda conserva fino a 500 elementi per formato. Ogni esecuzione elabora al massimo 50 video e 50 Shorts. La risposta 0 indica un video non classificabile. Il servizio rilegge la cronologia prima di ogni invio. Richiede il consenso esplicito, la Home e l’apprendimento attivi, profili separati e almeno una voce idonea nella cronologia dello stesso account. Esclude Music. Se si svuota la cronologia il server sospende l’uso del catalogo. Le risposte valide entrano nella cache del formato e le nuove graduatorie le leggono dopo la pubblicazione. Se manca la connessione, rimane disponibile il catalogo precedente.
 
+## Classificazione locale
+
+Il Raspberry costruisce regole separate per video e Shorts dalle etichette del campione storico, escludendo gli ID attribuiti solo a YouTube Music. Le previsioni locali non diventano esempi di addestramento. Titoli e canali identici contano una volta. Si considerano parole, coppie di parole adiacenti, canali e coppie canale-parola. Una regola richiede almeno tre esempi concordi e il 75% di accordo. Per decidere servono più tipi di indizio, almeno una regola con quattro esempi e il 90% di accordo, e nessuna regola contraria. Il solo canale non basta.
+
+Il server usa subito la previsione locale per il filtro e per l’ordinamento, con peso tematico del 90%. Per i candidati ambigui continua a usare indizi attenuati in attesa del ciclo remoto. Il servizio ripete il controllo locale prima di inviare le voci in coda e prima di classificare la cronologia. Anche a budget esaurito può salvare le decisioni locali. La scoperta di nuovi argomenti resta affidata a DeepSeek.
+
+Copiare `server/parts/topic_local.py` e `scripts/topics_train.py` accanto a `topics_service.py` sul Raspberry. Nella cartella privata, con il timer sospeso e una copia del catalogo, eseguire `python3 topics_train.py --evaluate` per confrontare le previsioni con le etichette storiche in cinque gruppi disgiunti per titolo. Poi eseguire `python3 topics_service.py ACCOUNT --train --publish` e riattivare il timer. La scoperta di nuovi gruppi aggiorna le regole dai dati iniziali disponibili.
+
 ## Candidati ed esclusioni per account
 
-Il proprietario può autorizzare separatamente la classificazione dei suggerimenti. Con `preview: true` nel catalogo privato, il server accoda anche titoli e canali di video ancora da vedere nella Home, negli Shorts e nei correlati. Ogni coda conserva fino a 500 candidati per formato. Dopo 24 ore il servizio ignora le voci e il prossimo aggiornamento della coda le elimina. I dati dei correlati vengono filtrati dopo la lettura della cache condivisa.
+Il proprietario può autorizzare separatamente la classificazione dei suggerimenti. Con `preview: true` nel catalogo privato, il server accoda anche titoli e canali dei candidati ambigui ancora da vedere nella Home, negli Shorts e nei correlati. Ogni coda conserva fino a 500 candidati per formato. Dopo 24 ore il servizio ignora le voci e il prossimo aggiornamento della coda le elimina. I dati dei correlati vengono filtrati dopo la lettura della cache condivisa.
 
 Il servizio elabora prima la cronologia, poi fino a 50 candidati per formato ogni 15 minuti. Una prima visualizzazione della pagina può precedere la classificazione. Nel frattempo il server usa gli indizi locali. Le ultime 20.000 classificazioni preventive per formato restano nel catalogo privato. Un suggerimento da solo non modifica il profilo. Se il video entra in cronologia, il servizio riusa la classificazione. Quando il registro mensile raggiunge 4 USD, il servizio sospende le chiamate preventive per lasciare almeno 1 USD alle altre operazioni nel limite complessivo di 5 USD.
 
