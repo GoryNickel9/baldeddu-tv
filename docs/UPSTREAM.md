@@ -95,3 +95,42 @@ The combined suite passed 573 Python tests under Linux and 50 JavaScript tests. 
 Baldeddu TV 1.0.19 records the review of the 20 main commits through `c7777d78` with a history-only merge. The decisions above still apply, including the Music exclusions. The merge retains the fork's tree. The separate Android review ends at `274d1d5d`.
 
 The admin report and optional 24-hour capture now separate Android and browser playback by format and can isolate SABR events. The server helper counters still cover the whole service. An Android 15 emulator verified playback events with a local file. Live network performance requires measurements from updated clients.
+
+## 2026-12-14 — Server 2.10.0 and app development
+
+Compared Baldeddu TV 1.0.19 (`main` at `9b8dfb8e`) with [four main commits](https://github.com/biolend83/tubehaus/compare/c7777d78...010a1677) through `010a16779ef8a928e3b957e5b1d2cf02e5d258ba` and [four android-app commits](https://github.com/biolend83/tubehaus/compare/274d1d5d...ca91757c) through `ca91757c5c9b7813095602ee5776ff2dd14e668f`. Start the next comparison at these SHAs. [Server 2.10.0](https://github.com/biolend83/tubehaus/releases/tag/v2.10.0) is stable. The server notes link to app 2.10.0, but GitHub had no public app tag or release for it at review time. [App 2.9.0](https://github.com/biolend83/tubehaus/releases/tag/app-v2.9.0) remains the stable reference.
+
+### Approved and applied locally
+
+| Branch | SHA | Change and regression checks |
+| --- | --- | --- |
+| main | [10d897f5](https://github.com/biolend83/tubehaus/issues/513) | A mid-stream 403 on a URL expired or expiring within 30 seconds clears the video's caches without setting a six-hour SABR preference or refreshing the visitor. A missing player response delays further standard page requests for that video by 30 seconds. Tests cover true cut-offs, cached failures, the 500-entry limit and fast requests. |
+| main | [a6cca15d](https://github.com/biolend83/tubehaus/pull/515) | Keep spoken text between sound cues. Tests cover cue-only lines, mixed delimiters and speech. |
+| main | [ba959f05](https://github.com/biolend83/tubehaus/pull/510) | Back now reaches the fallback when the Tizen API is absent or throws. Simulated Tizen, webOS, Palm and browser tests cover exit and history navigation. Player keys keep their local behavior. |
+
+### Pending decisions
+
+| Branch | SHA | Recommendation and evidence |
+| --- | --- | --- |
+| android-app | [d6604d5e](https://github.com/biolend83/tubehaus/issues/512) | Keep per-channel RSS fallback and the local Italian, English and Korean date parser. All six Android SubscriptionFeedTest cases passed. Consider an English request only for unsupported locales after testing dates and translated titles. |
+| android-app | [a549b087](https://github.com/biolend83/tubehaus/commit/a549b087) | Defer the desktop-only 720p rendering option until CPU use and picture quality can be measured. No Android playback change. |
+
+### Existing behavior and release metadata
+
+Keep independent version numbers for main `010a1677` and android-app `b0bfcf7f`. The app commit updates release metadata. The iPad change in android-app `ca91757c` replaces a JVM call absent from the fork's playlist matching code. Keep the existing ID and overlap checks. No repeat port of #485 or #504. The previous exclusions and the deferred guest title lookup still apply. The maintainer discussed [separate recommendations](https://github.com/biolend83/tubehaus/issues/484) and [older Takeout records](https://github.com/biolend83/tubehaus/issues/464) without merging either change in these ranges.
+
+### Security and dependencies
+
+No new [TubeHaus advisory](https://github.com/biolend83/tubehaus/security/advisories) appeared. Dependabot alerts remain disabled on the fork. The safe-link test and four Python tests covering library access, age gates and SABR passed in the local working tree. The probes above used simulated inputs. No device or live playback tests ran.
+
+1. **Approved and applied locally on fork main based on `9b8dfb8e`.** [OkHttp 5.5.1](https://github.com/lysine-dev/okhttp/blob/parent-5.5.1/CHANGELOG.md#version-551) replaces 5.4.0 and blocks eight compromised eMudhra intermediates. Gradle resolved 5.5.1 for Android release and desktop runtime. Both use Okio 3.18.1. The Android library requires compile SDK 37, which [requires Android Gradle Plugin 9.1.1](https://developer.android.com/build/releases/about-agp#api-level-support). The build uses Gradle 9.3.1 and Kotlin 2.2.10. The minimum and target APIs remain 25 and 36.
+2. **Verify deployed images separately.** The server installs yt-dlp without a fixed version. [2026.12.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12) fixes YouTube extraction and changes live HLS selection. Check the installed version and test captions and live audio before updating. The previously tested Caddy 2.11.9 is above the [affected range through 2.11.4](https://github.com/advisories/GHSA-8qx7-j2v2-x6q5). Deployment versions remain unknown.
+
+### Validation after the four changes
+
+- Ubuntu with Python 3.12 and Caddy 2.11.9 passed 584 tests. The socket guard recorded zero external connection attempts. Node passed 67 tests, including audio selection and Shorts preloading. The strict localization check passed for 805 keys.
+- With a simulated 429 page, concurrent track requests and a retry at 29,999 ms made one fetch in total. The next request at 30,000 ms made a second fetch.
+- Android passed 213 unit tests, including TLS and account isolation. Gradle checked release dependencies and built the debug and instrumentation APKs. The debug APK contains the OkHttp certificate blocklist and reports minimum API 25 and target API 36. A separate OkHttp JVM check retrieved a byte range through a local HTTP proxy with status 206.
+- Windows passed 207 of 208 desktop tests. The previously reported Linux font symlink case still fails on Windows. The same compiled tests passed 208 of 208 under Ubuntu with JRE 21 and the matching Linux Skiko runtime. No physical TV, live YouTube playback or instrumented device tests ran.
+
+The four approved changes are local. The last review merge still ends at `c7777d78`. No new merge or deployment was authorized.

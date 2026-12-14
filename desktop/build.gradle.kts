@@ -42,7 +42,7 @@ dependencies {
     // QuickJS, the JavaScript engine SABR runs in (JsSabr)
     implementation("io.github.dokar3:quickjs-kt:1.0.5")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
-    implementation("com.squareup.okio:okio:3.10.2")
+    implementation("com.squareup.okio:okio:" + providers.gradleProperty("okio.version").get())
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
     implementation("net.java.dev.jna:jna:5.17.0")
     testImplementation("junit:junit:4.13.2")

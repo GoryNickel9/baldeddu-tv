@@ -125,7 +125,10 @@ window.__tvBack = back;
 // the first screen closes the app
 try { window.tizen?.tvinputdevice?.registerKeyBatch(["MediaPlayPause", "MediaPlay", "MediaPause", "MediaFastForward", "MediaRewind"]); } catch { }
 function tvExit() {
-  try { window.tizen?.application?.getCurrentApplication().exit(); return; } catch { }
+  try {
+    const app = window.tizen?.application?.getCurrentApplication();
+    if (app) { app.exit(); return; }
+  } catch { }
   if (window.webOSSystem || window.PalmSystem) { try { window.close(); } catch { } return; }
   // a plain browser driven by a remote (#421): close the tab where the browser lets a page do it (Firefox with
   // dom.allow_scripts_to_close_windows on, a kiosk or a tab a script opened); else leave for the page before TubeHaus

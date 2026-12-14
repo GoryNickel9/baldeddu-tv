@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
@@ -11,7 +10,7 @@ val okHttpVersion = providers.gradleProperty("okhttp.version").get()
 
 android {
     namespace = "app.tubehaus.android"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "cc.baldeddu.tv"
@@ -42,11 +41,11 @@ android {
     }
 
     // The shared code (engine, library, screens) is compiled into this module as plain sources.
-    sourceSets["main"].java.srcDirs("src/main/kotlin", "../common/src", "../common/jvm")
-    sourceSets["test"].java.srcDirs("src/test/kotlin", "../common/test")
-    sourceSets["main"].resources.srcDir("../server/lexicon")
+    sourceSets["main"].kotlin.directories.addAll(listOf("../common/src", "../common/jvm"))
+    sourceSets["test"].kotlin.directories.add("../common/test")
+    sourceSets["main"].resources.directories.add("../server/lexicon")
     // Pretendard, the type face of the web app 1.0 (one copy for every platform: common/fonts)
-    sourceSets["main"].assets.srcDirs("../common/fonts", "../common/ejs", "../common/sabr")
+    sourceSets["main"].assets.directories.addAll(listOf("../common/fonts", "../common/ejs", "../common/sabr"))
     // not common/sabr/lite: the sources sabr-lite.js is built from (and its node_modules)
     androidResources.ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!lite"
     // .ttf stored as is (the font, and one 3 KB file from a dependency): Android maps the font from the APK, where a
@@ -114,7 +113,7 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    implementation(platform("org.jetbrains.kotlin:kotlin-bom:2.2.0"))
+    implementation(platform("org.jetbrains.kotlin:kotlin-bom:2.2.10"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
@@ -135,6 +134,6 @@ dependencies {
     // QuickJS, the JavaScript engine SABR can run in without a WebView (JsSabr)
     implementation("io.github.dokar3:quickjs-kt:1.0.5")
     implementation("io.coil-kt.coil3:coil-compose:3.2.0")
-    implementation("com.squareup.okio:okio:3.10.2")
+    implementation("com.squareup.okio:okio:" + providers.gradleProperty("okio.version").get())
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
 }

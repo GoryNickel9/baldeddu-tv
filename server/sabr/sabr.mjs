@@ -23,7 +23,7 @@
 import { USER_AGENT, SabrStream, buildSabrFormat } from "./vendor.mjs";
 import { makeJsdomMinter } from "./botguard.mjs";
 import vm from "node:vm";
-import { playerOptions, fetchPlayer } from "./player-options.mjs";
+import { playerOptions, fetchPlayer, MissingPlayerResponse } from "./player-options.mjs";
 
 const PORT = +(Deno.env.get("HT_SABR_PORT") || 3033);
 const DIR = (Deno.env.get("HT_SABR_DIR") || "/tmp/tubehaus-sabr").replace(/\/+$/, "");
@@ -226,7 +226,7 @@ async function prepare(vid, hl = "en", gl = "US") {
     learn(html);
     const cfg = (k) => (html.match(new RegExp(`"${k}":"([^"]+)"`)) || [])[1];
     const m = html.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});(?:var|<\/script)/s);
-    if (!m) throw Object.assign(new Error("no player answer on the watch page"), { code: 502 });
+    if (!m) throw new MissingPlayerResponse(r.status);
     const d = JSON.parse(m[1]);
     const ps = d.playabilityStatus || {};
     const sd = d.streamingData || {};

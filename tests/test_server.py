@@ -167,10 +167,51 @@ class AgeGateAndSabrFallback(unittest.TestCase):
         ts._sabr_prefer["IltsOcCj1Ak"] = time.time() - 1             # expires
         self.assertFalse(ts.sabr_preferred("IltsOcCj1Ak"))
 
+    def test_expired_urls_refresh_only_that_video_without_switching_or_rerolling(self):
+        vid = "dQw4w9WgXcQ"
+        key = "/api/v1/videos/" + vid + "?hl=it"
+        now = 1_800_000_000
+        url = "https://rr1.googlevideo.com/videoplayback?id=o-old&itag=140&expire="
+        with patch.object(ts.time, "time", return_value=now), patch.object(ts.threading, "Thread") as thread, \
+                patch.multiple(ts, _gv_ids={}, _sabr_prefer={}, vid_cache={}, hls_cache={}, eng_futs={}):
+            ts.gv_remember(vid, "VISIONOS", [{"url": url}])
+            for offset in (-3600, 0, 30):
+                ts.vid_cache.update({key: 1, "other": 2})
+                ts.hls_cache.update({(vid, "it"): 1, ("other", "it"): 2})
+                ts.eng_futs.update({(vid,): 1, ("other",): 2})
+                self.assertEqual(ts.gv_cut_off(url + str(now + offset), "bytes=900-"), vid)
+                self.assertFalse(ts.sabr_preferred(vid))
+                for cache in (ts.vid_cache, ts.hls_cache, ts.eng_futs):
+                    self.assertEqual(list(cache.values()), [2])
+            ts._sabr_prefer[vid] = now + 60
+            ts.gv_cut_off(url + str(now), "bytes=900-")
+            self.assertEqual(ts._sabr_prefer[vid], now + 60)
+            thread.assert_not_called()
+
+    def test_unexpired_or_unknown_expiry_still_allows_sabr(self):
+        vid = "dQw4w9WgXcQ"
+        url = "https://rr1.googlevideo.com/videoplayback?id=o-current&expire="
+        with patch.object(ts.threading, "Thread"), patch.multiple(
+                ts, _gv_ids={}, _sabr_prefer={}, vid_cache={}, hls_cache={}, eng_futs={}):
+            ts.gv_remember(vid, "VISIONOS", [{"url": url}])
+            for expiry in ("invalid", "0", str(int(time.time()) + 3600)):
+                ts._sabr_prefer.clear()
+                ts.gv_cut_off(url + expiry, "bytes=900-")
+                self.assertTrue(ts.sabr_preferred(vid))
+
     def test_sabr_streams_are_not_switched(self):
         url = "https://rr1---sn-x.googlevideo.com/videoplayback?id=o-sabr"
         ts.gv_remember("GCvt9C4FLgA", "WEB_SABR", [{"url": url}])
         self.assertIsNone(ts.gv_cut_off(url, "bytes=9-"))
+
+
+class LiveCaptionCues(unittest.TestCase):
+    def test_only_sound_cues_are_discarded(self):
+        for text in ("[applause]", "(sigh) [cheers]", "（拍手）", "【笑声】", "♪ intro ♪", " *cough*  *cough* "):
+            self.assertIsNotNone(ts.CC_TAG.fullmatch(text), text)
+        for text in ("[applause] Benvenuti [cheers]", "(sigh) Ciao (laughs)", "♪ intro ♪ Parole ♪",
+                     "*cough* Grazie *cheers*", "【拍手】ciao（拍手）", "[testo)"):
+            self.assertIsNone(ts.CC_TAG.fullmatch(text), text)
 
 
 class GooglevideoPool(unittest.TestCase):

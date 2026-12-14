@@ -123,7 +123,8 @@ python3 -m unittest discover -s tests
 
 ### Android and Android TV
 
-Use JDK 21 and Android SDK 36. On Windows, replace `./gradlew` with `.\gradlew.bat`.
+Use JDK 21 and Android SDK Platform 37.0. OkHttp 5.5.1 requires this compile SDK.
+The app still targets API 36 and supports devices from API 25. On Windows, replace `./gradlew` with `.\gradlew.bat`.
 
 ```sh
 ./gradlew :android:testDebugUnitTest :android:assembleDebug

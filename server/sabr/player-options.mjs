@@ -1,8 +1,18 @@
 // The standard page is always available as a fallback. Only cache public player
 // metadata, never a user's identity, cookies or the answer to a video request.
 const HOUR = 3600_000;
+const WATCH_RETRY_MS = 30_000;
+const MAX_WATCH_FAILURES = 500;
+
+export class MissingPlayerResponse extends Error {
+  constructor(status) {
+    super(`no player answer on the watch page (${status})`);
+    this.code = 502;
+  }
+}
 
 export function playerOptions({ warm, request, clock = Date.now }) {
+  const watchFailures = new Map();
   let preload = false, rapid = false, metadata, next = 0, pending;
   const counts = { warmed: 0, warmErrors: 0, fast: 0, fallback: 0, standard: 0 };
   function learn(html) {
@@ -38,8 +48,22 @@ export function playerOptions({ warm, request, clock = Date.now }) {
       counts.fallback++;
       if (metadata === config) metadata = undefined;
     }
+    // Audio and video can retry the same blocked page. Keep fast requests independent.
+    const failure = watchFailures.get(vid);
+    if (failure) {
+      if (clock() < failure.retryAt) throw failure.error;
+      watchFailures.delete(vid);
+    }
     counts.standard++;
-    return standard(learn);
+    try {
+      return await standard(learn);
+    } catch (error) {
+      if (error instanceof MissingPlayerResponse) {
+        watchFailures.set(vid, { error, retryAt: clock() + WATCH_RETRY_MS });
+        if (watchFailures.size > MAX_WATCH_FAILURES) watchFailures.delete(watchFailures.keys().next().value);
+      }
+      throw error;
+    }
   }
   return { configure, prepare, settled: () => pending };
 }

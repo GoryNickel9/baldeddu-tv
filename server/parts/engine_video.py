@@ -166,6 +166,7 @@ def age_gated(reason):
 # videos whose plain (VISIONOS, ...) streams YouTube cut off part way (a 403 past the start of the file): SABR for
 # them for a while, whatever HT_SABR says. The stream addresses' id= is how a 403 is traced back to its video.
 SABR_PREFER_TTL = 6 * 3600
+GV_EXPIRY_MARGIN = 30  # seconds of clock skew between the server and googlevideo
 _sabr_prefer = {}      # video id -> until
 _gv_ids = {}           # googlevideo id= -> (video id, client, ts)
 _gv_lk = threading.Lock()
@@ -193,19 +194,24 @@ def sabr_preferred(vid):
 
 
 def gv_cut_off(url, rng):
-    """a plain stream answered 403 past its start: SABR for that video from now on (for a while), and its cached
-    answer dropped, so the player's reload (it reopens once at the same time on a 403) gets SABR addresses"""
+    """Drop stale addresses on a mid-stream 403. Only prefer SABR if the address hasn't expired."""
     m = re.match(r"bytes=(\d+)", rng or "")
     if SABR == "0" or not m or int(m.group(1)) == 0:
         return None          # the whole stream refused: an expired or wrong-address URL, which a reload fixes as it is
     gid = _qarg(url, "id")
+    now = time.time()
+    try:
+        expired = 0 < int(_qarg(url, "expire") or 0) <= now + GV_EXPIRY_MARGIN
+    except ValueError:
+        expired = False
     with _gv_lk:
         hit = _gv_ids.get(gid)
         if not hit or hit[1] == "WEB_SABR":
             return None
         vid = hit[0]
-        fresh = vid not in _sabr_prefer
-        _sabr_prefer[vid] = time.time() + SABR_PREFER_TTL
+        fresh = not expired and vid not in _sabr_prefer
+        if not expired:
+            _sabr_prefer[vid] = now + SABR_PREFER_TTL
         if len(_sabr_prefer) > 2000:
             for k in sorted(_sabr_prefer, key=_sabr_prefer.get)[:500]:
                 del _sabr_prefer[k]
@@ -218,7 +224,9 @@ def gv_cut_off(url, rng):
     with eng_futs_lk:
         for k in [k for k in eng_futs if k[0] == vid]:
             eng_futs.pop(k, None)
-    if fresh:
+    if expired:
+        log("engine", "video %s: %s address expired, refresh on reload" % (vid, hit[1]), every=0)
+    elif fresh:
         log("engine", "video %s: %s stream cut off at %s, SABR from now on" % (vid, hit[1], m.group(1)), every=0)
         # the cut-off came with the visitor identity (2026-12-13: a short one in one of YouTube's trials, fexp 52227522;
         # a fresh one from the home page streams whole): a new identity for the next videos (at most twice in 6 h)
