@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baldeddu TV · Prova DeepSeek · 14 dicembre 2026</title>
+<style>
+*{box-sizing:border-box}body{background:#10141d;color:#eef3ff;margin:0;font:16px/1.5 system-ui,sans-serif}
+main{width:min(1100px,93%);margin:38px auto}header,b,output{color:#7ee1cb}header{font-weight:700;font-size:13px;letter-spacing:.08em}
+h1{font-size:clamp(28px,5vw,46px);margin:8px 0;letter-spacing:-.04em}h2{font-size:18px;margin:0 0 12px}
+p,small,aside{color:#bdc9df}small{display:block}aside{padding:16px;border-left:3px solid #ffc783;background:#1a2030}
+nav,section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;align-items:start}
+nav{margin:24px 0 10px}input,select,button,article{background:#1b2232;color:inherit;border:1px solid #344057;border-radius:12px;padding:12px;font:inherit;width:100%;min-width:0}
+article{padding:18px;overflow-wrap:anywhere}button,select,summary{cursor:pointer}summary{padding:9px 0}
+summary:hover,button:hover{color:#7ee1cb}details{border-top:1px solid #344057}b{float:right;padding-left:8px;font-variant-numeric:tabular-nums}
+ol{list-style:none;padding:0;margin:0}li{padding:10px 0 12px 12px;border-left:2px solid #547f86;margin:7px 0}
+output{display:block;margin-bottom:16px}strong{color:#fff}input:focus,select:focus,button:focus{outline:2px solid #7ee1cb}
+</style>
+<main><header>BALDEDDU TV · PROVA DEEPSEEK · 14 DICEMBRE 2026</header>
+<h1>@classified@ video classificati su @n@</h1>
+<p>DeepSeek ha assegnato l’@percent@% del campione a un tema. Restano <strong>@unknown@ video da verificare</strong>. La copertura indica quanti video hanno ricevuto una classificazione. Per misurare l’accuratezza serve una verifica umana.</p>
+<aside><strong>@cats@ categorie e @subs@ sottocategorie</strong>, di cui @empty@ senza video. Prova a cercare “chess” per vedere gli scacchi distribuiti fra giochi da tavolo e rompicapi. Queste proposte non cambiano la Home.</aside>
+<details><summary>Campione, privacy e costo</summary>
+<p>Campione casuale riproducibile di @n@ video di @authors@ canali, fra quelli con titolo e canale disponibili. Esclusi gli Shorts e le aperture da YouTube Music riconosciuti dal server. I dati importati possono avere indicazioni incomplete. Il numero accanto al canale identifica la posizione nel campione casuale.</p>
+<p>Il Raspberry ha inviato a DeepSeek Flash titolo e canale per costruire la tassonomia e classificare dieci lotti. Nessuna descrizione o metrica di visione. Conserva il report in privato.</p>
+<p>@input@ token in ingresso, di cui @hit@ in cache, e @output@ in uscita. Stima alla tariffa fuori punta del 14 dicembre 2026 per le 11 richieste della prova, <strong>@price@ USD</strong>. L’importo fatturato dipende dal fornitore.</p></details>
+<nav><select aria-label="Categoria"><option value="">Tutte le categorie</option>@nav@</select>
+<input type="search" aria-label="Cerca" placeholder="Titolo, canale o argomento"><button>Solo da verificare</button></nav>
+<output aria-live="polite"></output><section>@sections@</section></main>
+<script>
+const select=document.querySelector('select'),input=document.querySelector('input'),button=document.querySelector('button');
+function filter(){
+ const q=input.value.toLowerCase().trim();let total=0;
+ for(const a of document.querySelectorAll('article')){
+  let shown=0;const enabled=!select.value||a.dataset.id===select.value;
+  for(const d of a.querySelectorAll('details')){
+   const whole=[a.querySelector('h2'),d.querySelector('summary')].some(e=>e.firstChild.textContent.toLowerCase().includes(q));
+   let n=0;
+   for(const li of d.querySelectorAll('li')){
+    li.hidden=!(enabled&&(whole||li.textContent.toLowerCase().includes(q)));
+    if(!li.hidden)n++;
+   }
+   d.hidden=!enabled||(!n&&!whole);d.open=!d.hidden&&(!!q||d.dataset.code==='0'&&!!select.value);
+   d.querySelector('b').textContent=n;shown+=n;
+  }
+  a.hidden=!enabled||!a.querySelector('details:not([hidden])');a.querySelector('b').textContent=shown;total+=shown;
+ }
+ document.querySelector('output').textContent=total+' video su @n@';
+ button.textContent=select.selectedIndex===select.length-1?'Torna a tutte le categorie':'Solo da verificare';
+}
+button.onclick=()=>{select.selectedIndex=select.selectedIndex===select.length-1?0:select.length-1;input.value='';filter()};
+input.oninput=select.onchange=filter;filter();
+</script></html>
