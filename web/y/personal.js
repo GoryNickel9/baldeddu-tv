@@ -104,6 +104,8 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
   };
   function topics() {
     setText("[data-panel=topics] [data-summary]", "Home " + model.choices.long.length + " · Shorts " + model.choices.short.length);
+    const level = n => n === 0 ? tr("Da confermare", "Unconfirmed")
+      : n < 3 ? tr("Occasionale", "Occasional") : n < 6 ? tr("Emergente", "Emerging") : tr("Consolidato", "Established");
     const filtered = model.choices[kind.value].filter((x) => x.word.includes(term.value.trim().toLowerCase()));
     const size = 6;
     if (offset >= filtered.length) offset = Math.max(0, offset - size);
@@ -115,7 +117,7 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
             x,
             i,
           ) => `<div data-idx="${i}" style="${css};justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)">
-     <span class="sx-tx" style="overflow-wrap:anywhere"><b>${escape(x.word)}</b><small>${x.paused ? tr("In pausa", "Paused") : pretty(x.score) + (x.edited ? tr(" · modificato", " · edited") : "")}</small></span>
+     <span class="sx-tx" style="overflow-wrap:anywhere"><b>${escape(x.word)}</b><small>${x.paused ? tr("In pausa", "Paused") : pretty(x.score) + (x.edited ? tr(" · modificato", " · edited") : Number.isInteger(x.support) ? " · " + level(x.support) : "")}</small></span>
      <div style="${css};gap:5px">${x.paused ? btn("resume", tr("Riprendi", "Resume")) : btn("less", "−") + btn("more", "+") + btn("pause", tr("Pausa", "Pause"))}${btn("remove", tr("Elimina", "Delete"))}</div></div>`,
         )
         .join("") || `<p class="sx-note">${tr("Nessuna corrispondenza", "No match")}</p>`;

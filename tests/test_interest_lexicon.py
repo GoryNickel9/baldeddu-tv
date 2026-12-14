@@ -16,14 +16,14 @@ class InterestLexicon(unittest.TestCase):
                        cwd=root, check=True)
 
     def test_regular_irregular_and_pronominal_forms(self):
-        for word in ("#Parleremmo!", "avrei voluto", "fossimo andati", "ho saputo", "dimmelo",
+        for word in ("analizziamo", "analizzarlo", "analizzeranno", "#Parleremmo!", "avrei voluto", "fossimo andati", "ho saputo", "dimmelo",
                      "guardandolo", "iscrivetevi", "iscriversi", "capiscilo", "usciranno",
                      "AMICHE", "mio figlio", "figlie", "papà", "took", "taken", "thinking", "my friends"):
             with self.subTest(word=word):
                 self.assertTrue(self.s._rec_generic_interest(word))
 
     def test_preserve_specific_topics(self):
-        for topic in ("amici di scuola", "partita", "cooking", "robotica", "la fisica del volo",
+        for topic in ("analisi", "amici di scuola", "partita", "cooking", "robotica", "la fisica del volo",
                       "cambiamento climatico", "amicus", "intelligenza artificiale"):
             with self.subTest(topic=topic):
                 self.assertFalse(self.s._rec_generic_interest(topic))

@@ -24,6 +24,8 @@ def _format_record(d, x, now):
     target[PERSONAL_SCOPE] = d.get(PERSONAL_SCOPE, {})
     _rec_apply(target, x, now)
     _rec_trim(target)
+    if x["kind"] == "long":
+        lane["topicVideos"] = target["topicVideos"]
     if x["kind"] == "short":
         lane["shortSkips"] = target.get("shortSkips", {})
     for k in ("ch", "kw", "names"):
@@ -38,7 +40,10 @@ def _format_for(d, kind, now=None):
         # view, since the same raw scores are still needed by Shorts.
         if kind == "long" and d.get("kw"):
             accept = _rec_video_filter(d)
-            return dict(d, kw={k: v for k, v in d["kw"].items() if accept(k)})
+            visible = {k: v for k, v in d["kw"].items() if accept(k)}
+            confirmed = {w: score for w, score in visible.items() if len(_topic_support(d, w)) >= _TOPIC_MIN}
+            return dict(d, kw=visible, query_kw=confirmed,
+                        unconfirmed={w for w, score in visible.items() if score > 0 and w not in confirmed})
         return d
     if not d.get("learn"):
         return dict(d, ch={}, kw={}, seeds=[])
@@ -57,6 +62,10 @@ def _format_for(d, kind, now=None):
         result[table] = scores
     # Imported title words are for local scoring only, never automatic search strings.
     result["query_kw"] = lane["kw"]
+    if kind == "long":
+        result["topicVideos"] = lane.get("topicVideos", {})
+        result["query_kw"] = {w: score for w, score in lane["kw"].items()
+                              if len(_topic_support(result, w)) >= _TOPIC_MIN}
     if kind == "long" and "long_feeds" in prior:
         # A channel can be popular entirely for Shorts. Use observed normal uploads
         # for discovery, without removing that channel from the ranked feed.
@@ -66,6 +75,13 @@ def _format_for(d, kind, now=None):
     elif kind == "short":
         result["live_ch"] = lane["ch"]
     _personal_project(d, result, kind)
+    if kind == "long":
+        # Old aggregate scores cannot prove distinct views. Preserve them in
+        # settings, but keep unconfirmed automatic boosts out of ranking.
+        result["unconfirmed"] = {w for w, score in lane["kw"].items()
+                                 if score > 0 and w not in result["query_kw"]
+                                 and w not in result["_personal"]["topics"]
+                                 and prior.get("long", {}).get("kw", {}).get(w, 0) * fade < 0.05}
     result.pop(FORMAT_KEY, None)
     return result
 

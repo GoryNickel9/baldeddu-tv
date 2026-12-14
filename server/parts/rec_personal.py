@@ -255,13 +255,15 @@ def _personal_state(d):
     stats = _personal_metrics(d)
     choices = {}
     for kind in ("long", "short"):
-        kw = _format_for(d, kind)["kw"]
+        profile = _format_for(d, kind)
+        kw = profile["kw"]
         manual = p.get(kind, {})
         keys = list(manual) + sorted(
             (k for k in kw if k not in manual and not k.startswith("genre:")), key=lambda k: -kw[k]
         )
         choices[kind] = [
-            dict(word=w, score=round(kw.get(w, 0), 2), paused=manual.get(w, 0) is None, edited=w in manual)
+            dict(word=w, score=round(kw.get(w, 0), 2), paused=manual.get(w, 0) is None, edited=w in manual,
+                 **({"support": len(_topic_support(profile, w))} if kind == "long" and w not in manual and kw[w] > 0 else {}))
             for w in keys
             if len(w) <= 40
         ]
@@ -308,6 +310,9 @@ def _personal_action(d, b):
             if op == "remove":
                 split = d[FORMAT_KEY]
                 split[kind]["kw"].pop(word, None)
+                if kind == "long":
+                    split[kind].get("topicVideos", {}).pop(word, None)
+                    d.get("topicVideos", {}).pop(word, None)
                 split.get("history", {}).get(kind, {}).get("kw", {}).pop(word, None)
                 # Future signals and reimported history must respect this exclusion.
                 removed = p.setdefault("removed_" + kind, [])
@@ -375,7 +380,8 @@ def _personal_score(d, v, score, now, *, terms=None):
         accept = _rec_video_filter(d) if kind == "long" else None
         terms = list(dict.fromkeys(_sh_tokens(title, v.get("tags", ()), accept=accept)
                                   + _rec_words(title, accept=accept)))
-    important = sorted((w for w in terms if d["kw"].get(w, 0) > 0), key=lambda w: -d["kw"][w])
+    important = sorted((w for w in terms if w not in d.get("unconfirmed", ()) and d["kw"].get(w, 0) > 0),
+                       key=lambda w: -d["kw"][w])
     flat = " " + " ".join(re.findall(r"[\w+#]+", title.casefold())) + " "
     for term, value in p["topics"].items():
         if value is None:

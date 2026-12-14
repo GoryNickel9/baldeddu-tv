@@ -896,8 +896,8 @@ class RecProfile(unittest.TestCase):
         d = ts._sh_load()
         self.assertEqual(d["ch"][self.CAT], 1.0)
         self.assertEqual(d["names"][self.CAT], "Cat")
-        self.assertEqual(d["kw"]["pasta"], 0.5)                    # a tag: half, as for Shorts
-        self.assertAlmostEqual(d["kw"]["cooking"], 0.2)            # a word of the title: less
+        self.assertEqual(d["kw"]["pasta"], 0.2)                    # title takes precedence over a duplicate tag
+        self.assertAlmostEqual(d["kw"]["cooking"], 0.2)            # title word
         self.assertNotIn("at", d["kw"])
         self.assertEqual((d["seen"], d["seeds"]), ({}, []))        # what counts as watched is the library's
 
@@ -1012,7 +1012,7 @@ class RecProfile(unittest.TestCase):
         self.assertEqual(ts.shorts_signal(self.short(title={"a": 1}, keywords=junk, genre=""))[0], 200)
         self.assertEqual(ts._sh_load()["kw"], {"cats": 0.5})
         self.assertEqual(self.long(title=["Cooking pasta"], keywords=junk)[1]["applied"], 1)
-        self.assertEqual(ts._sh_load()["kw"], {"cats": 1.0})
+        self.assertEqual(ts._sh_load()["kw"], {"cats": 0.6})
 
     def test_reset_keeps_the_switches(self):
         self.switch(home=True)
@@ -1598,6 +1598,8 @@ class SearchWarm(unittest.TestCase):
 
 
 class HomeEndpoint(unittest.TestCase):
+    PASTA_SUPPORT = {"pasta": [c * 24 for c in "abc"]}
+
     """#267: GET /yt/home, only with both switches on; a slow pool doesn't hold Home up."""
     SUB = "UC" + "s" * 22
     HELPERS = ("_home_rel", "_home_chan", "_home_search", "_home_trend")
@@ -1674,7 +1676,7 @@ class HomeEndpoint(unittest.TestCase):
         self.assertIn("htr:US:", ts.sh_cand)
 
     def test_device_settings_leave_pools_out(self):
-        ts.jsave(ts.SHORTS, dict(ts._sh_load(), ch={"UC" + "l" * 22: 5.0}, kw={"pasta": 3.0}))
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), ch={"UC" + "l" * 22: 5.0}, kw={"pasta": 3.0}, topicVideos=self.PASTA_SUPPORT))
         code, r = ts.home_next({})
         self.assertEqual(code, 200)
         self.assertTrue(r["personal"])
@@ -1686,7 +1688,7 @@ class HomeEndpoint(unittest.TestCase):
         self.assertEqual({c[0] for c in self.calls}, {"chan", "kw"})
 
     def test_parameters_are_checked(self):
-        ts.jsave(ts.SHORTS, dict(ts._sh_load(), kw={"pasta": 3.0}))
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), kw={"pasta": 3.0}, topicVideos=self.PASTA_SUPPORT))
         # n is for the rest (the week's uploads all come): five of them, and plenty that's popular
         ts.yt_feed["items"][self.SUB] = ts.yt_feed["items"][self.SUB][:5]
         trend = [{"videoId": "trend%06d" % i, "title": "T", "authorId": "UC%022d" % i, "lengthSeconds": 600}
@@ -1730,13 +1732,13 @@ class HomeEndpoint(unittest.TestCase):
         self.assertEqual(list(ts.home_tired), ["/other/3", "/other/4", ts.SHORTS])   # the oldest went
 
     def test_items_have_what_the_page_reads(self):
-        ts.jsave(ts.SHORTS, dict(ts._sh_load(), kw={"pasta": 3.0}))
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), kw={"pasta": 3.0}, topicVideos=self.PASTA_SUPPORT))
         items = ts.home_next({"n": "200"})[1]["items"]
         sub = next(v for v in items if v["src"] == "sub")
         self.assertEqual(set(sub), {"id", "title", "author", "authorId", "len", "views", "published", "src", "why"})
         self.assertEqual((sub["len"], sub["views"], sub["why"]), (600, 10, "sub"))
         found = next(v for v in items if v["src"] == "kw")
-        self.assertEqual(found["tags"], ["pasta"])
+        self.assertNotIn("tags", found)
         self.assertEqual(found["authorThumbnails"], [{"url": "/ggpht/x"}])
         self.assertTrue(found["authorVerified"])
         self.assertEqual((found["publishedText"], found["viewCountText"], found["published"]), ("1 day ago", "5 views", 1))
@@ -1751,12 +1753,12 @@ class HomeEndpoint(unittest.TestCase):
 
     def test_cached_pools_dont_wait_behind_slow_feeds(self):
         liked = ["UC%022d" % i for i in range(4)]
-        ts.jsave(ts.SHORTS, dict(ts._sh_load(), ch={c: 5.0 for c in liked}, kw={"pasta": 3.0}))
+        ts.jsave(ts.SHORTS, dict(ts._sh_load(), ch={c: 5.0 for c in liked}, kw={"pasta": 3.0}, topicVideos=self.PASTA_SUPPORT))
         slow = threading.Event()
         ts._home_chan = lambda cid: self.calls.append(("chan", cid)) or slow.wait(5) and []
-        item = lambda vid, ch, src, tag=None: ts._home_item({"videoId": vid, "title": "x", "authorId": ch,
-                                                             "lengthSeconds": 600}, src, tag)
-        ts.sh_cand["hkw:US:pasta"] = (time.time(), [item("cachedkw001", "UC" + "k" * 22, "kw", "pasta")])
+        item = lambda vid, ch, src: ts._home_item({"videoId": vid, "title": "x", "authorId": ch,
+                                                             "lengthSeconds": 600}, src)
+        ts.sh_cand["hkw:US:pasta"] = (time.time(), [item("cachedkw001", "UC" + "k" * 22, "kw")])
         ts.sh_cand["htr:US:"] = (time.time(), [item("cachedtr001", "UC" + "t" * 22, "trend")])
         ts.sh_cand["hch:" + liked[0]] = (time.time() - 7200, [item("oldchan0001", liked[0], "chan")])   # expired
         try:

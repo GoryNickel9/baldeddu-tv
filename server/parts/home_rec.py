@@ -19,7 +19,7 @@ HOME_TIRED = 0.9             # a liked channel's or word's score in Home's order
 HOME_TIRED_KEEP = 64         # accounts whose fatigue (home_tired, shorts_rec) is kept; a restart forgets it all
 
 
-def _home_item(v, src, tag=None):
+def _home_item(v, src):
     """A video of any pool in the shape the web app reads (normVideo); None for what Home doesn't show."""
     if not isinstance(v, dict) or v.get("type", "video") != "video" or _yt_kind(v) != "long":
         return None
@@ -51,8 +51,7 @@ def _home_item(v, src, tag=None):
         out["live"] = True
     if v.get("isUpcoming") or v.get("upcoming"):
         out["upcoming"] = True
-    if tag:
-        out["tags"] = [tag]
+    # The search term describes the request, never the returned video's metadata.
     return out
 
 
@@ -103,34 +102,52 @@ def _home_view(lib, seen=()):
             "started": {k for k, v in pos.items() if 0.15 <= v[0] / v[1] <= 0.8} - other - known, "recent": hist[:2]}
 
 
+def _home_queries(d, rnd):
+    """Sample up to three independent topics. Group before sampling so aliases
+    do not buy a creator extra probability or crowd out the top 15 groups.
+    """
+    groups = []
+    for word, score in sorted(d.get("query_kw", {}).items(), key=lambda pair: -pair[1]):
+        if score <= 0 or word.startswith("genre:") or len(word) < 3 or _rec_generic_interest(word):
+            continue
+        tokens = set(_rec_words(word))
+        support = _topic_support(d, word)
+        if any(tokens & other or (len(support & ids) >= 2 and
+               3 * len(support & ids) >= 2 * min(len(support), len(ids)))
+               for _, _, other, ids in groups):
+            continue
+        groups.append((word, score, tokens, support))
+        if len(groups) == 15:
+            break
+    for _ in range(min(3, len(groups))):
+        r = rnd.random() * sum(group[1] for group in groups)
+        i = 0
+        while i < len(groups) - 1 and r > groups[i][1]:
+            r -= groups[i][1]
+            i += 1
+        yield groups.pop(i)[0]
+
+
 def home_candidates(d, libv, feed, region, hl, rel=True, trend=True, rnd=None):
     """Candidate pools: subscriptions' uploads, what YouTube relates to the last videos watched, channels you like
     that you don't subscribe to, a few of your words, what's popular. Only the first doesn't need the network."""
     import random
     rnd = rnd or random.Random()
     pools = [[x for x in (_home_item(v, "sub") for v in feed) if x]]
-    jobs = []                                        # (cache key, ttl, src, tag, fetch)
+    jobs = []                                        # (cache key, ttl, src, fetch)
     if rel:
         for vid in [v for v in libv["recent"] if isinstance(v, str) and VID_RE.fullmatch(v)][:2]:
-            jobs.append(("hrel:" + vid, 1800, "rel", None, lambda vid=vid: _home_rel(vid, hl, region)))
-    words = [(k, s) for k, s in sorted(d.get("query_kw", d["kw"]).items(), key=lambda kv: -kv[1])
-             if s > 0.5 and not k.startswith("genre:") and len(k) >= 3 and not _rec_generic_interest(k)][:15]
-    for _ in range(min(3, len(words))):              # three of them, the stronger ones more often
-        r = rnd.random() * sum(s for _, s in words)
-        i = 0
-        while i < len(words) - 1 and r > words[i][1]:
-            r -= words[i][1]
-            i += 1
-        q = words.pop(i)[0]
-        jobs.append((f"hkw:{region}:{q}", 1800, "kw", q, lambda q=q: _home_search(q, hl, region)))
+            jobs.append(("hrel:" + vid, 1800, "rel", lambda vid=vid: _home_rel(vid, hl, region)))
+    for q in _home_queries(d, rnd):
+        jobs.append((f"hkw:{region}:{q}", 1800, "kw", lambda q=q: _home_search(q, hl, region)))
     if trend:
-        jobs.append((f"htr:{region}:{hl}", 1800, "trend", None, lambda: _home_trend(hl, region)))
+        jobs.append((f"htr:{region}:{hl}", 1800, "trend", lambda: _home_trend(hl, region)))
     chans = [c for c, s in sorted(d.get("query_ch", d["ch"]).items(), key=lambda kv: -kv[1])
              if s > 1 and c not in libv["subs"] and c not in libv["blocked"]][:4]
     for cid in chans:                                # last: a feed can take seconds, the engine's cache doesn't
-        jobs.append(("hch:" + cid, 3600, "chan", None, lambda cid=cid: _home_chan(cid)))
+        jobs.append(("hch:" + cid, 3600, "chan", lambda cid=cid: _home_chan(cid)))
     futs = []                                        # (job, what the pool had before)
-    for key, ttl, src, tag, f in jobs:
+    for key, ttl, src, f in jobs:
         c = sh_cand.get(key)
         if c and time.time() - c[0] < ttl:           # fresh: no worker needed
             pools.append(c[1])
@@ -139,7 +156,7 @@ def home_candidates(d, libv, feed, region, hl, rel=True, trend=True, rnd=None):
             fut = home_busy.get(key)
             if not fut:
                 fut = home_busy[key] = HOME_POOL.submit(
-                    _home_fill, key, ttl, lambda f=f, src=src, tag=tag: [_home_item(x, src, tag) for x in f()])
+                    _home_fill, key, ttl, lambda f=f, src=src: [_home_item(x, src) for x in f()])
         futs.append((fut, c))
     done, _ = wait([f for f, _ in futs], timeout=HOME_WAIT) if futs else (set(), set())
     for fut, c in futs:
@@ -174,6 +191,8 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
 
     def liked(table, k):                              # only what you like tires; the profile itself stays
         s = d[table].get(k, 0)
+        if table == "kw" and k in d.get("unconfirmed", ()):
+            return 0
         return s * HOME_TIRED ** tired[table].get(k, 0) if s > 0 else s
 
     def fresh(v):                                     # as homeMix: a stream that's on, or this week's upload

@@ -87,7 +87,7 @@ def _italian():
         cominciare commentare comprare confermare consigliare consumare
         contare continuare controllare costare creare cucinare diventare dimenticare
         dimostrare disinfettare domandare donare durare entrare evitare fermare filmare
-        funzionare girare giocare guardare guidare imparare incontrare indovinare
+        analizzare funzionare girare giocare guardare guidare imparare incontrare indovinare
         insegnare iniziare interessare inventare invitare lasciare lavare lavorare
         mandare mangiare mancare migliorare mostrare organizzare parlare passare pagare
         pensare portare preparare presentare provare pubblicare raccontare
@@ -280,6 +280,7 @@ def _english():
 
 
 GENERIC_NOUNS = frozenset("""
+spettacolo spettacoli live evento eventi contenuto contenuti
     persona persone gente individuo individui essere esseri umano umana umani umane
     uomo uomini donna donne maschio maschi femmina femmine adulto adulta adulti adulte
     giovane giovani anziano anziana anziani anziane bambino bambina bambini bambine

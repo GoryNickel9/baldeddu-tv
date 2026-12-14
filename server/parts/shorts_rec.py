@@ -58,6 +58,13 @@ def _sh_load():
                                   and all(isinstance(v, str) and len(v) == 11 for v in ids)
                                   and len(set(ids)) == len(ids)} if isinstance(skips, dict) else {}
     _rec_filter_automatic(d)
+    for lane in (d, d.get(FORMAT_KEY, {}).get("long", {})):
+        support = lane.get("topicVideos")
+        if support is not None:
+            lane["topicVideos"] = {w: ids for w, ids in list(support.items())[:500]
+                                   if isinstance(ids, list) and 0 < len(ids) <= _TOPIC_MAX
+                                   and len(_topic_support(lane, w)) == len(ids)} if isinstance(support, dict) else {}
+            _trim_support(lane)
     return d
 
 
@@ -176,6 +183,22 @@ def _rec_event(b, now):
             "liked": bool(b.get("liked")), "disliked": bool(b.get("disliked"))}
 
 
+_TOPIC_MIN = 3
+_TOPIC_MAX = 6
+
+
+def _topic_support(d, word):
+    ids = d.get("topicVideos", {}).get(word)
+    if not isinstance(ids, list):
+        return set()
+    return {i for i in ids[:_TOPIC_MAX] if isinstance(i, str) and re.fullmatch("[a-f0-9]{24}", i)}
+
+
+def _trim_support(d):
+    if "topicVideos" in d:
+        d["topicVideos"] = {w: ids for w, ids in d["topicVideos"].items() if d["kw"].get(w, 0) > 0}
+
+
 def _rec_apply(d, x, now):
     e = _rec_engagement(x["kind"], x["watched"], x["len"], x["liked"], x["disliked"])
     accept = _rec_video_filter(d) if x["kind"] == "long" else _rec_short_filter(d)
@@ -189,17 +212,30 @@ def _rec_apply(d, x, now):
         if by:
             d["kw"][word] = max(-SH_CAP, min(SH_CAP, d["kw"].get(word, 0) + by))
 
+    if x["kind"] == "long":
+        import hashlib
+        # A like still rewards the creator. It cannot multiply every publisher tag.
+        strength = min(1.0, e)
+        title_words = set(_rec_words(x["title"], accept=accept))
+        fingerprint = hashlib.sha256(x["id"].encode()).hexdigest()[:24]
+        evidence = d.setdefault("topicVideos", {})
+        for word in dict.fromkeys(toks + sorted(title_words)):
+            weight = 0.2 if word in title_words else 0.1
+            d["kw"][word] = max(-SH_CAP, min(SH_CAP, d["kw"].get(word, 0) + strength * weight))
+            if word.startswith("genre:"):
+                continue
+            ids = evidence.get(word, [])
+            if strength > 0 and fingerprint not in ids:
+                evidence[word] = (ids + [fingerprint])[-_TOPIC_MAX:]
+            elif strength < 0 and fingerprint in ids:
+                evidence[word] = [i for i in ids if i != fingerprint]
+        return e
     for t in toks:
         update(t, 0.5)
     if x["kind"] == "short" and d.get("learn_titles"):
         for w in _rec_words(x["title"], accept=accept):
             if w not in toks:
                 update(w, 0.15)
-    if x["kind"] == "long":                           # a regular video: its title says more than its tags
-        for w in _rec_words(x["title"], accept=accept):
-            if w not in toks:
-                d["kw"][w] = max(-SH_CAP, min(SH_CAP, d["kw"].get(w, 0) + e * 0.2))
-        return e
     d["seen"][x["id"]] = int(now)
     if e >= 1.0:                                  # watched to the end or liked: YouTube's next Shorts after it
         d["seeds"] = ([x["id"]] + [v for v in d["seeds"] if v != x["id"]])[:5]
@@ -213,6 +249,7 @@ def _rec_trim(d):
     for table, keep in (("ch", 300), ("kw", 500)):
         if len(d[table]) > keep:
             d[table] = dict(sorted(d[table].items(), key=lambda kv: -abs(kv[1]))[:keep])
+    _trim_support(d)
     d["names"] = {k: v for k, v in d["names"].items() if k in d["ch"]}
 
 
@@ -355,6 +392,7 @@ def rec_reset():
     now = time.time()
     with sh_lock:
         d = _sh_load()
+        d.pop("topicVideos", None)
         _format_reset(d, now)
         _miss_clear()
         if PERSONAL_SCOPE in d:

@@ -28,7 +28,7 @@ class VideoTopicPaths(unittest.TestCase):
             self.assertEqual(set(table), {"astronomia", "orione", "guardare le stelle"})
         self.signal("short")
         self.assertTrue({"guardare", "vedere", "playing"} <= self.profile("short")["kw"].keys())
-        self.assertEqual(self.profile("long")["query_kw"], raw[s.FORMAT_KEY]["long"]["kw"])
+        self.assertEqual(self.profile("long")["query_kw"], {})
 
     def test_manual_zero_keeps_both_base_scores_removed_topics_stay_gone(self):
         s = self.s
@@ -55,7 +55,7 @@ class VideoTopicPaths(unittest.TestCase):
             self.assertEqual(lane["short"]["kw"], old)
         self.assertGreater(saved["long"]["kw"]["guardare"], 1.5)
         self.assertEqual(saved["history"]["long"]["kw"], {"guardare": 1.5, "vedere": 1})
-        self.assertEqual(set(self.profile("long")["query_kw"]), {"guardare le stelle"})
+        self.assertFalse(self.profile("long")["query_kw"])
 
     def test_takeout_initial_and_rebuild_exclude_removed_and_keep_manual(self):
         s = self.s
@@ -87,8 +87,8 @@ class VideoTopicPaths(unittest.TestCase):
         self.assertEqual(self.profile("long")["kw"], {"guardare le stelle": 2})
         self.assertEqual(s.rec_get()[1]["learned"]["keywords"], 1)
         with patch.object(s, "_home_search", return_value=[]) as search:
-            s.home_candidates(s._sh_load(), dict(subs={}, blocked={}), [], "IT", "it", rel=False, trend=False)
-            search.assert_called_once_with("guardare le stelle", "it", "IT")
+            s.home_candidates(self.profile("long"), dict(subs={}, blocked={}), [], "IT", "it", rel=False, trend=False)
+            search.assert_not_called()
 
     def test_home_suggestions_respect_manual_and_removed_topics(self):
         s = self.s
@@ -106,3 +106,35 @@ class VideoTopicPaths(unittest.TestCase):
         p["long"]["guardare"] = 2
         self.assertEqual(reason()["terms"], ["guardare"])
         self.assertEqual(reason()["term"], "guardare")
+
+    def test_long_topics_require_distinct_videos_and_group_related_searches(self):
+        s = self.s
+
+        def watch(i):
+            status, _ = s.rec_signal(dict(id=str(i).zfill(11), authorId=self.cid, kind="long",
+                                          watched=590, len=600, liked=True, title="Astronomia",
+                                          keywords=["astronomia", "demodex", "animali", "spettacolo", "live"]))
+            self.assertEqual(status, 200)
+            return self.profile("long")
+
+        first = watch(1)
+        self.assertAlmostEqual(first["kw"]["demodex"], 0.1)
+        self.assertAlmostEqual(first["kw"]["astronomia"], 0.2)
+        self.assertEqual(s._sh_load()[s.FORMAT_KEY]["long"]["ch"][self.cid], 3)
+        self.assertFalse({"live", "spettacolo"} & first["kw"].keys())
+        self.assertIn("animali", first["unconfirmed"])
+        self.assertFalse(watch(1)["query_kw"])
+        self.assertFalse(watch(2)["query_kw"])
+        third = watch(3)
+        self.assertIn("demodex", third["query_kw"])
+        self.assertEqual(list(s._home_queries(third, random.Random(1))), ["astronomia"])
+        for i in range(4, 9):
+            profile = watch(i)
+        self.assertEqual(len(s._topic_support(profile, "animali")), 6)
+
+    def test_query_is_not_a_tag_and_aliases_count_once(self):
+        s = self.s
+        item = s._home_item(dict(videoId="abcdefghijk", title="Serata a Milano", lengthSeconds=600), "kw")
+        self.assertNotIn("tags", item)
+        model = dict(query_kw={"acari": 1, "acari della faccia": 2, "spettacolo": 5, "astronomia": 3})
+        self.assertEqual(set(s._home_queries(model, random.Random(1))), {"acari della faccia", "astronomia"})
