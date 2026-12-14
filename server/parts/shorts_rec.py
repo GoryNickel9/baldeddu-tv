@@ -57,6 +57,7 @@ def _sh_load():
                                   if isinstance(ids, list) and 1 <= len(ids) <= 3
                                   and all(isinstance(v, str) and len(v) == 11 for v in ids)
                                   and len(set(ids)) == len(ids)} if isinstance(skips, dict) else {}
+    _tax_init(d)
     _rec_filter_automatic(d)
     for lane in (d, d.get(FORMAT_KEY, {}).get("long", {})):
         support = lane.get("topicVideos")
@@ -212,6 +213,10 @@ def _rec_apply(d, x, now):
         if by:
             d["kw"][word] = max(-SH_CAP, min(SH_CAP, d["kw"].get(word, 0) + by))
 
+    if TAX_KEY in d:
+        if x["kind"] == "long":
+            return e
+        toks = []
     if x["kind"] == "long":
         import hashlib
         # A like still rewards the creator. It cannot multiply every publisher tag.
@@ -232,7 +237,7 @@ def _rec_apply(d, x, now):
         return e
     for t in toks:
         update(t, 0.5)
-    if x["kind"] == "short" and d.get("learn_titles"):
+    if x["kind"] == "short" and d.get("learn_titles") and TAX_KEY not in d:
         for w in _rec_words(x["title"], accept=accept):
             if w not in toks:
                 update(w, 0.15)
@@ -298,6 +303,7 @@ def rec_signal(b):
                 if _rec_apply(d, x, now) > 0 and x["kind"] == "long":
                     _home_untire(x)                   # opened and liked: Home's fatigue of it goes
                 _format_record(d, x, now)
+                _tax_record(d, x, now)
                 _personal_watch(d, x, now)
                 n["applied"] += 1
                 if x["ev"]:
@@ -394,6 +400,8 @@ def rec_reset():
         d = _sh_load()
         d.pop("topicVideos", None)
         _format_reset(d, now)
+        if TAX_KEY in d:
+            d[TAX_KEY] = {"long": {}, "short": {}, "seed": False}
         _miss_clear()
         if PERSONAL_SCOPE in d:
             d[PERSONAL_SCOPE] = {"settings": _personal_settings(d[PERSONAL_SCOPE])}
@@ -503,12 +511,14 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
             continue
         toks = _sh_tokens(v.get("title", ""), v.get("tags") or ())
         kw = sum(d["kw"].get(t, 0) for t in toks) / math.sqrt(len(toks)) if toks else 0
+        if "_taxonomy" in d:
+            kw, toks = _tax_match(d, v)
         s = (d["ch"].get(v.get("authorId", ""), 0) + 0.6 * kw + src_bonus.get(v.get("src"), 0)
              + 0.1 * math.log10(1 + (v.get("views") or 0)) / 7
              + (0.2 if v.get("published") and now - v["published"] < 3 * 86400 else 0)
              + rnd.gauss(0, 0.15))
         if "_personal" in d:
-            s, v = _personal_score(d, v, s, now)
+            s, v = _personal_score(d, v, s, now, terms=toks if "_taxonomy" in d else None)
             if s is None:
                 continue
         if v["id"] not in best or best[v["id"]][0] < s:
@@ -569,5 +579,6 @@ def shorts_next(qs):
     if lib:
         skip = set(skip)
         _mix_filter(lib, {"skip": skip}, [items])
-    return {**({"personal": True} if "_personal" in d else {}), "items": shorts_rank(d, items, n, skip, blocked=lib.get("blocked", ())),
+    return {**({"taxonomy": True} if "_taxonomy" in d else {}),
+            **({"personal": True} if "_personal" in d else {}), "items": shorts_rank(d, items, n, skip, blocked=lib.get("blocked", ())),
             "learned": {"channels": len([1 for s in d["ch"].values() if s > 0]), "keywords": len(d["kw"])}}

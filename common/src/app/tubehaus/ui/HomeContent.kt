@@ -107,7 +107,7 @@ internal fun homeVisibility(app: AppState, candidates: List<Item> = emptyList())
     }
 }
 
-internal fun serverPicks(data: JsonObject, skip: Set<String>): List<Video>? {
+internal fun serverPicks(data: JsonObject, skip: Set<String>, shorts: Boolean = false): List<Video>? {
     if (data.at("items") !is kotlinx.serialization.json.JsonArray) return null
     return data.at("items").arr.mapNotNull { item ->
         val id = item.at("id").str?.takeIf(Watched::isValidVideoId) ?: return@mapNotNull null
@@ -119,7 +119,7 @@ internal fun serverPicks(data: JsonObject, skip: Set<String>): List<Video>? {
             live = item.at("live").bool, upcoming = item.at("upcoming").bool,
             homeSource = item.at("mixSource").str ?: item.at("why").str.orEmpty(),
             short = item.at("short").bool || item.at("isShort").bool, music = item.at("music").bool)
-            .takeUnless { it.short || it.music }
+            .takeUnless { it.short != shorts || it.music }
     }.distinctBy { it.id }
 }
 
@@ -182,4 +182,24 @@ internal suspend fun AppState.homeRecommendations(n: Int, skip: Set<String> = em
         }
     }
     return rec.home(n, skip)
+}
+
+/** Share the account's Shorts ranking, including on the Home shelf. */
+internal suspend fun AppState.accountShorts(n: Int, skip: Set<String> = emptySet(), seeds: List<String> = emptyList()): List<Video> {
+    val s = store.settings.value
+    val endpoint = sync.endpoint()
+    if (endpoint != null && RecSync.on(s) && s.recLearn && !s.kids && !store.incognito.value) {
+        val (base, headers) = endpoint
+        val omit = skip.filter(Watched::isValidVideoId).takeLast(250).joinToString(",")
+        val sequence = seeds.firstOrNull(Watched::isValidVideoId)?.let { "&seq=1&seed=$it" }.orEmpty()
+        val path = "$base/api/p/yt/shorts/next?n=$n&region=${InnerTube.gl}&skip=$omit$sequence"
+        val response = try {
+            withTimeoutOrNull(4500) { parse(Net.get(path, headers)).obj }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (response != null && response["taxonomy"].bool && endpoint == sync.endpoint() &&
+            RecSync.on(store.settings.value) && !store.incognito.value) {
+            return serverPicks(response, skip, shorts = true).orEmpty().take(n)
+        }
+    }
+    return rec.shorts(n, skip, seeds)
 }

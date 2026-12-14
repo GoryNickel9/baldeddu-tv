@@ -256,6 +256,9 @@ def _personal_state(d):
     choices = {}
     for kind in ("long", "short"):
         profile = _format_for(d, kind)
+        if "_taxonomy" in profile:
+            choices[kind] = profile["_taxonomy"]["rows"]
+            continue
         kw = profile["kw"]
         manual = p.get(kind, {})
         keys = list(manual) + sorted(
@@ -268,6 +271,8 @@ def _personal_state(d):
             if len(w) <= 40
         ]
     result["personal"] = dict(settings=_personal_settings(p), stats=stats, choices=choices)
+    if TAX_KEY in d:
+        result["personal"]["taxonomy"] = True
     return result
 
 
@@ -299,6 +304,8 @@ def _personal_action(d, b):
         word = b.get("word")
         if kind not in ("short", "long") or not isinstance(word, str):
             raise ValueError()
+        if TAX_KEY in d:
+            return _tax_adjust(d, kind, word, op)
         word = " ".join(word.lower().split())
         if not 2 <= len(word) <= 40 or not re.fullmatch(r"[\w .+#&'’-]+", word) or not re.search(r"\w", word):
             raise ValueError()
@@ -392,7 +399,7 @@ def _personal_score(d, v, score, now, *, terms=None):
             # Phrases don't occur in individual token scores. Single words
             # receive the explicit preference even when there are no tags.
             score += 0.45 * value
-    if kind == "short":
+    if kind == "short" and "_taxonomy" not in d:
         title_terms = [w for w in _rec_words(title) if w not in p["topics"]]
         score += max(-0.9, min(0.9, sum(d["kw"].get(w, 0) for w in title_terms) * 0.18))
     if "misses" in p:
@@ -412,6 +419,8 @@ def _personal_score(d, v, score, now, *, terms=None):
         boost=bool(target and _personal_italian(lang)),
         track=p["cfg"]["ignore"],
     )
+    if "_taxonomy" in d:
+        info.update(taxonomy=True, term=terms[0] if terms else None)
     return score, dict(v, recReason=info)
 
 

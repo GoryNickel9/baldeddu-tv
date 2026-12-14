@@ -208,6 +208,9 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
         words = [w for w in _rec_words(v.get("title", ""), accept=accept) if w not in toks]
         k = len(toks) + len(words)
         kw = (sum(liked("kw", t) for t in toks) + 0.5 * sum(liked("kw", w) for w in words)) / math.sqrt(k) if k else 0
+        if "_taxonomy" in d:
+            kw, toks = _tax_match(d, v)
+            words = []
         src = "old" if v.get("src") == "sub" and not fresh(v) else v.get("src")
         s = (0.5 * liked("ch", v.get("authorId")) + 0.6 * kw + HOME_BONUS.get(src, 0)
              + 0.1 * math.log10(1 + max(0, v.get("views") or 0)) / 7
@@ -383,6 +386,8 @@ def rec_merge(b):
         d = _sh_load()
         if not (d["learn"] and d["home"]):
             return 409, {"error": "off"}
+        if TAX_KEY in d:
+            kw = {}
         new = {"ch": [k for k in ch if k not in d["ch"]], "kw": [k for k in kw if k not in d["kw"]]}
         for table, src in (("ch", ch), ("kw", kw)):
             for k in new[table]:

@@ -321,10 +321,11 @@ object RecSync {
         fun videoBonus(words: Map<String, Double>) = aged(words.withoutItalianStops()).filterKeys {
             it !in excludedLong && !genericInterest(it)
         }
-        val searched = if (over) emptyMap() else videoBonus(t.searched)
+        val taxonomy = sh["taxonomy_v1"] is JsonObject
+        val searched = if (over || taxonomy) emptyMap() else videoBonus(t.searched)
         val kw = scores(main["kw"], ::videoWord).toMutableMap()
         // A locally chosen topic may be absent from the account's automatically learned scores.
-        val manual = if (over) emptySet() else t.manualTopics.intersect(t.kw.keys) - excludedLong
+        val manual = if (over || taxonomy) emptySet() else t.manualTopics.intersect(t.kw.keys) - excludedLong
         for (w in manual) if (w !in kw || genericInterest(w)) kw[w] = t.kw.getValue(w)
         for ((w, b) in searched) if (word(w)) kw[w] = (kw[w] ?: 0.0).let { s -> minOf(s + b, maxOf(s, 4.0)) }
         val formats = split?.let {

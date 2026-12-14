@@ -51,6 +51,7 @@ fun LearnedScreen(app: AppState) {
     var picking by remember { mutableStateOf(false) }
     // synced with the server's account: what is shown comes from it, and the next sync would undo a change made here
     val synced = RecSync.on(st)
+    val account = accountTopics(app)
     if (picking) { TopicPicker(app) { picking = false; app.rec.clearCache() }; return }
     Narrow {
         LazyColumn(Modifier.fillMaxSize()) {
@@ -126,8 +127,9 @@ fun LearnedScreen(app: AppState) {
                 }
             }
             val kw = t.videoWords().entries.sortedByDescending { it.value }
-            if (kw.isEmpty()) item { Empty(tr("Nothing yet")) }
-            items(kw.take(150), key = { "k" + it.key }) { (k, score) ->
+            if (account.active) item { TopicEditor(app, account) }
+            else if (kw.isEmpty()) item { Empty(tr("Nothing yet")) }
+            if (!account.active) items(kw.take(150), key = { "k" + it.key }) { (k, score) ->
                 Score(k, score, onClick = null, remove = if (synced) null else { { app.store.taste.update { x -> x.copy(kw = x.kw - k) } } })
             }
             if (t.hiddenChannels.isNotEmpty()) {

@@ -335,7 +335,7 @@ fun DeskShorts(app: AppState, edge: Dp) {
     val s by app.store.settings.state.collectAsState()
     if (s.hideShorts || s.calm || s.kids) return
     val candidates = remember { mutableStateListOf<Video>() }
-    LaunchedEffect(Unit) { runCatching { app.rec.shorts(12) }.getOrNull()?.let { candidates.addAll(it) } }
+    LaunchedEffect(Unit) { runCatching { app.accountShorts(12) }.getOrNull()?.let { candidates.addAll(it) } }
     val list = homeShortsPreview(candidates, homeVisibility(app, candidates))
     if (list.isEmpty()) return
     val c = MaterialTheme.colorScheme

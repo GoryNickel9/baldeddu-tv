@@ -112,7 +112,7 @@ fun ShortsScreen(app: AppState) {
         if (loading || only) return
         loading = true
         try {
-            val got = app.unseenShorts(app.rec.shorts(10, list.map { it.id }.toSet(), seeds.toList()))
+            val got = app.unseenShorts(app.accountShorts(10, list.map { it.id }.toSet(), seeds.toList()))
             // each Short once: the list keys its pages by id, and the same key twice ends the app
             val have = list.mapTo(HashSet()) { it.id }
             list.addAll(got.filter { it.id.isNotEmpty() && have.add(it.id) })

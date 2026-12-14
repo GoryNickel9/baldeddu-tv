@@ -1,6 +1,8 @@
 package app.tubehaus.ui
 
 import app.tubehaus.rec.videoWords
+import app.tubehaus.engine.at
+import app.tubehaus.engine.str
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -356,7 +358,12 @@ private fun Greeting(edge: androidx.compose.ui.unit.Dp) {
 private fun Words(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val taste by app.store.taste.state.collectAsState()
     // the strongest first; one that only repeats a stronger one ("sports band" after "sports") is left out
-    val words = remember(taste.kw, taste.manualTopics, taste.formats) {
+    val account = accountTopics(app)
+    val words = if (account.active) account.rows("long").filter {
+        it.at("category").str != null && (it.at("score").str?.toDoubleOrNull() ?: 0.0) > 0.5
+    }.sortedByDescending { it.at("score").str?.toDoubleOrNull() ?: 0.0 }
+        .mapNotNull { it.at("word").str }.take(8)
+    else remember(taste.kw, taste.manualTopics, taste.formats) {
         val out = ArrayList<String>()
         for (w in taste.videoWords().entries.filter { it.value > 0.5 }.sortedByDescending { it.value }.map { it.key }) {
             if (out.any { o -> w.contains(o) || o.contains(w) }) continue
@@ -384,7 +391,7 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val s by app.store.settings.state.collectAsState()
     if (s.hideShorts || s.calm || s.kids) return
     val candidates = remember { mutableStateListOf<Video>() }
-    LaunchedEffect(Unit) { runCatching { app.rec.shorts(12) }.getOrNull()?.let { candidates.addAll(it) } }
+    LaunchedEffect(Unit) { runCatching { app.accountShorts(12) }.getOrNull()?.let { candidates.addAll(it) } }
     val list = homeShortsPreview(candidates, homeVisibility(app, candidates))
     if (list.isEmpty()) return
     val phone = LocalCompact.current

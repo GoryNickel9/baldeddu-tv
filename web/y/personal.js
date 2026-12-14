@@ -41,14 +41,17 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
     block(
       "topics", "heart",
       tr("I miei interessi", "My interests"),
-      tr(
+      model.taxonomy ? tr(
+        "DeepSeek classifica i video. Le visioni aggiornano i punteggi. Metti in pausa una categoria per sospendere tutte le sue sottocategorie.",
+        "DeepSeek classifies videos. Viewing updates scores. Pausing a category suspends all its subcategories.",
+      ) : tr(
         "Scegli Home o Shorts. Il punteggio va da −10 a +10. «Elimina» rimuove la voce dal profilo selezionato. I termini aggiunti servono solo a ordinare i video disponibili.",
         "Choose a format. Scores show local affinity from −10 to +10. Delete removes a topic from this profile. Manually added words stay on the server.",
       ),
       `<div style="${css}">
      <select class="sx-in" aria-label="${tr("Formato", "Format")}" style="width:auto;max-width:100%" data-kind><option value="long">Home</option><option value="short">Shorts</option></select>
      <input type="search" class="sx-in" data-term maxlength="40" aria-label="${tr("Cerca o aggiungi un interesse", "Find or add a topic")}" placeholder="${tr("Argomento", "Topic")}" style="flex:1;min-width:130px;max-width:100%">
-     ${btn("add", tr("Aggiungi", "Add"))}</div>
+     ${model.taxonomy ? "" : btn("add", tr("Aggiungi", "Add"))}</div>
      <div data-topics></div><div style="${css};justify-content:space-between;margin-top:12px">${btn("back", tr("Indietro", "Back"))}<span data-pages></span>${btn("next", tr("Avanti", "Next"))}</div>`,
     ) +
     '<div role="status" data-pref-message style="font-size:13px"></div>';
@@ -106,7 +109,7 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
     setText("[data-panel=topics] [data-summary]", "Home " + model.choices.long.length + " · Shorts " + model.choices.short.length);
     const level = n => n === 0 ? tr("Da confermare", "Unconfirmed")
       : n < 3 ? tr("Occasionale", "Occasional") : n < 6 ? tr("Emergente", "Emerging") : tr("Consolidato", "Established");
-    const filtered = model.choices[kind.value].filter((x) => x.word.includes(term.value.trim().toLowerCase()));
+    const filtered = model.choices[kind.value].filter((x) => [x.word, x.category || ""].some(t => t.toLowerCase().includes(term.value.trim().toLowerCase())));
     const size = 6;
     if (offset >= filtered.length) offset = Math.max(0, offset - size);
     const list = filtered.slice(offset, offset + size);
@@ -117,8 +120,8 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
             x,
             i,
           ) => `<div data-idx="${i}" style="${css};justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)">
-     <span class="sx-tx" style="overflow-wrap:anywhere"><b>${escape(x.word)}</b><small>${x.paused ? tr("In pausa", "Paused") : pretty(x.score) + (x.edited ? tr(" · modificato", " · edited") : Number.isInteger(x.support) ? " · " + level(x.support) : "")}</small></span>
-     <div style="${css};gap:5px">${x.paused ? btn("resume", tr("Riprendi", "Resume")) : btn("less", "−") + btn("more", "+") + btn("pause", tr("Pausa", "Pause"))}${btn("remove", tr("Elimina", "Delete"))}</div></div>`,
+     <span class="sx-tx" style="overflow-wrap:anywhere">${x.category ? "<small>" + escape(x.category) + "</small>" : ""}<b>${escape(x.word)}</b><small>${x.paused ? tr("In pausa", "Paused") : pretty(x.score) + (model.taxonomy ? " · " + x.support + " video" : x.edited ? tr(" · modificato", " · edited") : Number.isInteger(x.support) ? " · " + level(x.support) : "")}</small></span>
+     <div style="${css};gap:5px">${x.paused ? btn("resume", tr("Riprendi", "Resume")) : btn("less", "−") + btn("more", "+") + btn("pause", tr("Pausa", "Pause"))}${model.taxonomy ? "" : btn("remove", tr("Elimina", "Delete"))}</div></div>`,
         )
         .join("") || `<p class="sx-note">${tr("Nessuna corrispondenza", "No match")}</p>`;
     for (const button of card.querySelectorAll("[data-idx] button")) {
@@ -157,7 +160,7 @@ export function mountPersonal(parent, initial, { clear, lang, save, notify, esca
     offset += 6;
     topics();
   });
-  on(card, "[data-do=add]", () => {
+  if (!model.taxonomy) on(card, "[data-do=add]", () => {
     const word = term.value.trim();
     if (word.length < 2) return notify(tr("Inserisci almeno due caratteri", "Enter at least two characters"));
     action({ action: "add", word, kind: kind.value });
@@ -306,7 +309,7 @@ export function whyVideo(v, { lang, escape, dialog, save, notify, incognito }) {
     r.ignored >= 2 ? tr("Priorità ridotta dopo più esposizioni.", "Lower priority after repeated impressions.") : "",
   ].filter(Boolean);
   const title = tr("Perché mi viene consigliato?", "Why this recommendation?");
-  const word = r.term || v.title?.split(/\s+/).find((w) => /^[\p{L}\p{N}]{3,30}$/u.test(w));
+  const word = r.taxonomy ? r.term : r.term || v.title?.split(/\s+/).find((w) => /^[\p{L}\p{N}]{3,30}$/u.test(w));
   const controls =
     word && !incognito.on
       ? `<p style="margin-top:16px">${tr("Modifica l’interesse per", "Adjust interest in")} <b>${escape(word)}</b></p>

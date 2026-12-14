@@ -22,9 +22,11 @@ def _format_record(d, x, now):
     # This scratch view mirrors only the channel and term tables for one format.
     target = dict(lane, seen={}, seeds=[], learn_titles=True)
     target[PERSONAL_SCOPE] = d.get(PERSONAL_SCOPE, {})
+    if TAX_KEY in d:
+        target[TAX_KEY] = d[TAX_KEY]
     _rec_apply(target, x, now)
     _rec_trim(target)
-    if x["kind"] == "long":
+    if x["kind"] == "long" and TAX_KEY not in d:
         lane["topicVideos"] = target["topicVideos"]
     if x["kind"] == "short":
         lane["shortSkips"] = target.get("shortSkips", {})
@@ -82,6 +84,7 @@ def _format_for(d, kind, now=None):
                                  if score > 0 and w not in result["query_kw"]
                                  and w not in result["_personal"]["topics"]
                                  and prior.get("long", {}).get("kw", {}).get(w, 0) * fade < 0.05}
+    _tax_project(d, result, kind, now)
     result.pop(FORMAT_KEY, None)
     return result
 
