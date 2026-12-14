@@ -1,4 +1,4 @@
-"""Per-account video and Shorts taxonomy. No model or network call on request paths."""
+"""Per-account video and Shorts taxonomy. No remote model or network call on request paths."""
 import functools
 
 TAX_KEY = "taxonomy_v1"
@@ -9,6 +9,15 @@ def _tax_read(path, stamp):
     catalog = jload(path, {})
     if not isinstance(catalog, dict) or catalog.get("version") != 1:
         return None
+    if catalog.get("linear"):
+        model_path = _os.path.join(_os.path.dirname(path), "topics.linear.json")
+        try:
+            with open(model_path, "rb") as stream:
+                models = _linear_load(stream.read(50_000_001), catalog)
+            for kind, model in models.items():
+                catalog[kind]["_linear"] = model
+        except (ValueError, KeyError, TypeError, OSError):
+            log("topics", "Linear classifier unavailable, keeping rules")
     return catalog
 
 
@@ -175,7 +184,7 @@ def _tax_exclude(model, video):
     key = source["ids"].get(vid) or source.get("predicted", {}).get(vid)
     if key:
         return key in banned
-    if _topic_local(source.get("localRules"), video.get("title"), video.get("author")) in banned:
+    if _topic_local(source.get("localRules"), video.get("title"), video.get("author"), source.get("_linear")) in banned:
         return True
     # Until classification, only use strong evidence. A music channel alone
     # should not suppress interviews or documentaries.
@@ -197,7 +206,7 @@ def _tax_candidates(profile, ranked):
         if (not re.fullmatch(r"[a-zA-Z0-9_-]{11}", vid) or vid in src["ids"]
                 or vid in src.get("predicted", {}) or not video.get("title")
                 or _yt_kind(video) == "music"
-                or _topic_local(src.get("localRules"), video["title"], video.get("author"))):
+                or _topic_local(src.get("localRules"), video["title"], video.get("author"), src.get("_linear"))):
             continue
         queue[vid] = [video["title"][:160], (video.get("author") or "")[:70]]
         if len(queue) >= 100:
@@ -262,7 +271,7 @@ def _tax_match(profile, video):
     key = src["ids"].get(vid) or src.get("predicted", {}).get(vid)
     confidence = 1.0
     if not key and vid not in src["ids"]:
-        key = _topic_local(src.get("localRules"), video.get("title"), video.get("author"))
+        key = _topic_local(src.get("localRules"), video.get("title"), video.get("author"), src.get("_linear"))
         confidence = 0.9
     if not key and vid not in src["ids"] and model["seed"]:
         # For unseen candidates, use only correlations measured in the labeled

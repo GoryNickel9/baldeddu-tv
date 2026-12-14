@@ -14,10 +14,12 @@ if __package__:
     from .deepseek_full import api, RULES, sanitized
     from .topics_discovery import discover
     from .topics_train import train, _topic_local
+    from server.parts.topic_local import _linear_load
 else:
     from deepseek_full import api, RULES, sanitized
     from topics_discovery import discover
     from topics_train import train, _topic_local
+    from topic_local import _linear_load
 
 MONTHLY = 5_000_000  # micro USD, both formats together
 BATCH = 50
@@ -106,6 +108,57 @@ def completion(text, ledger, limit, max_tokens):
     return json.loads(choice["message"]["content"])
 
 
+def collect_examples(data, snapshot, path):
+    """Keep labels separate from feedback, history, scores and server responses."""
+    if not enabled(data, snapshot) or data.get("preview") is not True:
+        return None
+    samples = read(path) if path.exists() else dict(owner=data["owner"], long={}, short={}, revision=0)
+    if samples["owner"] != data["owner"]:
+        raise ValueError("Wrong training account")
+    before = samples["revision"]
+    for kind in KINDS:
+        lane = data[kind]
+        examples = samples[kind]
+        rows = {**snapshot.get("candidates", {}).get(kind, {}),
+                **snapshot.get("history", {}).get(kind, {})}
+        for vid, row in rows.items():
+            code = lane.get("predicted", {}).get(vid)
+            if vid in lane.get("confirmed", {}):
+                code = lane["ids"].get(vid)
+            if (not code or code not in data["parents"] or vid in data.get("musicOnly", {})
+                    or vid in lane["seedIds"] or vid in examples):
+                continue
+            pair = sanitized(vid, row[:2])
+            if pair[0]:
+                examples[vid] = [*pair, code]
+                samples["revision"] += 1
+        if len(examples) > 20000:
+            samples[kind] = dict(list(examples.items())[-20000:])
+    if before != samples["revision"]:
+        api.save(path, api.encode(samples))
+    return samples["revision"]
+
+
+def refresh_linear(data, snapshot):
+    if not data.get("linearOptIn"):
+        return
+    revision = collect_examples(data, snapshot, Path("topics.examples.json"))
+    if revision is None:
+        return
+    model = Path("topics.linear.json")
+    if not model.exists() or revision - data.get("linearRevision", 0) >= 200:
+        env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
+        subprocess.run(["hybrid-env/bin/python", "-B", "topics_linear.py"],
+                       check=True, env=env, timeout=220)
+    raw = model.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if data.get("linear") != digest:
+        doc = json.loads(raw)
+        if doc["owner"] != data["owner"] or doc["version"] != 1:
+            raise ValueError("Wrong model")
+        data.update(linear=digest, linearRevision=doc["revision"])
+
+
 def preview(data, snapshot, ledger, guard):
     """Classify candidates after watched items. No exposure contributes to scores."""
     if not enabled(data, snapshot) or data.get("preview") is not True:
@@ -119,7 +172,7 @@ def preview(data, snapshot, ledger, guard):
             if vid in cache or vid in lane["ids"] or not re.fullmatch(r"[a-zA-Z0-9_-]{11}", vid):
                 continue
             safe = sanitized(vid, row)
-            if safe[0] and not _topic_local(lane.get("localRules"), *safe):
+            if safe[0] and not _topic_local(lane.get("localRules"), *safe, lane.get("_linear")):
                 todo[vid] = safe
             if len(todo) == BATCH:
                 break
@@ -167,7 +220,7 @@ def update(data, snapshot, ledger, guard=None, attempts=None):
                 count += 1
                 continue
             safe = sanitized(vid, history[vid][:2])
-            local = _topic_local(data[kind].get("localRules"), *safe)
+            local = _topic_local(data[kind].get("localRules"), *safe, data[kind].get("_linear"))
             if local:
                 cache[vid] = local
                 count += 1
@@ -259,9 +312,11 @@ if not (p/'shorts.json').is_file(): raise ValueError()
 content=sys.stdin.buffer.read()
 if json.loads(content)['owner']!=sys.argv[1]: raise ValueError()
 os.umask(0o077)
-tmp=p/'topics.catalog.tmp'
+filename=sys.argv[2] if len(sys.argv)>2 else "topics.catalog.json"
+if filename not in ("topics.catalog.json","topics.linear.json"): raise ValueError()
+tmp=p/(filename+".tmp")
 tmp.write_bytes(content)
-tmp.replace(p/'topics.catalog.json')
+tmp.replace(p/filename)
 """
 
 
@@ -310,7 +365,17 @@ def main():
                 raise RuntimeError("Account history changed, retry on the next tick")
 
         before = api.encode(data)
+        model_file = Path("topics.linear.json")
+        if data.get("linear") and model_file.exists():
+            for kind, model in _linear_load(model_file.read_bytes(), data).items():
+                data[kind]["_linear"] = model
         count = update(data, snapshot, Path("monthly.json"), guard, Path("reviews.json"))
+        for kind in KINDS:
+            data[kind].pop("_linear", None)
+        try:
+            refresh_linear(data, snapshot)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print("Model refresh deferred", type(exc).__name__)
         if any("localRules" in data[k] for k in KINDS):
             # Learn only from actual watches labeled by DeepSeek. The candidate
             # cache and our own predictions must never reinforce themselves.
@@ -330,6 +395,14 @@ def main():
     marker = Path("publish.pending")
     if args.publish or args.tick:
         marker.touch()
+        model_marker = Path("published.linear")
+        if data.get("linear") and (args.publish or not model_marker.exists()
+                                   or model_marker.read_text() != data["linear"]):
+            raw = Path("topics.linear.json").read_bytes()
+            if hashlib.sha256(raw).hexdigest() != data["linear"]:
+                raise ValueError("Invalid model checksum")
+            subprocess.run(cmd+[PUBLISH,args.user,"topics.linear.json"],input=raw,check=True)
+            model_marker.write_text(data["linear"])
         subprocess.run(cmd+[PUBLISH,args.user],input=api.encode(data),check=True)
         marker.unlink()
 
