@@ -17,6 +17,14 @@ Il servizio utente esegue un controllo ogni 15 minuti. Invia a DeepSeek solo i t
 
 La coda conserva fino a 500 elementi per formato. Ogni esecuzione elabora al massimo 50 video e 50 Shorts. La risposta 0 indica un video non classificabile. Il servizio rilegge la cronologia prima di ogni invio. Richiede il consenso esplicito, la Home e l’apprendimento attivi, profili separati e almeno una voce idonea nella cronologia dello stesso account. Esclude Music. Se si svuota la cronologia il server sospende l’uso del catalogo. Le risposte valide entrano nella cache del formato e le nuove graduatorie le leggono dopo la pubblicazione. Se manca la connessione, rimane disponibile il catalogo precedente.
 
+## Candidati ed esclusioni per account
+
+Il proprietario può autorizzare separatamente la classificazione dei suggerimenti. Con `preview: true` nel catalogo privato, il server accoda anche titoli e canali di video ancora da vedere nella Home, negli Shorts e nei correlati. Ogni coda conserva fino a 500 candidati per formato. Dopo 24 ore il servizio ignora le voci e il prossimo aggiornamento della coda le elimina. I dati dei correlati vengono filtrati dopo la lettura della cache condivisa.
+
+Il servizio elabora prima la cronologia, poi fino a 50 candidati per formato ogni 15 minuti. Una prima visualizzazione della pagina può precedere la classificazione. Nel frattempo il server usa gli indizi locali. Le ultime 20.000 classificazioni preventive per formato restano nel catalogo privato. Un suggerimento da solo non modifica il profilo. Se il video entra in cronologia, il servizio riusa la classificazione. Quando il registro mensile raggiunge 4 USD, il servizio sospende le chiamate preventive per lasciare almeno 1 USD alle altre operazioni nel limite complessivo di 5 USD.
+
+Il campo `excluded` contiene i codici delle sottocategorie escluse. Le loro visualizzazioni non contribuiscono neppure alla categoria madre. Il filtro vale anche dopo un azzeramento delle preferenze. Per i candidati ancora sconosciuti usa gli indizi del titolo, con possibili falsi positivi e negativi. Ricerca e pagina Iscrizioni restano accessibili. Il campo `musicOnly` identifica le voci storiche attribuibili solo a YouTube Music nel Takeout originale.
+
 ## Nuove categorie
 
 Una volta per settimana ISO e per formato, il servizio può riesaminare fino a 250 voci senza tema ancora presenti nella cronologia. Salta un campione identico all’ultimo esaminato. DeepSeek propone fino a sei gruppi e verifica le proposte in una seconda chiamata. Il server accetta solo gli indici confermati in entrambe le risposte.

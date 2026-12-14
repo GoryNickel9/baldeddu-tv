@@ -102,6 +102,11 @@ def _tax_project(state, result, kind, now):
     tax = state[TAX_KEY]
     lane = tax[kind]
     source = catalog[kind]
+    policy = _tax_policy(catalog, kind)
+    excluded = policy["excluded"]
+    if excluded:
+        result["ch"] = {cid:score for cid,score in result["ch"].items()
+                        if score <= 0 or source["channels"].get(cid) not in excluded}
     ids = source["ids"]
     manual = lane.get("manual", {})
     counts = collections.Counter()
@@ -111,13 +116,15 @@ def _tax_project(state, result, kind, now):
     parents = catalog["parents"]
     if tax.get("seed"):
         for code, n in source["history"].items():
+            if code in excluded:
+                continue
             counts[code] = n
             counts[parents[code]] += n
     for code, n in counts.items():
         scores[code] = min(3.0, math.log1p(n) * 0.45) if n >= 3 else 0
     for vid, (delta, at) in events.items():
         code = ids.get(vid)
-        if not code:
+        if not code or code in excluded:
             continue
         for key in (code, parents[code]):
             scores[key] += delta * SH_DECAY ** (max(0, now-at)/86400)
@@ -125,6 +132,8 @@ def _tax_project(state, result, kind, now):
                 counts[key] += 1
     rows, values, queries = [], {}, {}
     for key, label in labels.items():
+        if key in excluded:
+            continue
         edit = manual.get(key, 0)
         paused = edit is None
         parent = parents.get(key)
@@ -146,15 +155,108 @@ def _tax_project(state, result, kind, now):
             used.add(parent)
     result["kw"] = {labels[k]:v for k,v in values.items()}
     result["query_kw"] = queries
-    result["_taxonomy"] = dict(source=source, labels=labels, parents=parents, values=values,
+    result["_taxonomy"] = dict(**policy, labels=labels, parents=parents, values=values,
                                rows=rows, seed=tax.get("seed"), manual=manual)
+
+
+
+_tax_queue_lock = threading.Lock()
+_tax_music_title = re.compile(
+    r"\b(?:concerto completo|full concert|videoclip ufficiale|official (?:music |lyric )?video"
+    r"|video ufficiale|official audio|lyric video|live (?:at|in) concert)\b", re.I)
+
+
+def _tax_exclude(model, video):
+    banned = model.get("excluded", ())
+    if not banned:
+        return False
+    source = model["source"]
+    vid = video["id"]
+    key = source["ids"].get(vid) or source.get("predicted", {}).get(vid)
+    if key:
+        return key in banned
+    # Until classification, only use strong evidence. A music channel alone
+    # should not suppress interviews or documentaries.
+    title = video.get("title") or ""
+    if model.get("music") and _tax_music_title.search(title):
+        return True
+    clues = {source["clues"].get(w) for w in _rec_words(title)}
+    return bool(clues & banned) and not (clues - banned - {None})
+
+
+def _tax_candidates(profile, ranked):
+    model = profile.get("_taxonomy")
+    if not model or not model.get("preview") or not _uid():
+        return
+    src = model["source"]
+    queue = {}
+    for _, video in ranked:
+        vid = video["id"]
+        if (not re.fullmatch(r"[a-zA-Z0-9_-]{11}", vid) or vid in src["ids"]
+                or vid in src.get("predicted", {}) or not video.get("title")
+                or _yt_kind(video) == "music"):
+            continue
+        queue[vid] = [video["title"][:160], (video.get("author") or "")[:70]]
+        if len(queue) >= 100:
+            break
+    if not queue:
+        return
+    path = _os.path.join(_udir(_uid()), "topics.queue." + model["kind"] + ".json")
+    try:
+        with _tax_queue_lock:
+            old = jload(path, {})
+            now = int(time.time())
+            rows = {k: v for k, v in old.items() if v[0] > now-86400
+                    and k not in src["ids"] and k not in src.get("predicted", {})}
+            for vid, pair in queue.items():
+                rows.setdefault(vid, [now, *pair])
+            jsave(path, dict(list(rows.items())[-500:]))
+    except OSError:
+        log("topics", "Could not write candidate queue")
+
+
+def _tax_related(body):
+    # Work on the account response after the shared HTTP cache.
+    if not isinstance(body, dict) or not isinstance(body.get("recommendedVideos"), list) or not _uid():
+        return body
+    catalog = _tax_catalog()
+    if not catalog or not (catalog.get("preview") or catalog.get("excluded")):
+        return body
+    state = jload(_shorts_file(), {})
+    if not state.get("home") or not state.get("learn") or TAX_KEY not in state or FORMAT_KEY not in state:
+        return body
+    profiles = {}
+    for kind in ("short", "long"):
+        profiles[kind] = {"_taxonomy": _tax_policy(catalog, kind)}
+    kept, queues = [], {"short":[], "long":[]}
+    for row in body["recommendedVideos"]:
+        if not isinstance(row, dict) or not row.get("videoId"):
+            kept.append(row)
+            continue
+        video = dict(row, id=row["videoId"])
+        kind = _yt_kind(video)
+        if kind in profiles:
+            if _tax_exclude(profiles[kind]["_taxonomy"], video):
+                continue
+            queues[kind].append((0, video))
+        kept.append(row)
+    for kind, ranked in queues.items():
+        _tax_candidates(profiles[kind], ranked)
+    return dict(body, recommendedVideos=kept)
+
+
+def _tax_policy(catalog, kind):
+    excluded = set(catalog.get("excluded", []))
+    return dict(kind=kind, source=catalog[kind], excluded=excluded,
+                preview=catalog.get("preview") is True,
+                music=any(catalog["labels"].get(key) == "Musica e concerti" for key in excluded))
 
 
 def _tax_match(profile, video):
     model = profile["_taxonomy"]
     src = model["source"]
     vid = video["id"]
-    key = src["ids"].get(vid)
+    key = src["ids"].get(vid) or src.get("predicted", {}).get(vid)
     confidence = 1.0
     if not key and vid not in src["ids"] and model["seed"]:
         # For unseen candidates, use only correlations measured in the labeled
@@ -172,7 +274,7 @@ def _tax_match(profile, video):
             if len(top) == 1 or top[0][1] > top[1][1]:
                 key = top[0][0]
                 confidence = 0.35 if top[0][1] == 1 else 0.65
-    if not key:
+    if not key or key in model.get("excluded", ()):
         return 0, []
     parent = model["parents"][key]
     if any(model["manual"].get(k, 0) is None for k in (key, parent)):
@@ -187,7 +289,7 @@ def _tax_adjust(state, kind, word, op):
     if not catalog or op == "add":
         raise ValueError()
     key = next((k for k, label in catalog["labels"].items() if label == word), None)
-    if not key:
+    if not key or key in catalog.get("excluded", ()):
         raise ValueError()
     manual = state[TAX_KEY][kind].setdefault("manual", {})
     if op == "resume":

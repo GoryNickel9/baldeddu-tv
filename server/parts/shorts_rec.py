@@ -512,6 +512,8 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
         toks = _sh_tokens(v.get("title", ""), v.get("tags") or ())
         kw = sum(d["kw"].get(t, 0) for t in toks) / math.sqrt(len(toks)) if toks else 0
         if "_taxonomy" in d:
+            if _tax_exclude(d["_taxonomy"], v):
+                continue
             kw, toks = _tax_match(d, v)
         s = (d["ch"].get(v.get("authorId", ""), 0) + 0.6 * kw + src_bonus.get(v.get("src"), 0)
              + 0.1 * math.log10(1 + (v.get("views") or 0)) / 7
@@ -524,6 +526,7 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
         if v["id"] not in best or best[v["id"]][0] < s:
             best[v["id"]] = (s, v)
     ranked = sorted(best.values(), key=lambda sv: -sv[0])
+    _tax_candidates(d, ranked)
     if "_personal" in d:
         return _personal_shorts(d, ranked, n, rnd)
     out, per_ch = [], {}

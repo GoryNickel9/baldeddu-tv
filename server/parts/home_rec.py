@@ -180,7 +180,7 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
     three per channel, then one in three; none ever dropped, even past n), then one of the rest (older uploads of
     subscriptions among them; at most two per channel, every 4th something new). libv["tired"]: how often a liked
     channel or word was in the first 24 of a day's first Home since it was last watched, once per video
-    (_home_tire); each time lowers its score here by a tenth. Pure function so it can be tested."""
+    (_home_tire); each time lowers its score here by a tenth. Eligible accounts also queue unseen candidates after scoring."""
     import math
     import random
     rnd = rnd or random.Random()
@@ -209,6 +209,8 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
         k = len(toks) + len(words)
         kw = (sum(liked("kw", t) for t in toks) + 0.5 * sum(liked("kw", w) for w in words)) / math.sqrt(k) if k else 0
         if "_taxonomy" in d:
+            if _tax_exclude(d["_taxonomy"], v):
+                continue
             kw, toks = _tax_match(d, v)
             words = []
         src = "old" if v.get("src") == "sub" and not fresh(v) else v.get("src")
@@ -230,6 +232,7 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
         if libv.get("mix"):
             affinity[v["id"]] = max(kw, affinity.get(v["id"], 0))
     ranked = sorted(best.values(), key=lambda sv: -sv[0])
+    _tax_candidates(d, ranked)
     if libv.get("mix"):
         return _mix_rank(d, libv, ranked, order, n, fresh, rnd, affinity)
     # streams in the feed's order (with_live: the one that went live last first), then the week's uploads

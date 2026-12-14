@@ -591,6 +591,9 @@ class H(BaseHTTPRequestHandler):
             return self.videos_api()
         if p.endswith("/latest_version"):
             return self.download()
+        if p.startswith("/api/v1/videos/") and p.endswith("/related"):
+            status, payload = eng_api(p, self.qs(), warm=True)
+            return self.send(status, _tax_related(payload))
         if p.startswith("/api/v1/"):
             return self.send(*eng_api(p, self.qs(), warm=True))
         if re.match(r"/(vi|vi_webp|ggpht|sb)/", p):
@@ -945,6 +948,9 @@ class H(BaseHTTPRequestHandler):
                 # the comments are YouTube's slowest answer (~0.8 s): asked for now, they're ready when the page scrolls there
                 threading.Thread(target=eng_api, args=("/api/v1/comments/" + m.group(1), dict({"sort_by": "top"}, **({"hl": hl} if hl else {}))),
                                  name="comments-warm", daemon=True).start()
+        if code == 200 and _uid() and b'"recommendedVideos"' in body and _tax_catalog():
+            payload = _tax_related(json.loads(body))
+            body = json.dumps(payload, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Access-Control-Allow-Origin", "*")

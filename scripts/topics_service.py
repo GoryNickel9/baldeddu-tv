@@ -103,10 +103,44 @@ def completion(text, ledger, limit, max_tokens):
     return json.loads(choice["message"]["content"])
 
 
+def preview(data, snapshot, ledger, guard):
+    """Classify candidates after watched items. No exposure contributes to scores."""
+    if not enabled(data, snapshot) or data.get("preview") is not True:
+        return 0
+    count = 0
+    for kind in KINDS:
+        lane = data[kind]
+        cache = lane.setdefault("predicted", {})
+        todo = {}
+        for vid, row in snapshot.get("candidates", {}).get(kind, {}).items():
+            if vid in cache or vid in lane["ids"] or not re.fullmatch(r"[a-zA-Z0-9_-]{11}", vid):
+                continue
+            safe = sanitized(vid, row)
+            if safe[0]:
+                todo[vid] = safe
+            if len(todo) == BATCH:
+                break
+        if not todo:
+            continue
+        if guard:
+            guard(kind, todo, "candidates")
+        try:
+            values = classify(list(todo.values()), data, ledger, limit=MONTHLY-1_000_000)
+        except (RuntimeError, ValueError, OSError) as exc:
+            print("Candidate classification deferred", type(exc).__name__)
+            continue
+        for vid, code in zip(todo, values, strict=True):
+            cache[vid] = str(code) if code else ""
+            count += 1
+        if len(cache) > 20000:
+            lane["predicted"] = dict(list(cache.items())[-20000:])
+    return count
+
+
 def enabled(data, snapshot):
     return (bool(data.get("owner")) and data["owner"] == snapshot.get("owner")
             and snapshot.get("authorized") is True and snapshot.get("learn") is True
-            and snapshot.get("home") is True and any(snapshot.get("history", {}).get(k) for k in KINDS))
+            and snapshot.get("home") is True and snapshot.get("hasHistory", any(snapshot.get("history", {}).get(k) for k in KINDS)))
 
 
 def update(data, snapshot, ledger, guard=None, attempts=None):
@@ -121,6 +155,11 @@ def update(data, snapshot, ledger, guard=None, attempts=None):
             if vid in cache or not re.fullmatch(r"[\w-]{11}", vid):
                 continue
             if vid not in history:
+                continue
+            predicted = data[kind].get("predicted", {})
+            if vid in predicted:
+                cache[vid] = predicted.pop(vid)
+                count += 1
                 continue
             safe = sanitized(vid, history[vid][:2])
             if safe[0]:
@@ -140,13 +179,13 @@ def update(data, snapshot, ledger, guard=None, attempts=None):
             return completion(prompt+"\n"+api.encode(payload).decode(), ledger, MONTHLY, 2500)
 
         count += discover(data, kind, history, ask, attempts=attempts)
-    return count
+    return count + preview(data, snapshot, ledger, guard)
 
 
 # Return local metadata only for relevant history entries. Do not trust a
 # client-supplied title or the request's claimed format over stored history.
 READ = """
-import sys,json,pathlib
+import sys,json,pathlib,time,re
 sys.path.insert(0,"/app/server")
 import tubehaus_server as server
 user=sys.argv[1]
@@ -160,16 +199,27 @@ if not (catalog.get('owner')==user and data and 'format_profiles_v1' in state
     sys.exit()
 known=server._yt_known_shorts(state.get("seen",{}))
 history={"long":{},"short":{}}
+has_history=False
 pending={kind:data.get(kind,{}).get("pending",{}) for kind in history}
 for row in json.loads((p/'ytlib.json').read_bytes()).get("hist",[]):
     if not isinstance(row,dict): continue
     vid=row.get("id")
     kind=server._yt_kind(row,known)
     if kind not in history or not isinstance(vid,str) or not row.get("title"): continue
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{11}",vid) or vid in catalog.get("musicOnly",{}): continue
+    has_history=True
     if not (vid in pending[kind] or catalog[kind]["ids"].get(vid)==""): continue
     if not data.get("seed") and vid not in data[kind].get("events",{}): continue
     history[kind][vid]=[row["title"],row.get("author",""),row.get("authorId","")]
+candidates={}
+if has_history and catalog.get("preview") is True:
+    for kind in history:
+        path=p/("topics.queue."+kind+".json")
+        if path.is_file():
+            candidates[kind]={vid:row[1:] for vid,row in json.loads(path.read_bytes()).items()
+                              if row[0]>max(time.time()-86400,state.get("resetAt",0),state.get("homeAt",0))}
 print(json.dumps(dict(owner=user,authorized=True,learn=True,home=True,history=history,
+                      hasHistory=has_history,candidates=candidates,
                       **{k:list(v) for k,v in pending.items()})))
 """
 PUBLISH = """
@@ -217,10 +267,10 @@ def main():
         if not enabled(data, snapshot):
             return
 
-        def guard(kind, rows):
+        def guard(kind, rows, section="history"):
             current = snapshot_now()
             if not enabled(data, current) or any(
-                current["history"][kind].get(vid) != snapshot["history"][kind][vid] for vid in rows
+                current.get(section, {}).get(kind, {}).get(vid) != snapshot[section][kind][vid] for vid in rows
             ):
                 raise RuntimeError("Account history changed, retry on the next tick")
 

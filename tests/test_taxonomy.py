@@ -87,6 +87,64 @@ class TaxonomyTests(unittest.TestCase):
         self.assertNotIn("taxonomy", s.rec_get()[1]["personal"])
         self.assertNotIn("_taxonomy", self.profile("short"))
 
+    def test_exclusion_and_response_queue(self):
+        self.enable()
+        s = self.s
+        self.catalog.update(excluded=["1"], preview=True)
+        self.catalog["labels"]["1"] = "Musica e concerti"
+        self.path.write_text(json.dumps(self.catalog))
+        profile = self.profile("long")
+        self.assertFalse(profile["query_kw"])
+        self.assertFalse(profile["kw"])
+        self.assertEqual(profile["_taxonomy"]["rows"][0]["support"], 0)
+        self.assertTrue(s._tax_exclude(profile["_taxonomy"],dict(id="a"*11)))
+        self.assertTrue(s._tax_exclude(profile["_taxonomy"],dict(id="b"*11,title="Concerto completo")))
+        self.assertEqual(s.rec_set({"personal":dict(kind="long",word="Musica e concerti",action="resume")})[0],400)
+        body = dict(recommendedVideos=[dict(videoId="a"*11,title="Example"),
+                                       dict(videoId="b"*11,title="Interview",author="Test")])
+        filtered = s._tax_related(body)
+        self.assertEqual(len(body["recommendedVideos"]),2)
+        self.assertEqual(len(filtered["recommendedVideos"]),1)
+        queue = json.loads(self.path.with_name("topics.queue.long.json").read_text())
+        self.assertEqual(queue["b"*11][1:], ["Interview", "Test"])
+        self.assertNotIn("a"*11,queue)
+        s._req.user = "other"
+        self.assertIs(s._tax_related(body),body)
+
+    def test_preview_before_watch_separate_budget_and_no_learning(self):
+        self.enable()
+        self.catalog.update(preview=True)
+        vid = "b"*11
+        snap = dict(owner="example",home=True,learn=True,authorized=True,hasHistory=True,
+                    history={"long":{}},candidates={"long":{vid:["Chess","Club"]}})
+        with patch.object(service,"classify",return_value=[1]) as classify:
+            self.assertEqual(service.update(self.catalog,snap,None),1)
+            self.assertEqual(classify.call_args.kwargs["limit"],4_000_000)
+            self.assertNotIn(vid,self.catalog["long"]["ids"])
+            self.assertEqual(self.catalog["long"]["history"],{"1":5})
+            self.assertEqual(service.update(self.catalog,snap,None),0)
+            self.path.write_text(json.dumps(self.catalog))
+            profile = self.profile("long")
+            self.assertGreater(self.s._tax_match(profile, dict(id=vid))[0],0)
+            snap.update(long=[vid],history={"long":{vid:["Chess","Club","cid"]}})
+            self.assertEqual(service.update(self.catalog,snap,None),1)
+            self.assertEqual(self.catalog["long"]["ids"][vid],"1")
+            self.assertNotIn(vid,self.catalog["long"]["predicted"])
+            classify.assert_called_once()
+
+    def test_preview_requires_opt_in_and_history(self):
+        self.enable()
+        snap = dict(owner="example",home=True,learn=True,authorized=True,hasHistory=True,
+                    history={},candidates={"short":{"b"*11:["Title","Channel"]}})
+        with patch.object(service,"classify") as classify:
+            self.assertEqual(service.update(self.catalog,snap,None),0)
+            self.catalog["preview"] = True
+            self.assertEqual(service.update(self.catalog,snap | dict(hasHistory=False),None),0)
+            classify.assert_not_called()
+            classify.side_effect = RuntimeError("Monthly classification budget reached")
+            self.assertEqual(service.update(self.catalog,snap,None),0)
+            self.assertEqual(self.catalog["short"]["predicted"],{})
+
     def test_budget_and_minimisation(self):
         self.enable()
         with tempfile.TemporaryDirectory() as folder, patch.object(service.api,"request") as post:
