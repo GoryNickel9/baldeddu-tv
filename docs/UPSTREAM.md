@@ -100,13 +100,15 @@ The admin report and optional 24-hour capture now separate Android and browser p
 
 Compared Baldeddu TV 1.0.19 (`main` at `9b8dfb8e`) with [four main commits](https://github.com/biolend83/tubehaus/compare/c7777d78...010a1677) through `010a16779ef8a928e3b957e5b1d2cf02e5d258ba` and [four android-app commits](https://github.com/biolend83/tubehaus/compare/274d1d5d...ca91757c) through `ca91757c5c9b7813095602ee5776ff2dd14e668f`. Start the next comparison at these SHAs. [Server 2.10.0](https://github.com/biolend83/tubehaus/releases/tag/v2.10.0) is stable. The server notes link to app 2.10.0, but GitHub had no public app tag or release for it at review time. [App 2.9.0](https://github.com/biolend83/tubehaus/releases/tag/app-v2.9.0) remains the stable reference.
 
-### Approved and applied locally
+### Published in Baldeddu TV 1.0.20
+
+[Release app-v1.0.20](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.20) and the Raspberry Pi server and web images use fork `main` commit [6390586d](https://github.com/GoryNickel9/baldeddu-tv/commit/6390586dcb6b6de5fd91bbff9ed8b48558b9d46f). The three TubeHaus fixes below and the fork's OkHttp 5.5.1 update are complete. Skip all four in future proposals, including when a later release repeats them. Revisit only if a new change or regression warrants it.
 
 | Branch | SHA | Change and regression checks |
 | --- | --- | --- |
-| main | [10d897f5](https://github.com/biolend83/tubehaus/issues/513) | A mid-stream 403 on a URL expired or expiring within 30 seconds clears the video's caches without setting a six-hour SABR preference or refreshing the visitor. A missing player response delays further standard page requests for that video by 30 seconds. Tests cover true cut-offs, cached failures, the 500-entry limit and fast requests. |
-| main | [a6cca15d](https://github.com/biolend83/tubehaus/pull/515) | Keep spoken text between sound cues. Tests cover cue-only lines, mixed delimiters and speech. |
-| main | [ba959f05](https://github.com/biolend83/tubehaus/pull/510) | Back now reaches the fallback when the Tizen API is absent or throws. Simulated Tizen, webOS, Palm and browser tests cover exit and history navigation. Player keys keep their local behavior. |
+| main | `10d897f5` [#513](https://github.com/biolend83/tubehaus/issues/513) | A mid-stream 403 on a URL expired or expiring within 30 seconds clears the video's caches without setting a six-hour SABR preference or refreshing the visitor. A missing player response delays further standard page requests for that video by 30 seconds. Tests cover true cut-offs, cached failures, the 500-entry limit and fast requests. |
+| main | `a6cca15d` [#515](https://github.com/biolend83/tubehaus/pull/515) | Keep spoken text between sound cues. Tests cover cue-only lines, mixed delimiters and speech. |
+| main | `ba959f05` [#510](https://github.com/biolend83/tubehaus/pull/510) | Back now reaches the fallback when the Tizen API is absent or throws. Simulated Tizen, webOS, Palm and browser tests cover exit and history navigation. Player keys keep their local behavior. |
 
 ### Pending decisions
 
@@ -123,14 +125,16 @@ Keep independent version numbers for main `010a1677` and android-app `b0bfcf7f`.
 
 No new [TubeHaus advisory](https://github.com/biolend83/tubehaus/security/advisories) appeared. Dependabot alerts remain disabled on the fork. The safe-link test and four Python tests covering library access, age gates and SABR passed in the local working tree. The probes above used simulated inputs. No device or live playback tests ran.
 
-1. **Approved and applied locally on fork main based on `9b8dfb8e`.** [OkHttp 5.5.1](https://github.com/lysine-dev/okhttp/blob/parent-5.5.1/CHANGELOG.md#version-551) replaces 5.4.0 and blocks eight compromised eMudhra intermediates. Gradle resolved 5.5.1 for Android release and desktop runtime. Both use Okio 3.18.1. The Android library requires compile SDK 37, which [requires Android Gradle Plugin 9.1.1](https://developer.android.com/build/releases/about-agp#api-level-support). The build uses Gradle 9.3.1 and Kotlin 2.2.10. The minimum and target APIs remain 25 and 36.
+1. **Published in 1.0.20 on fork `main` at `6390586d`.** [OkHttp 5.5.1](https://github.com/lysine-dev/okhttp/blob/parent-5.5.1/CHANGELOG.md#version-551) replaces 5.4.0 and blocks eight compromised eMudhra intermediates. Gradle resolved 5.5.1 for Android release and desktop runtime. Both use Okio 3.18.1. The Android library requires compile SDK 37, which [requires Android Gradle Plugin 9.1.1](https://developer.android.com/build/releases/about-agp#api-level-support). The build uses Gradle 9.3.1 and Kotlin 2.2.10. The minimum and target APIs remain 25 and 36.
 2. **Verify deployed images separately.** The server installs yt-dlp without a fixed version. [2026.12.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12) fixes YouTube extraction and changes live HLS selection. Check the installed version and test captions and live audio before updating. The previously tested Caddy 2.11.9 is above the [affected range through 2.11.4](https://github.com/advisories/GHSA-8qx7-j2v2-x6q5). Deployment versions remain unknown.
 
 ### Validation after the four changes
 
-- Ubuntu with Python 3.12 and Caddy 2.11.9 passed 584 tests. The socket guard recorded zero external connection attempts. Node passed 67 tests, including audio selection and Shorts preloading. The strict localization check passed for 805 keys.
+- The isolated release passed 578 server tests and 55 JavaScript tests. The earlier working tree included unrelated work and passed 584 and 67 respectively. The socket guard recorded zero external connection attempts. The strict localization check passed for 805 keys.
 - With a simulated 429 page, concurrent track requests and a retry at 29,999 ms made one fetch in total. The next request at 30,000 ms made a second fetch.
 - Android passed 213 unit tests, including TLS and account isolation. Gradle checked release dependencies and built the debug and instrumentation APKs. The debug APK contains the OkHttp certificate blocklist and reports minimum API 25 and target API 36. A separate OkHttp JVM check retrieved a byte range through a local HTTP proxy with status 206.
 - Windows passed 207 of 208 desktop tests. The previously reported Linux font symlink case still fails on Windows. The same compiled tests passed 208 of 208 under Ubuntu with JRE 21 and the matching Linux Skiko runtime. No physical TV, live YouTube playback or instrumented device tests ran.
 
-The four approved changes are local. The last review merge still ends at `c7777d78`. No new merge or deployment was authorized.
+GitHub Actions passed for [server and web](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/49281657434), [Android](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/49281657402) and [ARM64](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/49281869967). The published APK matched the signed build. An Android 15 emulator upgraded from 1.0.19 to 1.0.20 in place. Both Raspberry Pi services passed health and revision checks.
+
+For the next comparison, review commits **after** `010a1677` on TubeHaus `main` and **after** `ca91757c` on `android-app`. The last history-only merge at `c7777d78` predates these selective ports.
