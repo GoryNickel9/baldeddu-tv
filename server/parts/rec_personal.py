@@ -271,7 +271,7 @@ def _personal_state(d):
             if len(w) <= 40
         ]
     result["personal"] = dict(settings=_personal_settings(p), stats=stats, choices=choices)
-    if TAX_KEY in d:
+    if TAX_KEY in d and d.get("learn") and _tax_catalog():
         result["personal"]["taxonomy"] = True
     return result
 

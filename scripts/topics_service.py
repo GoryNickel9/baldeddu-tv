@@ -11,8 +11,10 @@ from zoneinfo import ZoneInfo
 
 if __package__:
     from .deepseek_full import api, RULES, sanitized
+    from .topics_discovery import discover
 else:
     from deepseek_full import api, RULES, sanitized
+    from topics_discovery import discover
 
 MONTHLY = 5_000_000  # micro USD, both formats together
 BATCH = 50
@@ -74,13 +76,18 @@ def prepare(root, user):
 def classify(pairs, catalog, ledger, limit=MONTHLY):
     codes = {int(k): [catalog["labels"][p], catalog["labels"][k]] for k,p in catalog["parents"].items()}
     text = RULES+api.encode(codes).decode()+"\n"+api.encode(dict(enumerate(pairs,1))).decode()
+    result = completion(text, ledger, limit, 1024)
+    return api.assignments(result, codes, len(pairs))
+
+
+def completion(text, ledger, limit, max_tokens):
     body = api.encode(dict(model=api.MODEL, thinking={"type":"disabled"}, temperature=0,
-                           max_tokens=1024, response_format={"type":"json_object"},
+                           max_tokens=max_tokens, response_format={"type":"json_object"},
                            messages=[dict(role="system", content=api.SYSTEM), dict(role="user",content=text)]))
     # Charge the entire reservation on an ambiguous failure, including process death.
     book = read(ledger) if ledger.exists() else {}
     month = datetime.now(ZoneInfo("Europe/Rome")).strftime("%Y-%m")
-    reserve = api.peak_cost(len(body)+2048, 0, 1024)
+    reserve = api.peak_cost(len(body)+2048, 0, max_tokens)
     if book.get(month, 0)+reserve > limit:
         raise RuntimeError("Monthly classification budget reached")
     book[month] = book.get(month, 0)+reserve
@@ -89,43 +96,81 @@ def classify(pairs, catalog, ledger, limit=MONTHLY):
     u = api.usage_key(result["usage"])
     book[month] += api.peak_cost(u["input"], u["hit"], u["output"])-reserve
     api.save(ledger, api.encode(book))
+    print("DeepSeek tokens", u["input"], u["hit"], u["output"])
     choice = result["choices"][0]
     if choice["finish_reason"] != "stop":
         raise ValueError("Truncated classification")
-    return api.assignments(json.loads(choice["message"]["content"]), codes, len(pairs))
+    return json.loads(choice["message"]["content"])
 
 
-def update(data, snapshot, ledger):
-    if not snapshot.get("learn") or not snapshot.get("home"):
+def enabled(data, snapshot):
+    return (bool(data.get("owner")) and data["owner"] == snapshot.get("owner")
+            and snapshot.get("authorized") is True and snapshot.get("learn") is True
+            and snapshot.get("home") is True and any(snapshot.get("history", {}).get(k) for k in KINDS))
+
+
+def update(data, snapshot, ledger, guard=None, attempts=None):
+    if not enabled(data, snapshot):
         return 0
     count = 0
     for kind in KINDS:
+        history = snapshot["history"].get(kind, {})
         cache = data[kind]["ids"]
         todo = {}
-        for vid, pair in snapshot.get(kind, {}).items():
+        for vid in snapshot.get(kind, {}):
             if vid in cache or not re.fullmatch(r"[\w-]{11}", vid):
                 continue
-            safe = sanitized(vid, pair)
+            if vid not in history:
+                continue
+            safe = sanitized(vid, history[vid][:2])
             if safe[0]:
                 todo[vid] = safe
             if len(todo) == BATCH:
                 break
         if todo:
+            if guard:
+                guard(kind, todo)
             values = classify(list(todo.values()), data, ledger)
             for vid, code in zip(todo, values, strict=True):
                 cache[vid] = str(code) if code else ""
                 count += 1
+        def ask(prompt, payload):
+            if guard:
+                guard(kind, history)
+            return completion(prompt+"\n"+api.encode(payload).decode(), ledger, MONTHLY, 2500)
+
+        count += discover(data, kind, history, ask, attempts=attempts)
     return count
 
 
-# The key stays on the host. Read only the queue and switches from the container.
+# Return local metadata only for relevant history entries. Do not trust a
+# client-supplied title or the request's claimed format over stored history.
 READ = """
 import sys,json,pathlib
-p=pathlib.Path('/data/users')/sys.argv[1]
+sys.path.insert(0,"/app/server")
+import tubehaus_server as server
+user=sys.argv[1]
+p=pathlib.Path('/data/users')/user
 state=json.loads((p/'shorts.json').read_bytes())
 data=state.get('taxonomy_v1',{})
-print(json.dumps(dict(learn=state.get('learn') and 'format_profiles_v1' in state,
- home=state.get('home'), **{k:data.get(k,{}).get('pending',{}) for k in ('long','short')})))
+catalog=json.loads((p/'topics.catalog.json').read_bytes())
+if not (catalog.get('owner')==user and data and 'format_profiles_v1' in state
+        and state.get('home') is True and state.get('learn') is True):
+    print('{}')
+    sys.exit()
+known=server._yt_known_shorts(state.get("seen",{}))
+history={"long":{},"short":{}}
+pending={kind:data.get(kind,{}).get("pending",{}) for kind in history}
+for row in json.loads((p/'ytlib.json').read_bytes()).get("hist",[]):
+    if not isinstance(row,dict): continue
+    vid=row.get("id")
+    kind=server._yt_kind(row,known)
+    if kind not in history or not isinstance(vid,str) or not row.get("title"): continue
+    if not (vid in pending[kind] or catalog[kind]["ids"].get(vid)==""): continue
+    if not data.get("seed") and vid not in data[kind].get("events",{}): continue
+    history[kind][vid]=[row["title"],row.get("author",""),row.get("authorId","")]
+print(json.dumps(dict(owner=user,authorized=True,learn=True,home=True,history=history,
+                      **{k:list(v) for k,v in pending.items()})))
 """
 PUBLISH = """
 import sys,json,pathlib,os
@@ -163,9 +208,26 @@ def main():
         raise ValueError("Catalog belongs to another account")
     cmd = ["docker", "exec", "-i", "baldeddu-tv-server-1", "python3", "-B", "-c"]
     if args.tick:
-        snapshot = json.loads(subprocess.check_output(cmd+[READ,args.user]))
-        count = update(data, snapshot, Path("monthly.json"))
-        if count:
+        def snapshot_now():
+            if not Path("consent").is_file() or Path("consent").read_text().strip() != args.user:
+                return {}
+            return json.loads(subprocess.check_output(cmd+[READ,args.user]))
+
+        snapshot = snapshot_now()
+        if not enabled(data, snapshot):
+            return
+
+        def guard(kind, rows):
+            current = snapshot_now()
+            if not enabled(data, current) or any(
+                current["history"][kind].get(vid) != snapshot["history"][kind][vid] for vid in rows
+            ):
+                raise RuntimeError("Account history changed, retry on the next tick")
+
+        before = api.encode(data)
+        count = update(data, snapshot, Path("monthly.json"), guard, Path("reviews.json"))
+        if api.encode(data) != before:
+            Path("publish.pending").touch()
             api.save(path, api.encode(data))
         elif not args.publish and not Path("publish.pending").exists():
             return

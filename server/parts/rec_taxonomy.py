@@ -12,12 +12,30 @@ def _tax_read(path, stamp):
     return catalog
 
 
+@functools.lru_cache(maxsize=8)
+def _tax_has_history(path, stamp):
+    library = jload(path, {})
+    return isinstance(library, dict) and any(
+        isinstance(row, dict) and isinstance(row.get("id"), str)
+        and re.fullmatch(r"[\w-]{11}", row["id"]) and _yt_kind(row) != "music"
+        for row in library.get("hist") or ()
+    )
+
+
 def _tax_catalog():
     if not _uid():
         return None
-    path = _os.path.join(_udir(_uid()), "topics.catalog.json")
+    directory = _udir(_uid())
+    if not directory:
+        return None
+    path = _os.path.join(directory, "topics.catalog.json")
     try:
-        return _tax_read(path, _os.stat(path).st_mtime_ns)
+        catalog = _tax_read(path, _os.stat(path).st_mtime_ns)
+        if not catalog or catalog.get("owner") != _uid():
+            return None
+        history = _ytlib_file()
+        if _tax_has_history(history, _os.stat(history).st_mtime_ns):
+            return catalog
     except OSError:
         return None
 
@@ -53,6 +71,9 @@ def _tax_init(state):
 def _tax_record(state, event, now):
     if TAX_KEY not in state or FORMAT_KEY not in state:
         return
+    catalog = _tax_catalog()
+    if not catalog:
+        return
     kind, vid = event["kind"], event["id"]
     lane = state[TAX_KEY][kind]
     events = lane.setdefault("events", {})
@@ -62,14 +83,12 @@ def _tax_record(state, event, now):
     events[vid] = [round(max(-1, min(1, strength)) * 0.5, 4), int(now)]
     while len(events) > 2000:
         del events[next(iter(events))]
-    catalog = _tax_catalog()
-    if catalog:
-        cached = catalog[kind]["ids"]
-        if "pending" in lane:
-            lane["pending"] = {k:v for k,v in lane["pending"].items() if k not in cached}
-    if catalog and vid not in cached and event["title"].strip():
+    cached = catalog[kind]["ids"]
+    if "pending" in lane:
+        lane["pending"] = {k:True for k in lane["pending"] if k not in cached}
+    if vid not in cached:
         queue = lane.setdefault("pending", {})
-        queue[vid] = [event["title"][:160], event["author"][:70]]
+        queue[vid] = True  # only the worker reads metadata, from the current library
         while len(queue) > 500:
             del queue[next(iter(queue))]
 

@@ -14,6 +14,7 @@ class TaxonomyTests(unittest.TestCase):
 
     def enable(self):
         s = self.s
+        s.jsave(s._ytlib_file(), {"hist": [{"id":"a"*11,"title":"Sport"}]})
         d = s._sh_load()
         p = s._personal_init(d)
         p.update(long={"old": 5}, short={"bad": None}, removed_short=["x"], removed_long=["y"])
@@ -65,7 +66,7 @@ class TaxonomyTests(unittest.TestCase):
                     kind=kind, watched=30, len=30))[1]["applied"],1)
             d = s._sh_load()
             self.assertEqual(len(d[s.TAX_KEY][kind]["events"]),1)
-            self.assertEqual(d[s.TAX_KEY][kind]["pending"]["b"*11], ["Test","Creator"])
+            self.assertIs(d[s.TAX_KEY][kind]["pending"]["b"*11], True)
             self.assertEqual(d[s.FORMAT_KEY][kind]["kw"], {})
         self.catalog["short"]["ids"] = {"b"*11:"1"}
         self.path.write_text(json.dumps(self.catalog))
@@ -74,13 +75,26 @@ class TaxonomyTests(unittest.TestCase):
         self.assertEqual(choices["short"][1]["support"],1)
         self.assertEqual(choices["long"][1]["support"],5)
 
+    def test_history_required_before_migration_and_after_clear(self):
+        self.enable()
+        s = self.s
+        for history in ([], [{"id":"a"*11,"music":True}]):
+            s.jsave(s._ytlib_file(), {"hist":history})
+            self.assertNotIn(s.TAX_KEY, s._sh_load())
+        s.jsave(s._ytlib_file(), {"hist":[{"id":"a"*11}]})
+        self.assertTrue(s.rec_get()[1]["personal"]["taxonomy"])
+        s.jsave(s._ytlib_file(), {"hist":[]})
+        self.assertNotIn("taxonomy", s.rec_get()[1]["personal"])
+        self.assertNotIn("_taxonomy", self.profile("short"))
+
     def test_budget_and_minimisation(self):
         self.enable()
         with tempfile.TemporaryDirectory() as folder, patch.object(service.api,"request") as post:
             ledger=Path(folder)/"costs.json"
             with self.assertRaises(RuntimeError):
                 service.classify([["Title","Channel"]], self.catalog, ledger, limit=1)
-            snapshot=dict(home=True,learn=False,long={"b"*11:["Title","Creator"]})
+            snapshot=dict(home=True,learn=False,owner="example",authorized=True,
+                          history={"long":{"b"*11:["Title","Creator","cid"]}},long=["b"*11])
             self.assertEqual(service.update(self.catalog,snapshot,ledger),0)
             post.assert_not_called()
             snapshot["learn"]=True
