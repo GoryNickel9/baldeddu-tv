@@ -32,7 +32,13 @@ def benchmark(rows):
         print("fold", i, len(parts[i]), covered, correct, "seconds", round(time.perf_counter()-start, 4))
 
 
-def train(root, catalog, evaluate=False):
+def confirmed_rows(lane, history):
+    return [(*sanitized(vid, history[vid][:2]), lane["ids"][vid])
+            for vid in lane.get("confirmed", {})
+            if vid in history and vid not in lane["seedIds"] and lane["ids"].get(vid)]
+
+
+def train(root, catalog, evaluate=False, recent=None):
     for kind in ("long", "short"):
         lane = catalog[kind]
         folder = root if kind == "long" else root / "shorts"
@@ -40,6 +46,7 @@ def train(root, catalog, evaluate=False):
         rows = [(*sanitized(vid, history[vid]), lane["ids"][vid])
                 for vid in lane["seedIds"] if vid in history and lane["ids"].get(vid)
                 and vid not in catalog.get("musicOnly", {})]
+        rows.extend(confirmed_rows(lane, (recent or {}).get(kind, {})))
         print(kind, len(rows))
         if evaluate:
             benchmark(rows)

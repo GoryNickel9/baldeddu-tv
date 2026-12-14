@@ -1,5 +1,6 @@
 """Host-side classifier. Only provision explicitly authorized, split accounts."""
 import argparse
+import hashlib
 from collections import Counter, defaultdict
 from datetime import datetime
 import json
@@ -161,6 +162,8 @@ def update(data, snapshot, ledger, guard=None, attempts=None):
             predicted = data[kind].get("predicted", {})
             if vid in predicted:
                 cache[vid] = predicted.pop(vid)
+                if cache[vid]:
+                    data[kind].setdefault("confirmed", {})[vid] = True
                 count += 1
                 continue
             safe = sanitized(vid, history[vid][:2])
@@ -182,6 +185,8 @@ def update(data, snapshot, ledger, guard=None, attempts=None):
             else:
                 for vid, code in zip(todo, values, strict=True):
                     cache[vid] = str(code) if code else ""
+                    if code:
+                        data[kind].setdefault("confirmed", {})[vid] = True
                     count += 1
         def ask(prompt, payload):
             if guard:
@@ -192,14 +197,17 @@ def update(data, snapshot, ledger, guard=None, attempts=None):
                 # The guard above must still abort on revoked consent.
                 raise OSError("Remote discovery unavailable") from exc
 
+        unresolved = {vid for vid in history if cache.get(vid) == ""}
         try:
             added = discover(data, kind, history, ask, attempts=attempts)
         except (ValueError, OSError) as exc:
             print("Discovery deferred", type(exc).__name__)
         else:
             count += added
-            if added and attempts is not None and data[kind].get("localRules"):
-                train(attempts.parent, data)
+            if added:
+                for vid in unresolved:
+                    if cache.get(vid) and vid not in data[kind]["seedIds"]:
+                        data[kind].setdefault("confirmed", {})[vid] = True
     return count + preview(data, snapshot, ledger, guard)
 
 
@@ -229,7 +237,8 @@ for row in json.loads((p/'ytlib.json').read_bytes()).get("hist",[]):
     if kind not in history or not isinstance(vid,str) or not row.get("title"): continue
     if not re.fullmatch(r"[a-zA-Z0-9_-]{11}",vid) or vid in catalog.get("musicOnly",{}): continue
     has_history=True
-    if not (vid in pending[kind] or catalog[kind]["ids"].get(vid)==""): continue
+    if not (vid in pending[kind] or catalog[kind]["ids"].get(vid)==""
+            or vid in catalog[kind].get("confirmed",{})): continue
     if not data.get("seed") and vid not in data[kind].get("events",{}): continue
     history[kind][vid]=[row["title"],row.get("author",""),row.get("authorId","")]
 candidates={}
@@ -281,6 +290,7 @@ def main():
     cmd = ["docker", "exec", "-i", "baldeddu-tv-server-1", "python3", "-B", "-c"]
     if args.train:
         train(Path.cwd(), data)
+        data.pop("trainedOn", None)
         api.save(path, api.encode(data))
     if args.tick:
         def snapshot_now():
@@ -301,6 +311,16 @@ def main():
 
         before = api.encode(data)
         count = update(data, snapshot, Path("monthly.json"), guard, Path("reviews.json"))
+        if any("localRules" in data[k] for k in KINDS):
+            # Learn only from actual watches labeled by DeepSeek. The candidate
+            # cache and our own predictions must never reinforce themselves.
+            signature = {k: sorted(v for v in data[k].get("confirmed", {})
+                                   if v in snapshot["history"].get(k, {})) for k in KINDS}
+            counts = {k: sum(data[k]["history"].values()) for k in KINDS}
+            stamp = hashlib.sha256(api.encode([signature, counts])).hexdigest()
+            if data.get("trainedOn") != stamp:
+                train(Path.cwd(), data, recent=snapshot["history"])
+                data["trainedOn"] = stamp
         if api.encode(data) != before:
             Path("publish.pending").touch()
             api.save(path, api.encode(data))

@@ -130,6 +130,10 @@ class TaxonomyTests(unittest.TestCase):
             self.assertEqual(service.update(self.catalog,snap,None),1)
             self.assertEqual(self.catalog["long"]["ids"][vid],"1")
             self.assertNotIn(vid,self.catalog["long"]["predicted"])
+            from scripts.topics_train import confirmed_rows
+            self.assertEqual(confirmed_rows(self.catalog["long"],snap["history"]["long"]),
+                             [("Chess","Club","1")])
+            self.assertEqual(confirmed_rows(self.catalog["long"],{}),[])
             classify.assert_called_once()
 
     def test_preview_requires_opt_in_and_history(self):
@@ -183,6 +187,7 @@ class TaxonomyTests(unittest.TestCase):
             self.assertEqual(classify.call_args.args[0],[["Qualcosa","Club"]])
             self.assertEqual(self.catalog["long"]["ids"][local["id"]],"1")
             self.assertNotIn(unknown["id"],self.catalog["long"]["ids"])
+            self.assertNotIn(local["id"],self.catalog["long"].get("confirmed", {}))
         self.catalog["excluded"] = ["1"]
         self.assertTrue(s._tax_exclude(s._tax_policy(self.catalog,"long"),local))
 

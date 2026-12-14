@@ -23,7 +23,7 @@ Il Raspberry costruisce regole separate per video e Shorts dalle etichette del c
 
 Il server usa subito la previsione locale per il filtro e per l’ordinamento, con peso tematico del 90%. Per i candidati ambigui continua a usare indizi attenuati in attesa del ciclo remoto. Il servizio ripete il controllo locale prima di inviare le voci in coda e prima di classificare la cronologia. Anche a budget esaurito può salvare le decisioni locali. La scoperta di nuovi argomenti resta affidata a DeepSeek.
 
-Copiare `server/parts/topic_local.py` e `scripts/topics_train.py` accanto a `topics_service.py` sul Raspberry. Nella cartella privata, con il timer sospeso e una copia del catalogo, eseguire `python3 topics_train.py --evaluate` per confrontare le previsioni con le etichette storiche in cinque gruppi disgiunti per titolo. Poi eseguire `python3 topics_service.py ACCOUNT --train --publish` e riattivare il timer. La scoperta di nuovi gruppi aggiorna le regole dai dati iniziali disponibili.
+Copiare `server/parts/topic_local.py` e `scripts/topics_train.py` accanto a `topics_service.py` sul Raspberry. Nella cartella privata, con il timer sospeso e una copia del catalogo, eseguire `python3 topics_train.py --evaluate` per confrontare le previsioni con le etichette storiche in cinque gruppi disgiunti per titolo. Poi eseguire `python3 topics_service.py ACCOUNT --train --publish` e riattivare il timer. Il servizio ricalcola le regole quando cambia il campione iniziale o l’insieme delle nuove visioni confermate da DeepSeek ancora in cronologia. Una classificazione preventiva entra nell’addestramento solo dopo la visione.
 
 ## Candidati ed esclusioni per account
 
