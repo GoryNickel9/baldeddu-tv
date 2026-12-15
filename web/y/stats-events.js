@@ -4,6 +4,12 @@ const pending = [], trackers = [];
 let account = "", allowed = false, incognito, activeBatch, sending, generation = 0;
 let today = null;
 let stallMethods = false;
+let startupFailures = false;
+let startupTimings = false;
+
+export function timingsEnabled() {
+  return startupTimings && statsEnabled();
+}
 
 export const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   x => x.toString(16).padStart(2, "0")).join("");
@@ -58,6 +64,10 @@ function updateToday(data) {
 
 export function recordStat(event) {
   if (!statsEnabled() || pending.length >= 300) return false;
+  if (event.kind === "performance" && event.event === "timings" && !startupTimings) return false;
+  // An unsupported event would invalidate the entire batch on older servers.
+  if (!startupFailures && event.kind === "performance" &&
+      (event.event === "failed" || event.event === "timeout")) return false;
   // Servers predating Android diagnostics reject a method on a stall, including
   // all unrelated statistics sharing that batch.
   if (!stallMethods && event.kind === "performance" && event.event === "stall") {
@@ -88,6 +98,8 @@ export function setStatsConsent(user, enabled, data) {
   generation++;
   allowed = enabled === true && !incognito.on;
   stallMethods = allowed && data?.account === account && data.androidPerformance === true;
+  startupFailures = allowed && data?.account === account && data.startupFailures === true;
+  startupTimings = allowed && data?.account === account && data.startupTimings === true;
   if (!allowed) {
     destination = null;
     pending.length = 0;

@@ -189,6 +189,7 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
     if (r.status === 401 && !quiet) { toGate(); throw new HttpError(401, $t("로그인이 필요해요")); }
     let d = null;
     try { d = await r.json(); } catch { }
+    if (signal?.aborted) throw signal.reason || new DOMException("Aborted", "AbortError");
     if (!r.ok) throw new HttpError(r.status, d && d.error ? $tMsg(d.error) : $t("서버 오류 ") + r.status);
     if (method === "GET" && ttl) {
       // kept answers expire, and at most 200 stay: every video the mouse rests on is fetched early

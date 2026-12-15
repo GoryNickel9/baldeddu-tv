@@ -35,6 +35,30 @@ export function createDecodingInfo(query, limit = 256) {
   };
 }
 
+// This hint applies to one request only. The server verifies that the same
+// indexed track is still present before omitting optional AVC probes.
+export function dashSource(id, info, limit) {
+  const url = `/api/p/dash/${id}.mpd`;
+  const mse = globalThis.window?.MediaSource || globalThis.window?.ManagedMediaSource;
+  if (!mse?.isTypeSupported) return url;
+  for (const f of info.adaptiveFormats || []) {
+    if (!f?.url || !f.init || !f.index || !/^\d+$/.test(f.itag)) continue;
+    if (!/^video\/(mp4|webm);\s*codecs="(?:av01|vp09|vp9)(?:\.[\w.]+)?"/i.test(f.type)) continue;
+    if (f.type.includes("vp9.2") || JSON.stringify(f.colorInfo || {}).includes("BT2020")) continue;
+    const [w, h] = (f.size || "").split("x").map(Number);
+    if (Number.isFinite(limit) && !(w > 0 && h > 0 && Math.min(w, h) <= limit)) continue;
+    try {
+      if (mse.isTypeSupported(f.type)) return `${url}?ready=${f.itag}`;
+    } catch { /* No reliable support signal for this track. */ }
+  }
+  return url;
+}
+
+export function needsCodecRetry(error) {
+  // Shaka RESTRICTIONS_CANNOT_BE_MET, CONTENT_UNSUPPORTED_BY_BROWSER, NO_VARIANTS.
+  return [4012, 4032, 4036].includes(error?.code);
+}
+
 let installed = false;
 export function installDashCapabilities() {
   if (installed || !/Firefox\//.test(navigator.userAgent) || /Android/.test(navigator.userAgent) ||

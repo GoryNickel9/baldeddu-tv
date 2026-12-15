@@ -15,6 +15,6 @@ export function sponsorReport(videoID, duration, draft, categories) {
   const start = seconds(draft.start), end = seconds(draft.end);
   if (!/^[\w-]{11}$/.test(videoID) || !Object.hasOwn(categories, draft.category) ||
       !Number.isFinite(duration) || !(start >= 0 && start < end && end <= duration)) return null;
-  return { videoID, videoDuration: duration, userAgent: "BaldedduTV/1.0.20",
+  return { videoID, videoDuration: duration, userAgent: "BaldedduTV/1.0.22",
     segments: [{ category: draft.category, actionType: "skip", segment: [start, end] }] };
 }

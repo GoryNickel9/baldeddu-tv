@@ -1,3 +1,5 @@
+import { dashSource } from "./dash-capabilities.js";
+
 // Match Shaka's maxHeight rule for portrait video. Track.height itself isn't rotated.
 export const shortResolution = (track) => Math.min(track.width || Infinity, track.height);
 
@@ -105,7 +107,9 @@ export class ShortPreloads {
     if (!entry) return null;
     this.entries.delete(id);
     clearTimeout(entry.timer);
-    if (entry.sp !== sp || entry.limit !== limit) {
+    // waitForFinish() can still be fetching the manifest after preload()
+    // returned a handle. Never make the visible slide inherit that wait.
+    if (entry.state !== "ready" || entry.sp !== sp || entry.limit !== limit) {
       if (entry.manager) this.outcome?.(false);
       release(entry.manager);
       return null;
@@ -146,11 +150,15 @@ export class ShortPreloads {
   async prepare(id, entry) {
     const current = () => this.entries.get(id) === entry;
     const began = performance.now();
-    let timedOut = false;
-    if (this.sample) entry.timer = setTimeout(() => {
+    entry.timer = setTimeout(() => {
       if (!current()) return;
-      timedOut = true;
-      this.sample(SLOW_PRELOAD);
+      // Keep a marker until the next swipe. A depth change can call warm()
+      // synchronously and would otherwise restart the same timed-out request.
+      this.entries.set(id, { sp: entry.sp, limit: entry.limit, state: "expired" });
+      if (entry.manager) this.outcome?.(false);
+      release(entry.manager);
+      this.sample?.(SLOW_PRELOAD);
+      this.pump();
     }, SLOW_PRELOAD);
     try {
       const info = await this.videoInfo(id);
@@ -170,24 +178,23 @@ export class ShortPreloads {
       // A single media segment per track plus initialization. Do not copy the full
       // playback buffer or the player's six-segment lookahead for each upcoming video.
       cfg.streaming.segmentPrefetchLimit = 1;
-      const manager = await entry.sp.preload(`/api/p/dash/${id}.mpd`, 0, "application/dash+xml", cfg);
+      const manager = await entry.sp.preload(dashSource(id, info, entry.limit), 0, "application/dash+xml", cfg);
       if (!manager) {
         if (current()) this.entries.delete(id);
         return;
       }
-      const ready = manager.waitForFinish();
-      if (current()) entry.manager = manager;
-      else {
+      if (!current()) {
         this.outcome?.(false);
         release(manager);
+        return;
       }
-      await ready;
+      entry.manager = manager;
+      await manager.waitForFinish();
+      if (!current()) return;
       // load() inherits this config. Use the normal ABR factory once selection is complete.
       manager.configure?.("abrFactory", baseFactory);
-      if (current()) {
-        entry.state = "ready";
-        if (!timedOut) this.sample?.(performance.now() - began);
-      }
+      entry.state = "ready";
+      this.sample?.(performance.now() - began);
     } catch {
       // A skipped or unavailable video must not disrupt the playing one.
       if (current()) {

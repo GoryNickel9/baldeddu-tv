@@ -55,8 +55,14 @@ object LinuxFonts {
         else -> "fonts.conf"
     }
 
-    internal fun sameFile(path: String, file: File): Boolean =
-        runCatching { File(path).canonicalFile == file.canonicalFile }.getOrDefault(false)
+    internal fun sameFile(path: String, file: File): Boolean = runCatching {
+        val given = File(path).absoluteFile
+        val own = file.absoluteFile
+        // The configuration may not have been written yet. On Windows,
+        // canonicalFile alone doesn't resolve the parent directory's symlink.
+        given.canonicalFile == own.canonicalFile ||
+            (given.name == own.name && Files.isSameFile(given.parentFile.toPath(), own.parentFile.toPath()))
+    }.getOrDefault(false)
 
     internal fun config(base: String): String {
         val b = base.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

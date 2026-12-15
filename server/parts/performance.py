@@ -9,6 +9,7 @@ _PERF_INTERVAL = 5
 _PERF_METHODS = ("direct", "hls", "sabr", "local", "unknown")
 _PERF_KINDS = ("video", "shorts", "live")
 _PERF_CLIENTS = ("web", "android")
+_PERF_PHASES = ("metadata", "manifest", "segment", "playFrame", "firstFrame")
 _perf_events = _PerfQueue(maxlen=_PERF_CAP)
 _perf_samples = _PerfQueue(maxlen=61)
 _perf_lock = threading.Lock()
@@ -26,9 +27,18 @@ def _perf_valid(e):
         fields.add("client")
     if e["format"] == "shorts" and e.get("event") in ("used", "discarded"):
         return set(e) == fields
+    if e.get("event") == "timings":
+        timings = e.get("timings")
+        return (e.get("client", "web") == "web" and set(e) == fields | {"method", "timings"}
+                and e["method"] in _PERF_METHODS and isinstance(timings, dict) and bool(timings)
+                and all(k in _PERF_PHASES and type(v) is int and 0 <= v <= 3600000
+                        for k, v in timings.items()))
     if type(e.get("ms")) is not int or not 0 <= e["ms"] <= 3600000:
         return False
     fields.add("ms")
+    if e.get("event") in ("failed", "timeout"):
+        return (e.get("client", "web") == "web" and set(e) == fields | {"method"}
+                and e["method"] in _PERF_METHODS)
     if e.get("event") == "start":
         return set(e) == fields | {"method"} and e["method"] in _PERF_METHODS
     if "method" in e:
@@ -48,18 +58,27 @@ def perf_record(events):
     with _perf_lock:
         now = time.monotonic()
         _perf_trim(now)
-        _perf_events.extend((now, e["format"], e["event"], e.get("ms"), e.get("method"),
+        _perf_events.extend((now, e["format"], e["event"], e.get("timings", e.get("ms")), e.get("method"),
                              e.get("client", "web")) for e in events)
 
 
 def _perf_summary(events):
     starts, stalls = [], []
+    phases = {k: [] for k in _PERF_PHASES}
     methods = dict.fromkeys(_PERF_METHODS, 0)
-    used = discarded = 0
-    for _, _, event, ms, method, _ in events:
+    used = discarded = failures = timeouts = 0
+    for _, _, event, value, method, _ in events:
+        if event == "timings":
+            for key, elapsed in value.items():
+                phases[key].append(elapsed)
+            continue
+        ms = value
         if event == "start":
             starts.append(ms)
             methods[method] += 1
+        elif event in ("failed", "timeout"):
+            failures += 1
+            timeouts += int(event == "timeout")
         elif event == "stall":
             stalls.append(ms)
         elif event == "used":
@@ -71,7 +90,11 @@ def _perf_summary(events):
     for ms in starts:
         bins[sum(ms >= edge for edge in (500, 1000, 2000, 4000))] += 1
     n = len(starts)
-    return dict(starts=n, bins=bins, meanMs=round(sum(starts) / n) if n else None,
+    # A cached segment or an unavailable frame callback has no sample.
+    timings = {k: dict(samples=len(v), meanMs=round(sum(v) / len(v), 1))
+               for k, v in phases.items() if v}
+    return dict(starts=n, failures=failures, timeouts=timeouts, timings=timings,
+                bins=bins, meanMs=round(sum(starts) / n) if n else None,
                 p95Ms=starts[(95 * n - 1) // 100] if n else None,  # nearest rank
                 stalls=len(stalls), stallMs=sum(stalls), methods=methods,
                 used=used, discarded=discarded)

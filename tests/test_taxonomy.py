@@ -75,6 +75,15 @@ class TaxonomyTests(unittest.TestCase):
         self.assertEqual(choices["short"][1]["support"],1)
         self.assertEqual(choices["long"][1]["support"],5)
 
+    def test_history_replacement_with_same_timestamp(self):
+        self.enable()
+        s = self.s
+        path = s._ytlib_file()
+        for rows, expected in [([{"id":"!" * 11}], False), ([{"id":"a" * 11}], True), ([], False)]:
+            s.jsave(path, {"hist":rows})
+            s._os.utime(path, (1700000000, 1700000000))
+            self.assertEqual(bool(s._tax_catalog()), expected)
+
     def test_history_required_before_migration_and_after_clear(self):
         self.enable()
         s = self.s

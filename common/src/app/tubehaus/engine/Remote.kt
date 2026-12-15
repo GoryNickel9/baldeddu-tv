@@ -123,12 +123,16 @@ object Remote {
     /** the same, with [pick] choosing the file by its name */
     suspend fun newerReleaseWhere(tag: String, current: String, pick: ((String) -> Boolean)?): Release? {
         val text = runCatching { Net.get(RELEASES_URL, ghHeaders()) }.getOrNull() ?: return null
+        return selectRelease(text, tag, current, pick)
+    }
+
+    internal fun selectRelease(text: String, tag: String, current: String, pick: ((String) -> Boolean)?): Release? {
         val best = runCatching { parse(text).arr }.getOrNull().orEmpty()
             .filter { !it.at("draft").bool && !it.at("prerelease").bool && it.at("tag_name").str?.startsWith(tag) == true }
             .maxByOrNull { version(it.at("tag_name").str!!.removePrefix(tag)) }
             ?: return null
         val v = best.at("tag_name").str!!.removePrefix(tag)
-        if (version(v) <= version(current)) return null
+        if (!newer(v, current)) return null
         val file = pick?.let { p -> best.at("assets").arr.firstOrNull { it.at("name").str?.let(p) == true }?.at("browser_download_url").str }
         return Release(v, best.at("html_url").str ?: "https://github.com/GoryNickel9/baldeddu-tv/releases", file, whatsNew(best.at("body").str ?: ""))
     }

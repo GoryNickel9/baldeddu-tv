@@ -15,6 +15,15 @@ import { recOn, recTick, recDoneOnHide } from "./homerec.js";
 import { videoAspect } from "./video-aspect.js";
 import { playingIndex, removeSavedRow, savedListKey } from "./playlist-edit.js";
 
+// A failed full response must not beat a usable fast response (or vice versa).
+async function firstVideoInfo(full, id) {
+  try {
+    return await Promise.any([full, videoInfoFast(id)]);
+  } catch (error) {
+    throw error.errors?.[0] || error;
+  }
+}
+
 const W = {
   id: null, info: null, v: null,        // now playing
   vote: "",                             // its like / dislike: "likes" | "dislikes" | ""
@@ -171,11 +180,17 @@ player.on.ended = () => {
   player.showEnd(n.v, 8, () => { const next = nextItem(); if (next) goWatch(next.href); });
 };
 player.on.reload = async (id, t) => {
-  if (!id) return;
+  if (!id || W.id !== id) return;
+  const requestedAt = performance.now();
+  const previous = player.attempt;
   try {
-    const info = await api(`/api/v1/videos/${id}`);
-    await player.load(info, { start: t });
-  } catch (e) { player.showErr(e.message, $t("다시 시도"), () => player.on.reload(id, t)); }
+    const info = await videoInfo(id, true);
+    if (W.id === id && previous === player.attempt) await player.load(info, { start: t, requestedAt, metadataMs: performance.now() - requestedAt });
+  } catch (e) {
+    if (W.id !== id || previous !== player.attempt) return;
+    player.metrics.failure(player.mode === "shorts" ? "shorts" : "video", "unknown", requestedAt, e.name === "TimeoutError");
+    player.showErr(e.message, $t("다시 시도"), () => player.on.reload(id, t));
+  }
 };
 player.on.keys = () => keysDialog();
 player.on.chapters = () => openPanel("chapters");
@@ -314,9 +329,10 @@ export async function watch(page, m, alive) {
 
   // the same video is already playing (back from the mini player): do not reload it
   const same = W.id === id && player.info?.videoId === id;
-  let info, full = null;
+  let info, metadataMs, full = null;
   if (same) info = W.info;
   else {
+    player.cancelStartup();
     saveProgress(true);
     flushRecSig();
     W.id = id; W.v = null; W.info = null; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false;
@@ -328,8 +344,10 @@ export async function watch(page, m, alive) {
       // the full answer when it is here already (prefetched); else the quick one, so the video starts about half
       // a second sooner, and the related videos and subscriber count are filled in when the full one arrives
       // both asked for at once: when the full one is kept (here or on the server) it is the one that wins
+      const began = performance.now();
       full = videoInfo(id);
-      info = await Promise.race([full, videoInfoFast(id).then((f) => (f && !f.error ? f : full), () => full)]);
+      info = await firstVideoInfo(full, id);
+      metadataMs = performance.now() - began;
     }
     catch (e) {
       if (!alive()) return;
@@ -338,6 +356,7 @@ export async function watch(page, m, alive) {
       // not started yet (upcoming live / premiere): Invidious says "This live event will begin in 7 hours."
       const up = /(?:begin|premieres?) in (\d+) (minute|hour|day)/i.exec(e.message || "");
       const soon = /begin in a few moments/i.test(e.message || "");
+      if (!up && !soon) player.metrics.failure("video", "unknown", requestedAt, e.name === "TimeoutError");
       const msg = up ? $t("예정된 라이브 방송이에요. {0} 시작해요", new Intl.RelativeTimeFormat(LOCALE).format(+up[1], up[2].toLowerCase()))
         : soon ? $t("곧 시작하는 라이브 방송이에요")
         : e.status === 500 || e.status === 502 ? $t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.") : e.message;
@@ -367,7 +386,6 @@ export async function watch(page, m, alive) {
       return;
     }
     if (!alive()) return;
-    if (info.error) { player.showErr(info.error); return; }
   }
   W.info = info;
   $(".watch", page).style.setProperty("--ar", videoAspect(info));   // a wide film: no black bars (#327)
@@ -439,7 +457,7 @@ export async function watch(page, m, alive) {
     if (!alive()) return;
     player.next = nextItem()?.v || null;
     player.hasPrev = !!prevItem();
-    player.load(info, { start: start || 0, requestedAt });
+    player.load(info, { start: start || 0, requestedAt, metadataMs });
   } else {
     player.next = nextItem()?.v || null;
     player.hasPrev = !!prevItem();
@@ -1257,6 +1275,7 @@ export async function shorts(page, m, alive) {
     const requestedAt = performance.now();
     if (active === s) return;
     const seq = ++loadSeq;
+    player.cancelStartup();
     removeAudio?.();
     removeAudio = null;
     if (cur) saveProgress(true);
@@ -1279,21 +1298,34 @@ export async function shorts(page, m, alive) {
     media.prepend(player.root);   // before the volume control, which shows with the player's controls (app.css)
     player.video.loop = true;
     if (all.length - index - 1 < MAX_SHORTS_AHEAD) moreShorts();
-    let info, full;
+    const retry = () => {
+      if (!alive() || seq !== loadSeq) return;
+      active = null;
+      activate(s);
+    };
+    let info, full, metadataMs;
     try {
       // as on the watch page: the full answer when it is here already (prefetched), else the quick one, so the
       // Short starts about half a second sooner; the channel's picture and the title in the app's language follow
+      const began = performance.now();
       full = videoInfo(id);
-      info = await Promise.race([full, videoInfoFast(id).then((f) => (f && !f.error ? f : full), () => full)]);
-    } catch (e) { player.showErr(e.message); return; }
+      info = await firstVideoInfo(full, id);
+      metadataMs = performance.now() - began;
+    } catch (e) {
+      if (!alive() || seq !== loadSeq) return;
+      player.stop();
+      player.metrics.failure("shorts", "unknown", requestedAt, e.name === "TimeoutError");
+      player.showErr(e.message, $t("다시 시도"), retry);
+      return;
+    }
     if (!alive() || seq !== loadSeq) return;
     prefetchNext(id);
     flushRecSig();   // a regular video that played until now
     W.sigId = null;
     W.id = id; W.info = info; W.v = remember([{...normVideo(info),...reasons.get(id),short:true}])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null; W.plWait = false; W.plEnded = null; W.plSeq++;
     player.next = null; player.hasPrev = false;
-    await player.load(info, { start: 0, preloads, requestedAt });
-    if (!alive() || seq !== loadSeq) return;
+    const loaded = await player.load(info, { start: 0, preloads, requestedAt, metadataMs, retry });
+    if (!loaded || !alive() || seq !== loadSeq) return;
     W.shortReady = true;
     removeAudio = shortAudioPicker(media, () => seq === loadSeq && showing(id), warm);
     warm();

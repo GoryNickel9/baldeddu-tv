@@ -31,6 +31,13 @@ def _tax_has_history(path, stamp):
     )
 
 
+def _tax_stamp(path):
+    # jsave atomically replaces a file. Two saves can share a timestamp on
+    # coarse clocks, so include the identity and size of the replacement.
+    st = _os.stat(path)
+    return st.st_mtime_ns, st.st_ino, st.st_size
+
+
 def _tax_catalog():
     if not _uid():
         return None
@@ -39,11 +46,11 @@ def _tax_catalog():
         return None
     path = _os.path.join(directory, "topics.catalog.json")
     try:
-        catalog = _tax_read(path, _os.stat(path).st_mtime_ns)
+        catalog = _tax_read(path, _tax_stamp(path))
         if not catalog or catalog.get("owner") != _uid():
             return None
         history = _ytlib_file()
-        if _tax_has_history(history, _os.stat(history).st_mtime_ns):
+        if _tax_has_history(history, _tax_stamp(history)):
             return catalog
     except OSError:
         return None

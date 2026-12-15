@@ -195,11 +195,31 @@ Modalità TV, mini player e invio a un altro schermo esistono su entrambe le pia
 
 1. Apri **Impostazioni → Impostazioni del server → Prestazioni** con l’account proprietario. Se il server usa una password amministrativa, inseriscila e premi **Aggiorna** per ogni lettura. Senza account né credenziali amministrative, la diagnostica resta disabilitata.
 2. Scegli **15 min** o **60 min**. Con **Tutti i client** la tabella affianca i dati di Browser e App Android per Video, Shorts e Dirette. Seleziona un client per vederne i grafici. La pagina si aggiorna ogni 5 secondi con l’account proprietario. Il browser invia gli eventi ogni 20 secondi circa. L’app attende 3 secondi prima di inviare un gruppo di eventi. Servono un account con statistiche attive e la modalità normale. L’app esclude anche i profili locali, la modalità bambini e la cronologia disattivata.
-3. Confronta **Avvio medio** e **Avvio al 95° percentile**. Il tempo va dalla richiesta del video o dall’attivazione dello Short al primo evento di riproduzione. Almeno il 95% degli avvii misurati rientra nel secondo valore. Un avvio fallito non produce una misura. Il buffering conta le attese che terminano con la ripresa del video, escluse le pause e le ricerche nella barra di avanzamento.
+3. Confronta **Avvio medio** e **Avvio al 95° percentile**. Il tempo va dalla richiesta del video o dall’attivazione dello Short al primo evento di riproduzione. Entrambi i valori riguardano solo gli avvii riusciti. Il buffering conta le attese che terminano con la ripresa del video, escluse le pause e le ricerche nella barra di avanzamento.
 4. Scegli **Solo SABR** per isolare gli avvii e le interruzioni con metodo SABR. Le vecchie pagine web inviano interruzioni senza metodo, visibili solo in **Tutti i metodi**. L’app Android 1.0.18 e le versioni precedenti non inviano dati diagnostici. Aggiorna sia il server sia l’app. Un browser su Android compare in **Browser**.
 5. Leggi i grafici delle risorse sugli ultimi 5 minuti, indipendentemente dai filtri. Su Linux CPU e RAM si riferiscono all’host. La rete esclude il traffico locale di loopback e, con Docker in modalità bridge, misura solo il container del server. Lo spazio libero riguarda il volume dei dati. Un trattino indica una misura non disponibile.
 
 Con **Tutti i metodi**, la percentuale di precaricamenti Shorts indica quanti sono stati usati sul totale di quelli usati e scartati. Android prepara i dati dello stream e conta quelli pronti ma inutilizzati quando esci dagli Shorts. Il browser precarica anche i primi segmenti. Confronta i tempi di avvio per valutare l’attesa effettiva. I precaricamenti non hanno ancora un metodo di riproduzione assegnato.
+
+### Avvii falliti nel browser
+
+**Falliti** conta i tentativi terminati con un errore prima della riproduzione. **Timeout** è la parte di questi tentativi che ha superato un limite di attesa. Lo scorrimento verso un altro Short, il blocco dell’autoplay e un precaricamento scartato da soli non contano come fallimenti. Un recupero automatico riuscito conta come un solo avvio. Il pulsante **Riprova** apre un nuovo tentativo.
+
+Per valutare una modifica, seleziona **Browser** e **Tutti i metodi**, poi confronta separatamente Video e Shorts. Calcola la quota di errori con `falliti / (avvii + falliti)` solo se il denominatore è positivo e tutti i browser del campione inviano i nuovi eventi. Con **Solo SABR** mancano i tentativi in cui il caricamento è fallito prima della scelta del metodo. Android e i browser precedenti alla correzione non segnalano gli avvii falliti.
+
+I riepiloghi di cinque minuti includono `failures` e `timeouts` in `clients.web` per formato e nel totale, anche in `sabrPlayback` per il sottoinsieme SABR. Nei file precedenti questi campi sono assenti. Conserva separati i campioni prima e dopo l’aggiornamento.
+
+Dalla 1.0.22, per i video e il precaricamento degli Shorts, il browser segnala al server una traccia AV1 o VP9 già indicizzata se ne supporta il formato e la risoluzione rientra nel limite scelto. Se la traccia è ancora disponibile, il server salta il recupero degli indici H.264 e conserva le tracce H.264 già pronte.
+
+Se il browser richiede H.264 o la compatibilità è incerta, il server può dedicare fino a 2,5 secondi per richiesta al recupero degli indici DASH. Se il player rifiuta il formato segnalato, riprova una volta con il recupero H.264 abilitato. Un timeout da solo non attiva questo secondo tentativo.
+
+Il browser aspetta fino a 10 secondi per i metadati e 5 per il manifest DASH. Scarta un precaricamento Shorts ancora incompleto dopo 3,2 secondi. Se un precaricamento pronto si blocca nel passaggio al player, dopo 2,5 secondi riprova una volta senza precaricamento. Dall’inizio del caricamento nel player il limite è di 15 secondi per video e Shorts, 30 per le dirette.
+
+### Tempi di avvio nel browser
+
+In **Prestazioni**, scegli **Browser** e il formato da esaminare. Con le statistiche attive, la 1.0.22 mostra la media e il numero di campioni di ogni misura. La voce **Metadati** termina alla prima risposta utilizzabile, anche dalla cache. **Manifest DASH** e **Primo segmento video** misurano le rispettive richieste in primo piano. Una traccia già precaricata può non generare alcuna richiesta durante l’avvio.
+
+I tempi fino al primo fotogramma partono rispettivamente dalla chiamata a play e dalla selezione del contenuto. Richiedono il supporto di `requestVideoFrameCallback` e misurano il primo fotogramma segnalato al compositore dopo play. Il tempo di avvio storico continua a usare l’evento `playing`. Le fasi possono sovrapporsi e i campioni possono differire. Un trattino indica un dato assente. I riepiloghi contengono solo durate e conteggi, senza URL o identificativi dei video.
 
 Il server conserva in RAM fino a 8.192 eventi per un’ora dalla ricezione. La diagnostica non conserva titoli, indirizzi video o identificativi degli account. Al riavvio riparte da zero.
 
