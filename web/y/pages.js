@@ -1356,6 +1356,7 @@ export async function settingsPage(page, _match, alive = () => true) {
   if (SERVER_SETTINGS) sections.push(["admin", "gear", "Admin", `
     <div class="sx-tiles">
       <a class="sx-tile sx-server" href="/y/server.html"><span class="sx-ic">${icon("gear")}</span><b>${$t("서버 설정")}</b></a>
+      ${SERVER_SETTINGS === "ok" && !PUBLIC && ACCOUNT ? `<a class="sx-tile" href="/y/validation.html"><span class="sx-ic">${icon("tune")}</span><b>${l("Validazione algoritmo","Algorithm validation")}</b></a>` : ""}
       ${SERVER_SETTINGS === "ok" && !PUBLIC ? tile("sx-defaults", "tune", $t("이 설정을 새 기기의 기본값으로")) : ""}
     </div>`]);
   page.innerHTML = `<div class="settings sx">

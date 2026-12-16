@@ -376,6 +376,8 @@ class H(BaseHTTPRequestHandler):
             if not who:
                 return self.send(401, {"error": "Please sign in"})
             return self.send(200, {"user": who, "signins": signin_list(who)})
+        if p == "/api/p/server/validation":
+            return self.send(*blind_review(_req.user))
         if p == "/api/p/server/performance":
             acc = performance_access(_req.user, self.admin_password(), self.client_ip())
             if acc != "ok":
@@ -623,6 +625,8 @@ class H(BaseHTTPRequestHandler):
         except Exception:
             body = {}
         body = body if isinstance(body, dict) else {}
+        if p == "/api/p/server/validation":
+            return self.send(*blind_review(_req.user, body))
         if p.endswith("/api/p/server/setup"):
             code, d = setup_finish(body, self.client_ip())
             cookie = d.pop("cookie", None)

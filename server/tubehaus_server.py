@@ -27,7 +27,7 @@ PARTS = (
     "engine", "engine_text", "engine_video", "engine_tv", "engine_search_channels", "engine_playlists_comments",
     "engine_trending_cache", "googlevideo", "images", "replayed_dearrow", "dearrow_frames",
     "feed", "offline_save", "saved", "smart_downloads", "tv_party", "live_captions", "doctor",
-    "accounts", "signin_codes", "invites", "server_settings", "oidc", "limits", "performance", "handler",
+    "accounts", "signin_codes", "invites", "server_settings", "oidc", "limits", "performance", "blind_review", "handler",
 )
 for _part in PARTS:
     _file = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "parts", _part + ".py")
