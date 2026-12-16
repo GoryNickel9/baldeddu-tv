@@ -13,6 +13,7 @@ internal const val MIB = 1024 * 1024
 
 /** Soft read-ahead limits. Already buffered samples remain playable under pressure. */
 internal class BufferBudget(heap: Long, tv: Boolean, extended: Boolean) {
+    val maxBufferMs = if (extended) 1_200_000 else 300_000
     val ceiling = minOf(heap / 3, (if (tv) 150L else if (extended) 400L else 130L) * MIB)
         .coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
     var pressured = false
@@ -41,10 +42,15 @@ internal class BufferBudget(heap: Long, tv: Boolean, extended: Boolean) {
 internal class MemoryLoadControl(
     context: Context, heap: Long, tv: Boolean, weak: Boolean, extended: Boolean,
     private val budget: BufferBudget = BufferBudget(heap, tv, extended),
+    private val bufferAllocator: DefaultAllocator = DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
 ) : DefaultLoadControl(
-    DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
-    60_000, if (extended) 1_200_000 else 300_000, 250, 3_000,
-    budget.ceiling, false, if (weak) 5_000 else 30_000, true,
+    bufferAllocator,
+    // Media3 takes a streaming and a local value for each duration. Keep the same policy for both.
+    60_000, 60_000,
+    budget.maxBufferMs, budget.maxBufferMs,
+    250, 250,
+    3_000, 3_000,
+    budget.ceiling, false, false, if (weak) 5_000 else 30_000, true, emptyMap(),
 ) {
     private val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     private val memory = ActivityManager.MemoryInfo()
@@ -61,11 +67,11 @@ internal class MemoryLoadControl(
             val ok = runCatching { manager.getMemoryInfo(memory) }.isSuccess
             budget.sample(room, if (ok) memory.availMem else 0, if (ok) memory.threshold else 0, ok && memory.lowMemory)
             if (previous != budget.pressured) {
-                Diag.note("playback memory", "reduced=${budget.pressured} heapFreeMiB=${room / MIB} bufferMiB=${allocator.totalBytesAllocated / MIB}")
+                Diag.note("playback memory", "reduced=${budget.pressured} heapFreeMiB=${room / MIB} bufferMiB=${bufferAllocator.totalBytesAllocated / MIB}")
             }
         }
         return super.shouldContinueLoading(parameters) && !budget.pauseAhead(
-            allocator.totalBytesAllocated, parameters.bufferedDurationUs, parameters.playbackSpeed, videoHeight,
+            bufferAllocator.totalBytesAllocated, parameters.bufferedDurationUs, parameters.playbackSpeed, videoHeight,
         )
     }
 }

@@ -22,6 +22,7 @@ class AppVersionTest {
     @Test fun stillOffersNewVersions() {
         assertEquals("1.0.21", offer("1.0.20", "1.0.21")?.version)
         assertEquals("1.0.22", offer("1.0.21", "1.0.22")?.version)
+        assertEquals("1.0.23", offer("1.0.22", "1.0.23")?.version)
         assertEquals("https://example.test/app.apk", offer("1.0.9", "1.0.10")?.download)
     }
 }
