@@ -122,14 +122,23 @@ def rate_ok(ip):
         return True
 
 
+_PUBLIC_YT = frozenset({
+    ("GET", "/api/p/yt/feed"), ("GET", "/api/p/yt/shorts/next"),
+    ("GET", "/api/p/yt/topic"), ("GET", "/api/p/yt/heat"),
+    ("GET", "/api/p/yt/dathumb"), ("GET", "/api/p/yt/dameta"),
+    ("POST", "/api/p/yt/import"), ("POST", "/api/p/yt/export"),
+})
+
+
 def public_blocked(method, path):
     """On a public instance (and for guests) only the stateless parts of /api/p/yt/ stay open."""
     if not (PUBLIC_MODE or guest()):
         return False
-    if "/api/p/yt/" not in path and not path.endswith("/latest_version"):
-        return False
-    allowed = {("GET", "/yt/feed"), ("GET", "/yt/shorts/next"), ("GET", "/yt/topic"), ("GET", "/yt/heat"), ("GET", "/yt/dathumb"), ("GET", "/yt/dameta"), ("POST", "/yt/import"), ("POST", "/yt/export")}
-    return not any(method == m and path.endswith(suffix) for m, suffix in allowed)
+    # Handlers also match suffixes. Only a complete stateless route may pass (#572).
+    path = path.partition("?")[0]
+    if "/yt/" in path:
+        return (method, path) not in _PUBLIC_YT
+    return path.endswith("/latest_version")
 
 
 yt_feed_at = {}              # cid -> last RSS fetch (public mode: feeds for any visitor's channels)

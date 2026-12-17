@@ -19,6 +19,7 @@ import time
 import unittest
 import urllib.error
 import urllib.parse
+import urllib.request
 from unittest.mock import patch
 
 STATE = tempfile.mkdtemp(prefix="tubehaus-test-")
@@ -258,6 +259,163 @@ class GooglevideoPool(unittest.TestCase):
             self.assertEqual([k for _, k in ts._gv_idle.get(self.host, [])], [c])
             self.assertIs(ts._gv_conn(self.host, 5)[0], c)     # taken from the pool: the next chunk asks on it
         c.close()
+
+
+class SlowConnection(unittest.TestCase):
+    """a connection is slow relative to its stream: under GV_SLOW_X times the stream's bitrate, never under
+    GV_SLOW_BPS and never over GV_SLOW_MAX (#286)"""
+    U = "https://media.example/videoplayback?id=o-X&itag=299&clen=%s&dur=%s"
+
+    def test_hd_stream_needs_more_than_the_floor(self):
+        bps = ts.gv_slow_bps(self.U % (60000000, "80.0"))        # 750 KB/s: 6 Mbit/s, about 1080p60
+        self.assertAlmostEqual(bps, ts.GV_SLOW_X * 750000)
+        self.assertGreater(bps, ts.GV_SLOW_BPS)
+
+    def test_small_stream_keeps_the_floor(self):
+        self.assertEqual(ts.gv_slow_bps(self.U % (1600000, "100.0")), ts.GV_SLOW_BPS)   # 16 KB/s, audio
+
+    def test_no_size_or_length_keeps_the_floor(self):
+        for u in ("https://media.example/videoplayback?id=o-X", self.U % (60000000, "0"), self.U % (60000000, "x"),
+                  self.U % ("", "80.0"), self.U % (60000000, "nan"), self.U % (60000000, "-80")):
+            self.assertEqual(ts.gv_slow_bps(u), ts.GV_SLOW_BPS, u)
+        self.assertEqual(ts.gv_slow_bps(self.U % (-60000000, "-80")), ts.GV_SLOW_BPS)   # two wrongs don't cancel
+        self.assertEqual(ts.gv_slow_bps(self.U % ("9" * 400, "80.0")), ts.GV_SLOW_BPS)  # too big for a float
+        self.assertEqual(ts.gv_slow_bps(self.U % (60000000, "1e-320")), ts.GV_SLOW_BPS)
+
+    def test_4k_stream_is_capped(self):
+        self.assertEqual(ts.gv_slow_bps(self.U % (300000000, "100.0")), ts.GV_SLOW_MAX)   # 3 MB/s: 24 Mbit/s
+
+
+class PipeResume(unittest.TestCase):
+    """a connection cut short goes on over a new one only from where it stopped, and an answer the player can't get
+    whole ends its connection (#286)"""
+    SRC = bytes(range(256)) * 16384                                       # 4 MB
+
+    def setUp(self):
+        self.saved = {k: getattr(ts, k) for k in ("gv_fetch", "log")}
+        ts.log = lambda *a, **k: None
+        self.answers = []
+        src, test = self.SRC, self
+
+        class Resp:
+            def __init__(r, a, status=206, cut=None):
+                r.p, r.status, r.cut = a, status, cut
+                r.headers = {"Content-Range": "bytes %d-%d/%d" % (a, len(src) - 1, len(src))} if status == 206 else {}
+
+            def read1(r, n):
+                if r.cut is not None and r.p >= r.cut:
+                    raise OSError("connection reset")
+                d = src[r.p:min(r.p + n, len(src), r.cut or len(src))]
+                r.p += len(d)
+                return d
+
+            def close(r):
+                r.closed = True
+        self.Resp = Resp
+        self.given, self.ranges = [], []
+
+        def fetch(url, h, timeout):
+            test.ranges.append(h["Range"])
+            a = int(re.match(r"bytes=(\d+)-", h["Range"]).group(1))
+            what = test.answers.pop(0)
+            if isinstance(what, Exception):
+                raise what
+            if what == "wrong-offset":
+                r = Resp(a - 1, 206)
+            else:
+                r = Resp(a, 206) if what == "long" else Resp(0 if what == 200 else a, what)
+            test.given.append(r)
+            return r
+        ts.gv_fetch = fetch
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(ts, k, v)
+
+    def pipe(self, start=0, code=206, rng="bytes=0-", length=None, url="https://media.example/videoplayback?id=o-X",
+             content_range=True, cut=1 << 20):
+        h = object.__new__(ts.H)
+        h.path, h.wfile, h.close_connection, h.hd = "/companion/videoplayback", io.BytesIO(), False, {}
+        h.send_response = lambda c: None
+        h.send_header = lambda k, v: h.hd.__setitem__(k, v)
+        h.end_headers = lambda: None
+        req = urllib.request.Request(url, headers={"Range": rng})
+        first = self.Resp(start, cut=None if cut is None else start + cut)
+        hdrs = {"Content-Length": str(length or len(self.SRC) - start)}
+        if code == 206 and isinstance(content_range, str):
+            hdrs["Content-Range"] = content_range                         # as given, even if it disagrees
+        elif code == 206 and content_range:
+            end = start + int(hdrs["Content-Length"]) - 1
+            hdrs["Content-Range"] = "bytes %d-%d/%d" % (start, end, len(self.SRC))
+        h._pipe_resume(req, first, code, hdrs, time.time())
+        return h
+
+    def test_resumes_where_it_stopped(self):
+        self.answers = [206]
+        h = self.pipe()
+        self.assertEqual(h.wfile.getvalue(), self.SRC)
+        self.assertFalse(h.close_connection)
+
+    def test_suffix_range_resumes_from_where_its_answer_started(self):
+        self.answers = [206]
+        h = self.pipe(start=1 << 21, rng="bytes=-%d" % (len(self.SRC) - (1 << 21)))   # the last 2 MB
+        self.assertEqual(self.ranges, ["bytes=3145728-4194303"])
+        self.assertEqual(h.wfile.getvalue(), self.SRC[1 << 21:])
+        self.assertFalse(h.close_connection)
+
+    def test_wrong_offset_never_repeats_a_byte(self):
+        self.answers = ["wrong-offset"]
+        h = self.pipe(start=71)
+        self.assertEqual(h.wfile.getvalue(), self.SRC[71:71 + (1 << 20)])
+        self.assertTrue(h.close_connection)
+        self.assertTrue(self.given[0].closed)
+
+    def test_slow_hd_and_audio_use_different_resume_thresholds(self):
+        # 1 MiB in four seconds clears the audio floor, but falls below 3x the HD bitrate.
+        for size, resumes in ((60_000_000, True), (1_600_000, False)):
+            self.ranges.clear()
+            self.answers = [206]
+            with patch.object(ts, "time") as clock:
+                clock.time.side_effect = [0, 4] + [4] * 16
+                h = self.pipe(url=SlowConnection.U % (size, "80.0"), cut=None)
+            self.assertEqual(bool(self.ranges), resumes)
+            self.assertEqual(h.wfile.getvalue(), self.SRC)
+
+    def test_whole_file_first_answer_resumes_from_where_it_stopped(self):
+        self.answers = [206]
+        h = self.pipe(code=200, rng="bytes=1000-")                         # the range ignored: the whole file
+        self.assertEqual(h.wfile.getvalue(), self.SRC)
+        self.assertFalse(h.close_connection)
+
+    def test_never_more_than_the_length_promised(self):
+        self.answers = ["long"]
+        h = self.pipe(rng="bytes=0-%d" % ((2 << 20) - 1), length=2 << 20)
+        self.assertEqual(h.wfile.getvalue(), self.SRC[:2 << 20])
+        self.assertFalse(h.close_connection)
+        self.assertTrue(getattr(self.given[0], "closed", False))           # the rest of it is left unread
+        self.assertEqual(self.given[0].p, 2 << 20)                          # not even waited for
+        self.assertEqual(self.ranges, ["bytes=%d-%d" % (1 << 20, (2 << 20) - 1)])   # asked up to the first answer's end
+
+    def test_no_resume_without_a_known_start(self):
+        for kw in ({"content_range": False}, {"url": "https://media.example/videoplayback?id=o-X&range=0-4194303"},
+                   {"length": 3 << 20, "content_range": "bytes 0-%d/%d" % ((2 << 20) - 1, len(self.SRC))}):
+            self.answers = [206]
+            h = self.pipe(**kw)
+            self.assertEqual(len(h.wfile.getvalue()), 1 << 20, kw)
+            self.assertEqual(self.answers, [206], kw)                     # nothing asked again
+            self.assertTrue(h.close_connection, kw)
+
+    def test_whole_file_answer_is_not_sent_on(self):
+        self.answers = [200]
+        h = self.pipe()
+        self.assertEqual(h.wfile.getvalue(), self.SRC[:1 << 20])            # not the file again from its start
+        self.assertTrue(h.close_connection)
+
+    def test_failed_resume_ends_the_connection(self):
+        self.answers = [OSError("refused")] * 3
+        h = self.pipe()
+        self.assertEqual(len(h.wfile.getvalue()), 1 << 20)
+        self.assertTrue(h.close_connection)
 
 
 class InnerTubePool(unittest.TestCase):
@@ -2382,6 +2540,45 @@ class PublicMode(unittest.TestCase):
         ts.PUBLIC_MODE = False
         self.assertFalse(b("GET", "/api/p/yt/lib"))
 
+    def test_public_and_guest_routes_require_exact_paths(self):
+        # #572: a stateless suffix must not authorize another handler on the same path.
+        blocked = (
+            ("GET", "/api/p/x/yt/lib"), ("GET", "/api/p/x/yt/hist"), ("GET", "/x/yt/export"),
+            ("GET", "/api/v1/yt/export"), ("POST", "/api/p/x/yt/shorts/sig"), ("POST", "/api/p/x/yt/shorts/reset"),
+            ("GET", "/yt/saved"), ("GET", "/yt/dl"), ("POST", "/yt/dl"), ("POST", "/api/p/auth/x/yt/dl"),
+            ("GET", "/api/p/auth/x/yt/saved"), ("POST", "/api/p/x/yt/saved/del"), ("POST", "/api/p/x/yt/tr"),
+            ("GET", "/api/p/x/yt/feed"), ("POST", "/api/p/x/yt/import"),
+            ("GET", "/api/p/yt/cast/yt/feed"), ("POST", "/extra/api/p/yt/export"),
+            ("POST", "/api/p/yt/feed"), ("GET", "/api/p/yt/import"),
+        )
+        allowed = (
+            ("GET", "/api/p/yt/feed?ch=video"), ("GET", "/api/p/yt/shorts/next"),
+            ("GET", "/api/p/yt/topic"), ("GET", "/api/p/yt/heat"),
+            ("GET", "/api/p/yt/dameta?kind=title"), ("GET", "/api/p/yt/dathumb"),
+            ("POST", "/api/p/yt/import"), ("POST", "/api/p/yt/export"),
+            ("GET", "/api/v1/search?q=/yt/lib"),
+        )
+        for public in (True, False):
+            with patch.multiple(ts, PUBLIC_MODE=public, GUESTS=not public), patch.object(ts._req, "user", None, create=True):
+                for method, path in blocked:
+                    self.assertTrue(ts.public_blocked(method, path), (public, method, path))
+                for method, path in allowed:
+                    self.assertFalse(ts.public_blocked(method, path), (public, method, path))
+
+    def test_public_audio_redirect_only_on_its_own_route(self):
+        h = object.__new__(ts.H)
+        h.command, h.headers = "GET", {}
+        h.over_limit = lambda p: False
+        h.send = lambda status, body: status
+        h.download = lambda: "playback"
+        with patch.object(ts, "ACCOUNTS", False), patch.object(ts._req, "user", None, create=True):
+            for path, result in (("/latest_version?id=video&itag=140", "playback"),
+                                 ("/latest_version?title=file", 403),
+                                 ("/api/p/yt/saved/latest_version", 403),
+                                 ("/extra/latest_version?id=video", 403)):
+                h.path = path
+                self.assertEqual(h.do_GET(), result, path)
+
     def test_import_is_only_parsed_never_stored(self):
         code, p = ts.ytlib_import({"text": "Channel Id,Channel Url,Channel Title\nUC" + "a" * 22 + ",x,Cats\n"})
         self.assertEqual((code, p["dry"], p["format"]), (200, True, "csv"))
@@ -2683,6 +2880,9 @@ class ServerSettings(unittest.TestCase):
         self.env = {k: os.environ.get(k) for k in ts.SETTING_KEYS + ("TUBEHAUS_AUTH",)}
         for k in self.env:
             os.environ.pop(k, None)
+        # HT_ADMIN_TOKEN would open a public server without a password: not set here, whatever the shell has
+        self.addCleanup(setattr, ts, "ADMIN_TOKEN", ts.ADMIN_TOKEN)
+        ts.ADMIN_TOKEN = ""
         for p in (ts.CONFIG, ts.USERS, ts.YTLIB, ts.SHORTS, ts.SETUP_CODE_FILE):
             if os.path.exists(p):
                 os.remove(p)
@@ -2775,9 +2975,104 @@ class ServerSettings(unittest.TestCase):
         self.assertEqual(ts.settings_access(None, "nope", "1.1.1.1"), "wrong")
         self.assertEqual(ts.settings_access(None, "settings pass", "1.1.1.1"), "ok")
         # a public server never opens its settings without one
-        ts.settings_save({"admin_password": "", "values": {"HT_PUBLIC_MODE": True}})
+        ts.settings_save({"values": {"HT_PUBLIC_MODE": True}})
         self.assertTrue(ts.PUBLIC_MODE)
         self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "password")
+
+    def save_public_settings(self, b):
+        """settings_save, and whether it was refused for the missing settings password"""
+        st, d = ts.settings_save(b)
+        if st == 400:
+            self.assertEqual(d["error"], "A public server needs a settings password")
+        return st
+
+    def test_a_public_server_without_accounts_needs_a_settings_password(self):
+        # #551: saved public without one, the page asks for a password that never existed
+        ts.settings_save({"values": {"HT_MAX_HEIGHT": "720"}})
+        with open(ts.CONFIG, encoding="utf-8") as fh:
+            before = fh.read()
+        self.assertEqual(self.save_public_settings({"values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertEqual(ts.settings_save({"admin_password": "short", "values": {"HT_PUBLIC_MODE": True}})[0], 400)
+        with open(ts.CONFIG, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), before)                 # the old settings stay
+        self.assertFalse(ts.PUBLIC_MODE)
+        self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "ok")
+        # with one it's public, and the password opens the settings
+        self.assertEqual(self.save_public_settings({"admin_password": "settings pass", "values": {"HT_PUBLIC_MODE": True}}), 200)
+        self.assertTrue(ts.PUBLIC_MODE)
+        self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "password")
+        self.assertEqual(ts.settings_access(None, "settings pass", "1.1.1.1"), "ok")
+        self.assertEqual(self.save_public_settings({"values": {"HT_MAX_HEIGHT": "480"}}), 200)       # kept when not sent
+        # and it can't be taken away while the server is public
+        self.assertEqual(self.save_public_settings({"admin_password": "", "values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertEqual(ts.settings_access(None, "settings pass", "1.1.1.1"), "ok")
+        self.assertEqual(self.save_public_settings({"admin_password": "", "values": {"HT_PUBLIC_MODE": False}}), 200)
+        self.assertFalse(ts.PUBLIC_MODE)
+        self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "ok")
+
+    def test_the_environment_decides_whether_the_server_is_public(self):
+        os.environ["HT_PUBLIC_MODE"] = "1"
+        ts.apply_settings()
+        self.assertEqual(self.save_public_settings({"values": {"HT_PUBLIC_MODE": False, "HT_MAX_HEIGHT": "480"}}), 400)
+        self.assertFalse(os.path.exists(ts.CONFIG))
+        # the way back in from #551: public in config.json, HT_PUBLIC_MODE=0 in the environment
+        ts._cfg_save({"HT_PUBLIC_MODE": "1"})
+        os.environ["HT_PUBLIC_MODE"] = "0"
+        ts.apply_settings()
+        self.assertEqual(self.save_public_settings({"values": {"HT_MAX_HEIGHT": "480"}}), 200)
+        # TUBEHAUS_AUTH=none keeps accounts off, whatever config.json says
+        os.environ["HT_PUBLIC_MODE"] = "1"
+        os.environ["TUBEHAUS_AUTH"] = "none"
+        ts._cfg_save({"HT_ACCOUNTS": "1"})
+        ts.apply_settings()
+        self.assertEqual(self.save_public_settings({"values": {"HT_MAX_HEIGHT": "720"}}), 400)
+
+    def test_with_accounts_a_public_server_needs_no_settings_password(self):
+        self.assertEqual(self.save_public_settings({"values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertEqual(self.save_public_settings({
+            "values": {"HT_ACCOUNTS": True, "HT_PUBLIC_MODE": True},
+            "owner": {"username": "dad", "password": "another secret"},
+        }), 200)
+        self.assertTrue(ts.ACCOUNTS and ts.PUBLIC_MODE)
+        self.assertEqual(ts.settings_access("dad", None, "1.1.1.1"), "ok")
+        self.assertEqual(self.save_public_settings({"values": {"HT_ACCOUNTS": False}}), 400)
+        self.assertTrue(ts.ACCOUNTS)
+        os.environ["TUBEHAUS_AUTH"] = "accounts"
+        ts.apply_settings()
+        self.assertEqual(self.save_public_settings({"values": {"HT_ACCOUNTS": False, "HT_MAX_HEIGHT": "480"}}), 200)
+
+    def test_the_admin_token_opens_a_public_server_without_a_password(self):
+        self.assertEqual(self.save_public_settings({"values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertFalse(ts.settings_view()["admin_token"])
+        ts.ADMIN_TOKEN = "a long admin token"
+        self.assertTrue(ts.settings_view()["admin_token"])     # the page says the token opens it, not that it needs one
+        self.assertNotIn(ts.ADMIN_TOKEN, json.dumps(ts.settings_view()))
+        self.assertEqual(self.save_public_settings({"values": {"HT_PUBLIC_MODE": True}}), 200)
+        self.assertTrue(ts.PUBLIC_MODE)
+        self.assertEqual(ts.settings_access(None, None, "1.1.1.1"), "password")
+        self.assertEqual(ts.settings_access(None, "a long admin token", "1.1.1.1"), "ok")
+
+    def test_only_a_token_that_can_open_the_settings_counts(self):
+        # the page sends at most 200 characters: a longer token never opens them, so it doesn't count
+        ts.ADMIN_TOKEN = "t" * 201
+        self.assertEqual(self.save_public_settings({"values": {"HT_PUBLIC_MODE": True}}), 400)
+        self.assertFalse(ts.settings_view()["admin_token"])
+        # one with letters beyond ASCII opens them
+        ts.ADMIN_TOKEN = "schlüssel-für-alles"
+        self.assertEqual(self.save_public_settings({"values": {"HT_PUBLIC_MODE": True}}), 200)
+        self.assertEqual(ts.settings_access(None, "schlüssel-für-alles", "1.1.1.2"), "ok")
+        self.assertEqual(ts.settings_access(None, "schlüssel", "1.1.1.2"), "password")
+
+    def test_settings_credentials_must_fit_the_browser_input(self):
+        for value in ("a" * 201, "😀" * 101, "line one\nline two"):
+            with self.subTest(length=len(value)):
+                ts.ADMIN_TOKEN = value
+                self.assertEqual(self.save_public_settings({"values": {"HT_PUBLIC_MODE": True}}), 400)
+                self.assertEqual(ts.settings_save({"admin_password": value})[0], 400)
+                self.assertFalse(os.path.exists(ts.CONFIG))
+        ts.ADMIN_TOKEN = "😀" * 100
+        self.assertEqual(self.save_public_settings({"values": {"HT_PUBLIC_MODE": True}}), 200)
+        self.assertEqual(ts.settings_access(None, ts.ADMIN_TOKEN, "127.0.0.1"), "ok")
 
     def test_tubehaus_auth_shows_as_the_accounts_setting(self):
         # Docker sets TUBEHAUS_AUTH, not HT_ACCOUNTS: the page has to show accounts as on (and fixed),

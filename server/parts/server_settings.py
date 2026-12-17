@@ -68,6 +68,25 @@ def _admin_hash(pw, salt_hex):
     return _pw_hash(pw, bytes.fromhex(salt_hex))
 
 
+def _fits_admin_input(value):
+    """The browser password field is single-line with maxlength=200 UTF-16 code units."""
+    return (0 < len(value) <= 200 and "\r" not in value and "\n" not in value
+            and len(value.encode("utf-16-le")) <= 2 * 200)
+
+
+def _token_opens():
+    return _fits_admin_input(ADMIN_TOKEN)
+
+
+def _set_admin_password(config, password):
+    if len(password) < 8:
+        raise ValueError("The password needs at least 8 characters")
+    if not _fits_admin_input(password):
+        raise ValueError("Bad request")
+    config["admin_salt"] = secrets.token_hex(16)
+    config["admin_hash"] = _admin_hash(password, config["admin_salt"])
+
+
 def settings_access(user, password, ip):
     """who may open the settings page: "ok", or why not ("sign-in", "owner", "password", "wrong", "busy")"""
     if setup["needed"]:
@@ -86,7 +105,7 @@ def settings_access(user, password, ip):
     if PUBLIC_MODE:
         if password and _too_many("admin:" + ip, 10, 600):
             return "busy"
-        if ADMIN_TOKEN and password and hmac.compare_digest(password, ADMIN_TOKEN):
+        if _token_opens() and password and hmac.compare_digest(password.encode(), ADMIN_TOKEN.encode()):
             return "ok"
         return "password"
     return "ok"           # no sign-in at all: whoever can open the server runs it, as before
@@ -97,12 +116,12 @@ def settings_view():
     for k in SETTING_KEYS:
         v = env(k, "")
         vals[k] = "" if k in SETTING_SECRETS else v
-    auth = (os.environ.get("TUBEHAUS_AUTH") or "").strip()
-    if auth:                      # TUBEHAUS_AUTH decides accounts (env_fixed): show what it decided
-        vals["HT_ACCOUNTS"] = "1" if auth == "accounts" else "0"
+    if env_fixed("HT_ACCOUNTS"):
+        vals["HT_ACCOUNTS"] = "1" if _accounts_enabled() else "0"
     return {"values": vals, "secrets": {k: bool(env(k, "")) for k in SETTING_SECRETS},
             "fixed": [k for k in SETTING_KEYS if env_fixed(k)], "owner": settings_owner() if ACCOUNTS else None,
-            "admin_password": bool(_CFG.get("admin_hash")), "accounts": len(jload(USERS, {})), "version": VERSION,
+            "admin_password": bool(_CFG.get("admin_hash") and _CFG.get("admin_salt")), "admin_token": _token_opens(),
+            "accounts": len(jload(USERS, {})), "version": VERSION,
             **(invites_view() if ACCOUNTS else {"invites": None, "invites_rev": None})}
 
 
@@ -199,16 +218,17 @@ def settings_save(b):
             d[k] = _setting_value(k, v)
         if "admin_password" in b:
             pw = str(b.get("admin_password") or "")
-            if pw and len(pw) < 8:
-                raise ValueError("The password needs at least 8 characters")
             if pw:
-                d["admin_salt"] = secrets.token_hex(16)
-                d["admin_hash"] = _admin_hash(pw, d["admin_salt"])
+                _set_admin_password(d, pw)
             else:
                 d.pop("admin_salt", None)
                 d.pop("admin_hash", None)
-        accounts_on = (os.environ.get("TUBEHAUS_AUTH") or "").strip() == "accounts" or (
-            not env_fixed("HT_ACCOUNTS") and d.get("HT_ACCOUNTS") == "1")
+        # public without accounts opens the settings only with the password (or HT_ADMIN_TOKEN): saved without
+        # one, nobody gets back in (#551). The environment's values win over the page's, as when they're read.
+        accounts_on = _accounts_enabled(d)
+        if (env("HT_PUBLIC_MODE", config=d) == "1" and not accounts_on
+                and not (d.get("admin_hash") and d.get("admin_salt")) and not _token_opens()):
+            raise ValueError("A public server needs a settings password")
         made = None
         # accounts turned on with none there yet: the owner's account comes with it (else a stranger could be first)
         if accounts_on and not jload(USERS, {}):
@@ -255,13 +275,8 @@ def setup_finish(b, ip):
         if b.get("name"):
             d["HT_NAME"] = _setting_value("HT_NAME", b.get("name"))
         pw = str(b.get("admin_password") or "")
-        if mode == "public" and len(pw) < 8:
-            raise ValueError("The password needs at least 8 characters")
-        if mode in ("public", "open") and pw:
-            if len(pw) < 8:
-                raise ValueError("The password needs at least 8 characters")
-            d["admin_salt"] = secrets.token_hex(16)
-            d["admin_hash"] = _admin_hash(pw, d["admin_salt"])
+        if mode == "public" or (mode == "open" and pw):
+            _set_admin_password(d, pw)
         made = None
         if mode in ("solo", "family"):
             made = _make_account(b.get("username"), b.get("password"))

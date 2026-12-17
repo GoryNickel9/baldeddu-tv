@@ -41,6 +41,26 @@ _gv_idle = {}                 # host -> [(when, connection)]: kept-open tunnels 
 # a stream YouTube sends slower than this (bytes a second, over GV_SLOW_S seconds of waiting for it) while more than
 # GV_SLOW_LEFT bytes are still to come goes on over a new connection (#286)
 GV_SLOW_S, GV_SLOW_BPS, GV_SLOW_LEFT = 3.0, 256e3, 1 << 20
+# and "slower than" is relative to the stream too: a stream has to arrive at GV_SLOW_X times its own average bitrate
+# (clen and dur in its address) for the player's buffer to fill, so a connection fast enough for a small stream but
+# not for an HD one (5 Mbit/s and more at 1080p60) goes on over a new one as well. Never more than GV_SLOW_MAX
+# (24 Mbit/s), so that a 4K stream doesn't drop connections a link can't do better than
+GV_SLOW_X, GV_SLOW_MAX = 3.0, 3e6
+
+
+def gv_slow_bps(url):
+    """the slowest (bytes a second) a stream may arrive before it goes on over a new connection"""
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+    try:
+        clen, dur = int(q["clen"][0]), float(q["dur"][0])
+        bps = GV_SLOW_X * clen / dur
+    except (KeyError, ValueError, OverflowError, ZeroDivisionError):
+        return GV_SLOW_BPS
+    if clen <= 0 or not 0 < bps < float("inf"):        # not usable, or two negatives cancelling
+        return GV_SLOW_BPS
+    return min(GV_SLOW_MAX, max(GV_SLOW_BPS, bps))
+
+
 _gv_lk = threading.Lock()
 GV_KEEP, GV_IDLE_S = 6, 50    # per host; YouTube drops an idle connection after about a minute
 

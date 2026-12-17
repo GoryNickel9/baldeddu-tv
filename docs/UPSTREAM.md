@@ -137,4 +137,99 @@ No new [TubeHaus advisory](https://github.com/biolend83/tubehaus/security/adviso
 
 GitHub Actions passed for [server and web](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/49281657434), [Android](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/49281657402) and [ARM64](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/49281869967). The published APK matched the signed build. An Android 15 emulator upgraded from 1.0.19 to 1.0.20 in place. Both Raspberry Pi services passed health and revision checks.
 
-For the next comparison, review commits **after** `010a1677` on TubeHaus `main` and **after** `ca91757c` on `android-app`. The last history-only merge at `c7777d78` predates these selective ports.
+## 2026-12-15 — Profile isolation and subscription dates
+
+The latest stable TubeHaus releases remain [server 2.10.0](https://github.com/biolend83/tubehaus/releases/tag/v2.10.0) and [app 2.9.0](https://github.com/biolend83/tubehaus/releases/tag/app-v2.9.0). The three commits below are development changes. Neither range changes the web client or dependency versions. No new [project advisory](https://github.com/biolend83/tubehaus/security/advisories) or new GitHub advisory for the checked OkHttp, Okio, Media3 ExoPlayer, yt-dlp, bgutil and Caddy packages surfaced since the previous check. Fork Dependabot alerts remain disabled.
+
+### Profile switching — fixes pending approval
+
+Both reports concern local app state. The relevant Store, AppState and OfflineJvm sources match across fork `main` at `0b984909`, tag `app-v1.0.22` at `fb7aabfd` and the desktop test build. An isolated JVM probe used two synthetic profiles and a dummy file.
+
+1. [#525](https://github.com/biolend83/tubehaus/issues/525) — Profile B saw A's download entry. With separate folders, running `prune()` under B removed the entry from A's list. The file stayed on disk. With a shared folder the entry survived but remained visible to both. Scope the index, queue and cleanup to the owner. Preserve legacy files and entries until ownership is clear.
+2. [#524](https://github.com/biolend83/tubehaus/issues/524) — B inherited A's incognito state and history recording stayed paused. Keep the session flag per profile in memory and restore A's choice on return.
+
+Before release, test migration, both folder configurations, queued downloads, PIN-protected profiles, switching back and restarting on Android. The probe did not establish access to protected files or disclosure of browsing history.
+
+### Reviewed commits
+
+| Branch | Commit | Decision and evidence |
+| --- | --- | --- |
+| main | [20553439](https://github.com/biolend83/tubehaus/pull/511) | Skip the Apple sideloading guide. Documentation only, outside the fork's distribution targets. |
+| main | [e0bdedaf](https://github.com/biolend83/tubehaus/pull/519) | Exclude under the Music policy. The server adds song metadata to video responses. No independent video or audio track fix. |
+| android-app | [d9918897](https://github.com/biolend83/tubehaus/pull/517) | Pending approval. Extend relative date parsing and initialize language and region for background requests. Keep Italian, localized titles, exact timestamps and per-channel RSS handling. Skip the global one-hour RSS pause. This supersedes the English-only proposal at `d6604d5e`. |
+
+All six desktop `SubscriptionFeedTest` cases passed. In the fork, `YouTube.ago` recognized “3 ore fa” and “3 days ago” but returned null for “vor 3 Tagen” and “hace 3 horas”. Verify ordering, live tabs, background alerts and Android Auto before adopting the change. Desktop 720p at `a549b087` remains deferred.
+
+### Open proposals to monitor
+
+- Server `main` — [#530](https://github.com/biolend83/tubehaus/pull/530) at `2758342e` targets slow SABR audio seeks on long videos. The fork also requests audio alone. Reproduce the reported 502 and measure latency and bandwidth with the extra video track before considering a port. Check audio selection and Shorts. [#529](https://github.com/biolend83/tubehaus/pull/529) at `cd55fb4b` needs Raspberry Pi memory and network measurements. [#518](https://github.com/biolend83/tubehaus/pull/518) at `0df37ef8` concerns POSIX-only invite permission assertions in Windows tests.
+- Apps `android-app` — Review [feed durations](https://github.com/biolend83/tubehaus/pull/521) at `af0a83f7`, [desktop previews](https://github.com/biolend83/tubehaus/pull/522) at `85f1320b` and [background errors](https://github.com/biolend83/tubehaus/pull/523) at `5e357715` after upstream review. [TV remote focus](https://github.com/biolend83/tubehaus/issues/531) and [desktop autoplay](https://github.com/biolend83/tubehaus/issues/526) remain unverified. No device or live playback tests ran.
+
+## 2026-12-16 — Home isolation and interrupted playback
+
+Reviewed TubeHaus `main` after `e0bdedaf` and `android-app` after `d9918897` against fork `main` at `0b984909`. Also checked the affected paths in [Baldeddu TV 1.0.23](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.23) at `31f531eb`. The [stable releases](https://github.com/biolend83/tubehaus/releases) remain server 2.10.0 and app 2.9.0. The changes below are on development branches. No port or merge approved.
+
+### Confirmed in the fork — pending approval
+
+1. **Privacy, common app code** — [#532](https://github.com/biolend83/tubehaus/issues/532) remains open on the app side at `fab618a3`. In an isolated desktop JVM test, `AppState.switchPerson` selected B but left A's synthetic video in `HomeCache`. B could also read A's `home.json` when their recommendation profile names matched. A different name returned an empty snapshot. The tested HomeScreen, Store and AppState sources match both fork revisions. Key memory and disk caches by person and recommendation profile, invalidate outstanding loads on switch and test delayed responses, restarts and Shorts. Keep per-person preferences and Takeout filters intact. This adds to [#524](https://github.com/biolend83/tubehaus/issues/524) and [#525](https://github.com/biolend83/tubehaus/issues/525), which remain pending.
+2. **Stream integrity, main** — [#535](https://github.com/biolend83/tubehaus/pull/535) at `e1c69831`. In an isolated test of each revision's `_pipe_resume`, a cut after `ab` followed by a correct 206 produced `abcd`. Both fork revisions forwarded `ababcd` after a full 200 and `abbcd` after a 206 starting one byte early. Upstream stopped at `ab` and closed the connection in both invalid cases. Prioritize checking status and Content-Range and closing incomplete responses. Evaluate the separate three-times-bitrate reconnect threshold only after measuring stalls, retries and traffic on slow links.
+
+### Other reviewed commits
+
+| Branch | Commit | Decision and evidence |
+| --- | --- | --- |
+| main | [b89463bd](https://github.com/biolend83/tubehaus/pull/530) | Pending playback tests. SABR requests the smallest video alongside audio when available, even for ordinary audio requests. The fork requests audio alone. Measure extra traffic, seek latency and timeouts on long videos, alternate audio and Shorts before adoption. |
+| main | [920ec17f](https://github.com/biolend83/tubehaus/pull/520) | Exclude Music. The web player, media keys, autoplay and Shorts changes coordinate with the song player. No standalone video fix identified. |
+| main | [845ae9f4](https://github.com/biolend83/tubehaus/pull/518) | Pending approval. On Windows the isolated fork invite test failed in password and SSO modes at the unguarded permission assertion (0666 vs 0600). Apply the existing POSIX guard to that assertion only. Keep the reservation checks everywhere. |
+| main | [ae3e219f](https://github.com/biolend83/tubehaus/pull/529) | Defer optional read-ahead. Upstream defaults to off and reports about 100 MB per 1080p60 viewer at 180 seconds. Measure Raspberry Pi RAM, network use and startup before considering it. |
+| main | [4fae80fc, 3e5f3e4a and merge e7d5f5bd](https://github.com/biolend83/tubehaus/pull/534) | Skip upstream download links and account wording. Only the English and Vietnamese READMEs changed. The fork distributes its own builds. |
+| android-app | [6c97032f](https://github.com/biolend83/tubehaus/pull/523) | Pending review. Isolate failed UI tasks and handle file and profile switch errors. The fork already supervises the app scope, but screen scopes still use Quiet alone. Test cancellation, write failures and unreadable files before adapting video screens. This change does not isolate profiles. |
+| android-app | [9e165ea4](https://github.com/biolend83/tubehaus/pull/522) | Pending approval. Desktop hover previews still start shared stream lookups in the card scope. Test failed lookups, leaving the card and joining a pending request before moving lookups to the supervised app scope. |
+| android-app | [fab618a3](https://github.com/biolend83/tubehaus/pull/521) | Optional. The fork checks the Videos tab once per channel. Upstream adds retries and Live tab lookups for ended streams. Measure requests and verify duration badges without altering recommendation order or Shorts filtering. |
+
+### Security and verification limits
+
+No new [TubeHaus advisory](https://github.com/biolend83/tubehaus/security/advisories) or dependency manifest change surfaced. No matching new GitHub advisory was identified for the checked direct dependencies. The [semver advisory](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) warrants checking build tooling separately. The SABR bundles reference semver in a comment and package metadata only. Fork Dependabot alerts remain disabled. Upstream [closed the engine check](https://github.com/biolend83/tubehaus/issues/533#issuecomment-7766071664) after a successful rerun. No live playback, physical Android, Raspberry Pi or full regression tests ran.
+
+## 2026-12-17 — Public server access, profile changes and playback
+
+Reviewed 8 commits on TubeHaus `main` after `e7d5f5bd` and 18 on `android-app` after `fab618a3`. Fork baseline `76bb356b`. The [published Android build](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.23) comes from `31f531eb`. The [stable TubeHaus releases](https://github.com/biolend83/tubehaus/releases) remain server 2.10.0 and app 2.9.0. The user approved #572 and #557, then #535 and #564 together for deployment. No upstream merge was requested.
+
+### Baldeddu TV 1.0.24 — server and web
+
+1. **Access control**, main [cba4b294, #572](https://github.com/biolend83/tubehaus/pull/572). Applied locally. Public and guest requests now require an exact method and path for stateless video operations. Keep the fork's DeArrow metadata endpoint and the direct audio redirect without a download title. The original filter blocked 0 of 15 reported video cases. The new filter blocks all 15 plus four additional cases in both modes. Keep Music excluded.
+2. **Admin lockout**, main [b54e00f1, #557](https://github.com/biolend83/tubehaus/pull/557). Applied locally. Before saving, resolve the environment and proposed settings together. Reject public mode without accounts unless a settings password or usable admin token remains. Preserve the previous configuration on rejection. The page explains the requirement and receives only a flag for token availability. Existing locked deployments still need administrator recovery.
+3. **Playback integrity**, main [e1c69831, #535](https://github.com/biolend83/tubehaus/pull/535) and [fabf09fc, #564](https://github.com/biolend83/tubehaus/pull/564). Integrated together. Resume from the original response's byte range, verify the replacement starts at the next byte and bound output by the promised length. Close incomplete responses when the offset is ambiguous. Slow connections use three times the average stream bitrate, with a 256,000 B/s floor and 3,000,000 B/s ceiling. This threshold only determines when to reconnect. The user explicitly excluded [ae3e219f, #529](https://github.com/biolend83/tubehaus/pull/529). No read-ahead worker or buffer was added.
+
+### Apps — privacy and data integrity
+
+| Branch | Commit | Decision and evidence |
+| --- | --- | --- |
+| android-app | [8d53d2b5, #548](https://github.com/biolend83/tubehaus/pull/548) | Prioritize a selective port for #532. The fork lacks the person check on Home snapshots and still switches files without recovery. Upstream resets Home and TV state, isolates pending sync work and recovers interrupted switches. Test two users, late responses, write failures, multiple windows, recommendations and Shorts. Keep #524 open. Incognito still uses a shared session flag. |
+| android-app | [152fc690, #547](https://github.com/biolend83/tubehaus/pull/547) | Pending adaptation for #525. Upstream preserves downloads across folder changes but explicitly keeps a device-wide list. Separate ownership and queues before adopting migration logic. Test missing storage, same and different folders, PINs and existing entries without deleting or silently reassigning files. |
+
+### Other reviewed changes
+
+| Branch | Commit | Decision and evidence |
+| --- | --- | --- |
+| main | [dc533ced, #553](https://github.com/biolend83/tubehaus/pull/553), [c3f63e0c, #554](https://github.com/biolend83/tubehaus/pull/554) | Keep the fork's on-demand live chat and replay, hidden comments and late chat token handling. Three chat tests passed. Check returning from the mini player separately. The fork still discards a late response after leaving the page. |
+| main | `3f2fca58`, [976f1ca0, #556](https://github.com/biolend83/tubehaus/pull/556), [a10e67bc, #571](https://github.com/biolend83/tubehaus/pull/571) | Exclude Music retries, public lookup permissions and the mobile player control. Keep the public filter independent of #556. |
+| android-app | [48d4e993, 90e00015, d3f588f7, #537](https://github.com/biolend83/tubehaus/pull/537), [84dffe2a, 0354e556, 54dbf532, #538](https://github.com/biolend83/tubehaus/pull/538) | Pending desktop tests. The fork's proxy stops on a 403. Evaluate stall recovery and refreshing expired addresses for the same file. Check range boundaries, pause, network changes, audio selection and offline playback. |
+| android-app | [2ecd2259, #541](https://github.com/biolend83/tubehaus/pull/541), [2b8b6303, #540](https://github.com/biolend83/tubehaus/pull/540) | Measure before adopting. Desktop still skips rendering held frames. The reported 0.6 s startup gain is upstream's measurement. JVM mirror retries may help on network or CDN failures. Check duplicate traffic, cancellation and proxy settings. |
+| android-app | [f8ce0e88, 3487b56d, #542](https://github.com/biolend83/tubehaus/pull/542), [75cda7aa, #549](https://github.com/biolend83/tubehaus/pull/549), [6de24aaa, #559](https://github.com/biolend83/tubehaus/pull/559) | Pending approval. The fork silently ignores failed watch details and unavailable folder pickers. Offer a retry and explain missing folder support. Test TV remote navigation out of text fields with the keyboard open and closed (#531). |
+| android-app | [15d1e119, #539](https://github.com/biolend83/tubehaus/pull/539), [060ea0b7, #552](https://github.com/biolend83/tubehaus/pull/552), [a5b64821, #558](https://github.com/biolend83/tubehaus/pull/558) | No direct port. Upload-hour ties, unique imported IDs and bounded top-bar height are already handled. The fork groups desktop sound and quality under the player. #552 only addresses navigation to Autoplay. Keep the separate new-window behavior in #526 open. |
+| android-app | [41355ad3, #573](https://github.com/biolend83/tubehaus/pull/573) | [Media3 1.11.1](https://developer.android.com/jetpack/androidx/releases/media3#1.11.1) already ships in 1.0.23. Fork main still declares 1.7.1. Preserve the release fix in the next build. Defer server-based links for Shorts, channels and playlists to avoid sharing a private server address by default. Check stacked switches against the fork's own theme. Exclude Music changes. |
+
+### Checks and remaining work
+
+No new [TubeHaus advisory](https://github.com/biolend83/tubehaus/security/advisories) or matching new GitHub advisory surfaced for the checked direct dependencies. Fork Dependabot alerts remain disabled. The maintainer's #572 fix takes priority even without a new advisory.
+
+The initial comparison used synthetic inputs. The fork passed one baseline public-mode test, three web chat tests and 17 JVM tests for upload times and link lists. Upstream main passed 17 selected tests for public mode, settings, resume and slow connections.
+
+After applying #572 and #557, all 52 targeted Python tests passed. An offline Edge test in Italian covered missing credentials, account changes, a valid submission, password removal and token availability. Strict localization checks passed for 807 keys.
+
+On isolated fork `76bb356b` with just these fixes, 55 web tests passed. Of 612 Python tests, 608 passed, three needed Caddy and one failed at `test_taxonomy.py:85`. The same history-cache failure reproduced on unmodified `76bb356b`. With the existing tracked local edits, including a separate taxonomy cache change, 57 web tests and 625 Python tests passed. The three skipped proxy tests passed separately with Caddy 2.11.9. No Raspberry Pi, physical device or live playback checks ran.
+
+The 1.0.24 candidate passed all 65 targeted server tests, including 13 for slow connections and interrupted streams. The simulated eight-byte file now returns exactly the final four requested bytes. The isolated suite passed 621 of 625 Python tests. Three Caddy checks passed separately with 2.11.9. The baseline history-cache failure at `test_taxonomy.py:85` remains. All 55 web tests and the 807-key translation check passed. The server API stays at 2.9.0. No Android changes.
+
+For the next comparison, review commits **after** `cba4b294` on TubeHaus `main` and **after** `41355ad3` on `android-app`. Treat #572, #557, #535 and #564 as integrated in 1.0.24. Keep #529 disabled. Preserve the earlier pending decisions, including #517, #518, #522, #523, #524, #525, #526, #530 and desktop 720p. The last history-only merge remains `c7777d78`.

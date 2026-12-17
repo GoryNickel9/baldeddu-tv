@@ -28,10 +28,10 @@ SETTING_KEYS = ("HT_SABR_WARM", "HT_SABR_FAST", "HT_SMART_DOWNLOADS", "HT_SMART_
 _CFG = {}
 
 
-def env(key, default=""):
+def env(key, default="", *, config=None):
     v = os.environ.get(key)
     if key in SETTING_KEYS and (v is None or not v.strip()):
-        c = _CFG.get(key)
+        c = (_CFG if config is None else config).get(key)
         return default if c is None or str(c) == "" else str(c)
     return default if v is None else v
 
@@ -170,6 +170,12 @@ def _client_defaults(v):
     return out
 
 
+def _accounts_enabled(config=None):
+    """Use the same precedence when validating a proposed config and loading it."""
+    auth = (os.environ.get("TUBEHAUS_AUTH") or "").strip()
+    return auth == "accounts" or (auth not in ("none", "basic") and env("HT_ACCOUNTS", "0", config=config) == "1")
+
+
 def _read_settings():
     """the settings (environment, else the settings page's config.json, else the default)"""
     global SUB_LANG, WHISPER_LANG, SAVED_MAX_GB, PUBLIC_MODE, MAX_VIEWERS, RATE_PER_MIN, MAX_HEIGHT, ACCOUNTS, \
@@ -189,8 +195,7 @@ def _read_settings():
     # before letting anyone in (deploy/Caddyfile.docker does for every request).
     # On a public instance libraries stay in each visitor's browser; on a household server every
     # account has a library of its own on the server. TUBEHAUS_AUTH=none or basic in .env keeps them off.
-    auth = (os.environ.get("TUBEHAUS_AUTH") or "").strip()
-    ACCOUNTS = auth == "accounts" or (auth not in ("none", "basic") and env("HT_ACCOUNTS", "0") == "1")
+    ACCOUNTS = _accounts_enabled()
     MAX_ACCOUNTS = env_int("HT_MAX_ACCOUNTS", 1000)
     # HT_GUESTS=1 (with accounts, not public): anyone may watch without an account, as on a public instance
     # (their subscriptions and history stay in their browser); signing in gives them their library on the server

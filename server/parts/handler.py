@@ -410,7 +410,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(403, {"error": "Wrong key"})
             return self.send(200, admin_stats())
         # (a /latest_version without a title is an audio request, a redirect to the stream: open)
-        if public_blocked("GET", p) and not (p.endswith("/latest_version") and not self.qs().get("title")):
+        if public_blocked("GET", p) and not (p == "/latest_version" and not self.qs().get("title")):
             return self.send(403, {"error": "Not available on public instances"})
         if (PUBLIC_MODE or guest()) and p.endswith("/yt/feed"):
             return self.send(200, feed_for(self.qs().get("ch", "").split(",")))
@@ -770,9 +770,17 @@ class H(BaseHTTPRequestHandler):
         # one from where it got to. Only time spent waiting for YouTube counts, so a slow player never looks like a
         # slow YouTube (#286)
         wait_s, wait_b, slow = 0.0, 0, 0
-        # a resume asks for the rest of the range asked for, not "bytes=<sent>-" from the file's start
-        m = re.match(r"bytes=(\d+)-(\d*)$", req.get_header("Range") or "")
-        base, last = (int(m.group(1)), m.group(2)) if m else (0, "")
+        slow_bps = gv_slow_bps(req.full_url)
+        # a resume asks for the rest of what the first answer held, not "bytes=<sent>-" from the file's start: where
+        # that starts is in its Content-Range (a suffix range, "bytes=-N", doesn't say), and a 200 is the whole file.
+        # With neither, or with the range in the address (range=, where a Range header doesn't apply), there is
+        # nothing to resume from (base None)
+        m = re.match(r"bytes (\d+)-(\d+)/", hdrs.get("Content-Range") or "")
+        base, last = (0, "") if code == 200 else (int(m.group(1)), m.group(2)) if m else (None, "")
+        if "range" in urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query):
+            base = None
+        elif base is not None and last and want is not None and int(last) - base + 1 != want:
+            base = None                         # Content-Range and Content-Length disagree: which is right isn't known
         while True:
             try:
                 a = time.time()
@@ -782,7 +790,10 @@ class H(BaseHTTPRequestHandler):
             except Exception as ex:
                 log("stream", "cut %s at %dB (%s)" % (
                     self.path.split("?")[0][:40], sent, repr(ex)[:50]), t0)
+                getattr(resp, "close", lambda: None)()
                 chunk = b""
+            if want is not None and len(chunk) > want - sent:
+                chunk = chunk[:want - sent]             # never more than the Content-Length the player was promised
             if chunk:
                 try:
                     self.wfile.write(chunk)
@@ -790,14 +801,19 @@ class H(BaseHTTPRequestHandler):
                     getattr(resp, "close", lambda: None)()
                     return          # client went away mid-download
                 sent += len(chunk)
+                if want is not None and sent >= want:
+                    # all the player was promised: an answer read to its end is back in the pool already, and anything
+                    # more (a replacement longer than asked for) isn't the player's, so it isn't waited for
+                    getattr(resp, "close", lambda: None)()
+                    break
                 if wait_s < GV_SLOW_S:
                     continue
-                if wait_b >= GV_SLOW_BPS * wait_s or want is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
+                if wait_b >= slow_bps * wait_s or want is None or base is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
                     wait_s, wait_b = 0.0, 0
                     continue
                 slow += 1
                 getattr(resp, "close", lambda: None)()
-            if want is None or sent >= want or resumes >= 8:
+            if want is None or base is None or sent >= want or resumes >= 8:
                 break
             wait_s, wait_b = 0.0, 0
             resumes += 1
@@ -818,11 +834,17 @@ class H(BaseHTTPRequestHandler):
                         if i == 2:
                             raise
                         time.sleep(0.3 * (i + 1))
+                # only an answer that starts where the player's bytes stopped goes on (a 200 is the file from its start)
+                if resp.status != 206 or not (resp.headers.get("Content-Range") or "").startswith("bytes %d-" % (base + sent)):
+                    getattr(resp, "close", lambda: None)()
+                    raise ValueError("answered %s, not bytes from %d" % (resp.status, base + sent))
             except Exception as ex:
                 log("stream", "resume FAIL %dB %s" % (sent, repr(ex)[:60]), t0)
                 if isinstance(ex, urllib.error.HTTPError) and ex.code == 403:
                     gv_cut_off(r2.full_url, "bytes=%d-" % (base + sent))
                 break
+        if want is not None and sent < want:
+            self.close_connection = True        # cut short: the player sees it end and asks again, rather than wait
         if resumes:
             log("stream", "%dB with %d resume(s)%s %s" % (
                 sent, resumes, " (%d for a slow connection)" % slow if slow else "", self.path.split("?")[0][:40]), t0, every=0)
