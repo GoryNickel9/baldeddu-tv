@@ -16,9 +16,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.time.TimeSource
 
 class PlaybackDiagnosticsInstrumentedTest {
-    @Test fun media3ReportsEachFormatOnceWithoutNetwork() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val ctx = instrumentation.targetContext
+    private fun localAudio(): File {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File.createTempFile("diagnostics", ".wav", ctx.cacheDir)
         // Two seconds of silent 8 kHz 16-bit mono PCM, with a standard WAV header.
         val size = 32000
@@ -26,6 +25,50 @@ class PlaybackDiagnosticsInstrumentedTest {
             .put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray())
             .putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16)
             .put("data".toByteArray()).putInt(size).array())
+        return file
+    }
+
+    @Test fun manualHeightSurvivesOnlyTheSameVideo() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val file = localAudio()
+        try {
+            val stream = Stream("first", "", "", "", 2, 0, "", emptyList(), false,
+                file.toURI().toString(), emptyList(), emptyList(), emptyList(), 0, "offline")
+            val options = PlayOptions(autoplay = false, maxHeight = 1080)
+            instrumentation.runOnMainSync {
+                val player = AndroidPlayer(instrumentation.targetContext)
+                try {
+                    fun checkSize(min: Int, max: Int) {
+                        val params = player.exo.trackSelectionParameters
+                        assertEquals(min, params.minVideoHeight)
+                        assertEquals(max, params.maxVideoHeight)
+                    }
+                    player.load(stream, options)
+                    checkSize(0, 1080)
+                    player.setHeight(2160)
+                    player.load(stream.copy(expiresAt = 123), options)
+                    checkSize(2160, 2160)
+                    assertFalse(player.exo.playWhenReady)
+                    player.setHeight(0)
+                    player.load(stream, options.copy(maxHeight = 720))
+                    checkSize(0, 720)
+                    player.setHeight(2160)
+                    player.load(stream.copy(id = "next"), options)
+                    checkSize(0, 1080)
+                } finally {
+                    player.stop()
+                    player.exo.release()
+                }
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun media3ReportsEachFormatOnceWithoutNetwork() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = instrumentation.targetContext
+        val file = localAudio()
         val events = LinkedBlockingQueue<JsonObject>()
         lateinit var player: AndroidPlayer
         instrumentation.runOnMainSync {

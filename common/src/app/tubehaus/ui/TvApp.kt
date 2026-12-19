@@ -42,6 +42,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -190,30 +191,33 @@ fun TvApp(app: AppState) {
                     Modifier.fillMaxSize().padding(start = RAIL)
                         .focusRequester(content).focusGroup(),
                 ) {
-                    when (cur) {
-                        Screen.Home -> TvHome(app)
-                        Screen.Subs -> TvSubs(app)
-                        Screen.Library -> TvLibrary(app)
-                        is Screen.Search -> SearchScreen(app, cur.query)
-                        Screen.Shorts -> ShortsScreen(app)
-                        Screen.Settings -> TvPage(tr("Settings")) { SettingsScreen(app) }
-                        Screen.Learned -> TvPage(null) { LearnedScreen(app) }
-                        Screen.Interests -> TvPage(null) { TopicPicker(app, editing = true) { app.rec.clearCache(); app.back() } }
-                        is Screen.Feed -> TvPage(null) { FeedScreen(app, cur.name) }
-                        Screen.ManageSubs -> TvPage(null) { ManageSubsScreen(app) }
-                        Screen.History -> TvPage(tr("History")) { HistoryScreen(app) }
-                        Screen.Playlists -> TvPage(null) { PlaylistsScreen(app) }
-                        Screen.Notifications -> TvPage(tr("Notifications")) { NotificationsScreen(app) }
-                        Screen.Perks -> TvPage(null) { PerksScreen(app) }
-                        is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)
-                        is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title, cur.seed)
-                        is Screen.Local -> TvPage(null) { LocalListScreen(app, cur.key) }
-                        Screen.Downloads -> TvPage(tr("Downloads")) { DownloadsScreen(app) }
-                        is Screen.Topic -> TopicScreen(app, cur.key)
-                        is Screen.Watch -> {}
-                        is Screen.SettingsPage -> TvPage(catTitleOf(cur.key)) { SettingsPageScreen(app, cur.key) }
-                        Screen.Stats -> TvPage(daText("Statistiche", "Statistics")) { StatsScreen(app) }
-                        Screen.Recommended -> TvPage(tr("Recommended for you")) { TvRecommended(app) }
+                    // A second search or channel must not inherit the previous screen's state.
+                    key(cur) {
+                        when (cur) {
+                            Screen.Home -> TvHome(app)
+                            Screen.Subs -> TvSubs(app)
+                            Screen.Library -> TvLibrary(app)
+                            is Screen.Search -> SearchScreen(app, cur.query)
+                            Screen.Shorts -> ShortsScreen(app)
+                            Screen.Settings -> TvPage(tr("Settings")) { SettingsScreen(app) }
+                            Screen.Learned -> TvPage(null) { LearnedScreen(app) }
+                            Screen.Interests -> TvPage(null) { TopicPicker(app, editing = true) { app.rec.clearCache(); app.back() } }
+                            is Screen.Feed -> TvPage(null) { FeedScreen(app, cur.name) }
+                            Screen.ManageSubs -> TvPage(null) { ManageSubsScreen(app) }
+                            Screen.History -> TvPage(tr("History")) { HistoryScreen(app) }
+                            Screen.Playlists -> TvPage(null) { PlaylistsScreen(app) }
+                            Screen.Notifications -> TvPage(tr("Notifications")) { NotificationsScreen(app) }
+                            Screen.Perks -> TvPage(null) { PerksScreen(app) }
+                            is Screen.Channel -> ChannelScreen(app, cur.id, cur.name)
+                            is Screen.Playlist -> PlaylistScreen(app, cur.id, cur.title, cur.seed)
+                            is Screen.Local -> TvPage(null) { LocalListScreen(app, cur.key) }
+                            Screen.Downloads -> TvPage(tr("Downloads")) { DownloadsScreen(app) }
+                            is Screen.Topic -> TopicScreen(app, cur.key)
+                            is Screen.Watch -> {}
+                            is Screen.SettingsPage -> TvPage(catTitleOf(cur.key)) { SettingsPageScreen(app, cur.key) }
+                            Screen.Stats -> TvPage(daText("Statistiche", "Statistics")) { StatsScreen(app) }
+                            Screen.Recommended -> TvPage(tr("Recommended for you")) { TvRecommended(app) }
+                        }
                     }
                 }
                 TvRail(app, root, rail, inRail, onFocus = { inRail = it }, toContent = { enterPending = true; enter++; runCatching { content.requestFocus() } })
@@ -225,6 +229,9 @@ fun TvApp(app: AppState) {
 }
 
 private val RAIL = 84.dp
+
+internal fun railTarget(tab: Screen, root: Screen?): Screen =
+    if (tab is Screen.Search && root is Screen.Search) root else tab
 
 /** a menu page: the pages opened before it are dropped, as with the tabs */
 private fun AppState.goRoot(s: Screen) { stack.clear(); stack.add(s) }
@@ -280,7 +287,7 @@ private fun TvRail(app: AppState, root: Screen?, req: FocusRequester, open: Bool
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 tabs.forEachIndexed { i, t ->
                     RailItem(t.icon, t.label, i == selected, open, Modifier.focusRequester(pick[i]).let { if (i == 0) it.focusRequester(first) else it }) {
-                        app.goRoot(t.screen); toContent()
+                        app.goRoot(railTarget(t.screen, root)); toContent()
                     }
                 }
             }

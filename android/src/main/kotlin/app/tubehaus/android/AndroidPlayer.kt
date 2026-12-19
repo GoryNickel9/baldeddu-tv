@@ -85,6 +85,9 @@ internal fun playbackStartMs(live: Boolean, startMs: Long): Long =
 internal fun caughtUpToLive(durationMs: Long, positionMs: Long, speed: Float): Boolean =
     speed > 1f && durationMs > 0 && durationMs - positionMs <= 3_000L
 
+internal fun retainedHeight(previousId: String?, nextId: String, minHeight: Int): Int =
+    if (previousId == nextId && minHeight in 1 until Int.MAX_VALUE) minHeight else 0
+
 /**
  * ExoPlayer playing YouTube's adaptive streams through a DASH manifest built on the device
  * (see [Dash]), so quality follows the connection and can be pinned from the app.
@@ -461,6 +464,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         if (!o.autoplay || (o.diagnostics != null && opts.diagnostics === o.diagnostics)) o.diagnostics?.interrupt()
         // the same video again (fresh stream URLs) keeps the language you picked
         val audioLang = exo.trackSelectionParameters.preferredAudioLanguages.firstOrNull()?.takeIf { stream?.id == s.id }
+        val keepHeight = retainedHeight(stream?.id, s.id, exo.trackSelectionParameters.minVideoHeight)
         if (stream?.id != s.id) { sabrHeight = 0; sabrLang = null }
         stream = s
         opts = o
@@ -470,9 +474,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         loadedTranslate = if (caption != null) translateTo else o.standbyTranslate
         st.value = PlayerState(videoId = s.id, buffering = true, speed = o.speed, captions = caption, captionsTranslated = translateTo)
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setMinVideoSize(0, 0)
-            .setMaxVideoSize(Int.MAX_VALUE, o.maxHeight)
-            .viewport(o.maxHeight)
+            .quality(keepHeight, o.maxHeight)
             .setPreferredAudioLanguage(audioLang)      // null: the original track (the manifest's "main" one)
             .setPreferredTextLanguage(caption?.lang)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
@@ -666,12 +668,13 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     private fun TrackSelectionParameters.Builder.viewport(maxHeight: Int): TrackSelectionParameters.Builder =
         if (chosen(maxHeight)) clearViewportSizeConstraints() else setViewportSizeToPhysicalDisplaySize(ctx, true)
 
+    private fun TrackSelectionParameters.Builder.quality(height: Int, autoLimit: Int): TrackSelectionParameters.Builder =
+        if (height <= 0) setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, autoLimit).viewport(autoLimit)
+        else setMinVideoSize(0, height).setMaxVideoSize(Int.MAX_VALUE, height).clearViewportSizeConstraints()
+
     override fun setHeight(h: Int) {
         if (sabr != null) { if (h != sabrHeight) { sabrHeight = h; sabrReload() }; return }
-        val p: TrackSelectionParameters.Builder = exo.trackSelectionParameters.buildUpon()
-        if (h <= 0) p.setMinVideoSize(0, 0).setMaxVideoSize(Int.MAX_VALUE, opts.maxHeight).viewport(opts.maxHeight)
-        else p.setMinVideoSize(0, h).setMaxVideoSize(Int.MAX_VALUE, h).clearViewportSizeConstraints()
-        exo.trackSelectionParameters = p.build()
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().quality(h, opts.maxHeight).build()
         sync()
     }
 

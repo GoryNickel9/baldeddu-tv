@@ -71,6 +71,8 @@ import app.tubehaus.engine.Shelf
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** tabs whose items are listed one per row (playlists and the like) rather than as video cards */
@@ -84,7 +86,9 @@ private val ROW_TABS = setOf("playlists", "courses", "releases", "podcasts", "se
 @Composable
 fun ChannelScreen(app: AppState, id: String, name: String) {
     if (!app.kidsAllow(id)) { KidsBlocked(app); return }
-    var head by remember { mutableStateOf<ChannelPage?>(null) }
+    // kept with the tabs' lists: Back to a list that was kept asks for nothing, and the header comes with what is asked for
+    val keptHead = "head" to Triple(id, null, null)
+    var head by remember { mutableStateOf(app.keptPages[keptHead] as? ChannelPage) }
     // the open tab's params; null is the channel's first tab (Home)
     var tab by remember { mutableStateOf(app.channelTabs[id]) }
     var searching by remember { mutableStateOf(false) }
@@ -106,7 +110,8 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
     }
     suspend fun load(): ChannelPage {
         val c = YouTube.channel(id, tab)
-        if (head == null || tab == null) head = c
+        currentCoroutineContext().ensureActive()
+        if (head == null || tab == null) { head = c; app.keptPages[keptHead] = c }
         return c
     }
     val header: @Composable () -> Unit = {
@@ -141,7 +146,14 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
             val pager = rememberKeptPager(app.keptPages, Triple(id, tab, query), {
                 val q = query
                 if (q != null) YouTube.channelSearch(id, q) else load().items
-            }, { YouTube.browseMore(it) })
+            }, { YouTube.browseMore(it) }) { started ->
+                // The kept list can outlive its header. A channel search has no header of its own.
+                if (head == null) head = app.keptPages[keptHead] as? ChannelPage
+                if (head == null && (query != null || started.error == null)) {
+                    try { load() } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { /* Keep the cached list usable when offline. */ }
+                }
+            }
             // a Short opened here goes on with this channel's next Shorts
             if (kind == "shorts") LaunchedEffect(pager.items.size) { app.channelShorts = pager.items.filterIsInstance<Video>() }
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
@@ -159,7 +171,11 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                             Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
                             Text(tr("Play all"), modifier = Modifier.padding(start = 4.dp))
                         }
-                        if (pager.items.isEmpty() && pager.started && !pager.loading) Empty(tr(if (query != null) "No results" else "Nothing here"))
+                        if (pager.items.isEmpty() && pager.started && !pager.loading) {
+                            val error = pager.error
+                            if (error != null) Problem(error) { scope.launch { pager.load() } }
+                            else Empty(tr(if (query != null) "No results" else "Nothing here"))
+                        }
                     }
                 },
             )

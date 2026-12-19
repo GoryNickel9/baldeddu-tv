@@ -63,7 +63,12 @@ import app.tubehaus.engine.Item
 import app.tubehaus.engine.Page
 import app.tubehaus.engine.Playlist
 import app.tubehaus.engine.Video
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Composable
 fun Busy(modifier: Modifier = Modifier) {
@@ -88,23 +93,43 @@ fun Empty(msg: String) {
 private fun idOf(x: Any?): Any? = (x as? Item)?.id ?: (x as? app.tubehaus.engine.Comment)?.id ?: x
 
 /** Loads a first page, then more pages as the end of the list comes into view. */
-class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspend (String) -> Page<T>) {
+class Pager<T>(private var first: suspend () -> Page<T>, private val more: suspend (String) -> Page<T>) {
     val items = androidx.compose.runtime.mutableStateListOf<T>()
     var next by mutableStateOf<String?>(null)
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var started = false
     private var empty = 0
+    private val starting = Mutex()
 
+    // When Back restores a kept pager, its loader must update the new screen's header.
+    suspend fun start(firstPage: (suspend () -> Page<T>)? = null) = starting.withLock {
+        if (firstPage != null) first = firstPage
+        if (!started) loadFirst()
+    }
+
+    // A replacement screen must wait for an interrupted manual retry as well.
     suspend fun load() {
+        if (!starting.tryLock()) return
+        try { loadFirst() } finally { starting.unlock() }
+    }
+
+    private suspend fun loadFirst() {
         if (loading) return
         loading = true; error = null
         try {
             val p = first()
+            currentCoroutineContext().ensureActive()
             items.clear(); items.addAll(p.items); next = p.next
+            empty = 0; failed = null
+            started = true
+        } catch (e: CancellationException) {
+            if (items.isEmpty()) started = false
+            throw e
         } catch (e: Exception) {
             error = e.message ?: tr("Something went wrong")
-        } finally { loading = false; started = true }
+            started = true
+        } finally { loading = false }
     }
 
     suspend fun loadMore() {
@@ -113,12 +138,15 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
         loading = true
         try {
             val p = more(t)
+            currentCoroutineContext().ensureActive()
             val have = items.map(::idOf).toHashSet()
             items.addAll(p.items.filter { idOf(it) !in have })
             // a page with nothing on it but the way on (YouTube's comments do this now and then) doesn't end the
             // list; three in a row do, so a list that only ever answers with empty pages can't go round forever
             empty = if (p.items.isEmpty()) empty + 1 else 0
             next = p.next.takeIf { it != t && empty < 3 }
+        } catch (e: CancellationException) {
+            throw e     // left meanwhile: the list goes on from here on the way back
         } catch (e: Exception) {
             // the list ends here, but the page can be asked for again ([retry])
             failed = t; next = null
@@ -135,16 +163,23 @@ class Pager<T>(private val first: suspend () -> Page<T>, private val more: suspe
 @Composable
 fun <T> rememberPager(key: Any?, first: suspend () -> Page<T>, more: suspend (String) -> Page<T>): Pager<T> {
     val p = remember(key) { Pager(first, more) }
-    LaunchedEffect(key) { if (!p.started) p.load() }
+    LaunchedEffect(key) { p.start() }
     return p
 }
 
 /** [rememberPager], kept in [kept] past the page: Back to it shows what was loaded, not a new first page */
 @Composable
-fun <T> rememberKeptPager(kept: MutableMap<Any, Any>, key: Any, first: suspend () -> Page<T>, more: suspend (String) -> Page<T>): Pager<T> {
+fun <T> rememberKeptPager(
+    kept: MutableMap<Any, Any>, key: Any,
+    first: suspend () -> Page<T>, more: suspend (String) -> Page<T>,
+    onStarted: suspend (Pager<T>) -> Unit,
+): Pager<T> {
     @Suppress("UNCHECKED_CAST")
     val p = remember(key) { (kept[key] as? Pager<T>) ?: Pager(first, more).also { kept[key] = it } }
-    LaunchedEffect(key) { if (!p.started) p.load() }
+    LaunchedEffect(key) {
+        p.start(first)
+        onStarted(p)
+    }
     return p
 }
 
