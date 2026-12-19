@@ -60,6 +60,9 @@ private fun translated(s: String): String {
 fun textOverride(key: String, lang: String): String = ""
 
 private val KO by lazy { mapOf(
+    "Previous goes to the video before" to "이전 버튼으로 앞 동영상",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "동영상 처음 3초 안에 이전을 누르면 바로 전에 보던 동영상을 보던 곳부터 열어요",
+    "Skip by" to "건너뛸 길이",
     "Select" to "선택",
     "{n} selected" to "{n}개 선택됨",
     "Add to group" to "그룹에 추가",
@@ -801,7 +804,7 @@ private val KO by lazy { mapOf(
     "TubeHaus backup (everything)" to "TubeHaus 백업 (전부)",
     "Turn captions on when a video has them" to "자막이 있으면 켜기",
     "Double-tap to skip" to "두 번 탭해서 건너뛰기",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "영상 왼쪽이나 오른쪽을 두 번 탭하면 10초 뒤로 또는 앞으로 가요",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "영상 왼쪽이나 오른쪽을 두 번 탭하면 {seconds}초 뒤로 또는 앞으로 가요",
     "Swipe for brightness and volume" to "밀어서 밝기·음량 조절",
     "Swipe to seek" to "밀어서 탐색",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "영상 위를 옆으로 밀어 위치를 옮깁니다. 끄면 진행 막대로만 옮깁니다",
@@ -1175,6 +1178,9 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "Previous goes to the video before" to "Anterior vuelve al vídeo anterior",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "En los primeros 3 segundos de un vídeo, Anterior abre el que veías antes, donde lo dejaste",
+    "Skip by" to "Saltar",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Este dispositivo no tiene selector de archivos. Importa desde un teléfono u ordenador conectado al mismo servidor de Baldeddu TV, o instala un gestor de archivos.",
     "This device has no folder picker, so the download folder can't be changed." to "Este dispositivo no tiene selector de carpetas, así que no se puede cambiar la carpeta de descargas.",
     "Select" to "Seleccionar",
@@ -1745,7 +1751,7 @@ private val ES by lazy { mapOf(
     "TubeHaus backup (everything)" to "Copia de seguridad de TubeHaus (todo)",
     "Turn captions on when a video has them" to "Activar los subtítulos cuando un vídeo los tenga",
     "Double-tap to skip" to "Doble toque para saltar",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "Toca dos veces a la izquierda o a la derecha del vídeo para retroceder o avanzar 10 segundos",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "Toca dos veces a la izquierda o a la derecha del vídeo para retroceder o avanzar {seconds} segundos",
     "Swipe for brightness and volume" to "Deslizar para brillo y volumen",
     "Swipe to seek" to "Deslizar para avanzar",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Desliza de lado sobre el vídeo para moverte por él; desactivado, solo la barra de progreso lo hace",
@@ -2177,6 +2183,9 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "Previous goes to the video before" to "「前へ」で前の動画に戻る",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "動画の最初の3秒以内に「前へ」を押すと、直前に見ていた動画を続きから開きます",
+    "Skip by" to "スキップする秒数",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "この端末にはファイル選択画面がありません。同じ Baldeddu TV サーバーにつながったスマホやパソコンでインポートするか、ファイルマネージャーを入れてください。",
     "This device has no folder picker, so the download folder can't be changed." to "この端末にはフォルダ選択画面がないため、ダウンロード先フォルダを変更できません。",
     "Select" to "選択",
@@ -2747,7 +2756,7 @@ private val JA by lazy { mapOf(
     "TubeHaus backup (everything)" to "TubeHaus のバックアップ (すべて)",
     "Turn captions on when a video has them" to "字幕がある動画では字幕をオンにする",
     "Double-tap to skip" to "ダブルタップでスキップ",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "動画の左右をダブルタップすると10秒戻る・進む",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "動画の左右をダブルタップすると{seconds}秒戻る・進む",
     "Swipe for brightness and volume" to "スワイプで明るさと音量",
     "Swipe to seek" to "スワイプでシーク",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "動画の上を横にスワイプして位置を移動します。オフにするとシークバーでのみ移動します",
@@ -3179,6 +3188,9 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "Previous goes to the video before" to "Zurück öffnet das vorige Video",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "In den ersten 3 Sekunden eines Videos öffnet Zurück das Video davor, dort wo du warst",
+    "Skip by" to "Sprungweite",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Dieses Gerät hat keine Dateiauswahl. Importiere auf einem Handy oder Computer, der mit demselben Baldeddu TV-Server verbunden ist, oder installiere einen Dateimanager.",
     "This device has no folder picker, so the download folder can't be changed." to "Dieses Gerät hat keine Ordnerauswahl, daher lässt sich der Download-Ordner nicht ändern.",
     "Select" to "Auswählen",
@@ -3749,7 +3761,7 @@ private val DE by lazy { mapOf(
     "TubeHaus backup (everything)" to "TubeHaus-Sicherung (alles)",
     "Turn captions on when a video has them" to "Untertitel einschalten, wenn ein Video welche hat",
     "Double-tap to skip" to "Doppeltippen zum Springen",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "Links oder rechts im Video doppeltippen, um 10 Sekunden zurück oder vor zu springen",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "Links oder rechts im Video doppeltippen, um {seconds} Sekunden zurück oder vor zu springen",
     "Swipe for brightness and volume" to "Wischen für Helligkeit und Lautstärke",
     "Swipe to seek" to "Wischen zum Spulen",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Seitlich über das Video wischen, um darin zu springen; aus: nur über die Fortschrittsleiste",
@@ -4181,6 +4193,9 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "Previous goes to the video before" to "“上一个”返回之前的视频",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "在视频开头 3 秒内按“上一个”，会从上次停下的位置打开之前看的视频",
+    "Skip by" to "跳转时长",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "此设备没有文件选择器。请在连接到同一 Baldeddu TV 服务器的手机或电脑上导入，或安装一个文件管理器。",
     "This device has no folder picker, so the download folder can't be changed." to "此设备没有文件夹选择器，无法更改下载文件夹。",
     "Select" to "选择",
@@ -4751,7 +4766,7 @@ private val ZH by lazy { mapOf(
     "TubeHaus backup (everything)" to "TubeHaus 备份（全部）",
     "Turn captions on when a video has them" to "视频有字幕时自动打开",
     "Double-tap to skip" to "双击快进/快退",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "双击视频左侧或右侧后退或前进 10 秒",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "双击视频左侧或右侧后退或前进 {seconds} 秒",
     "Swipe for brightness and volume" to "滑动调节亮度和音量",
     "Swipe to seek" to "滑动快进/快退",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "在视频上左右滑动来调整进度；关闭后只能拖动进度条",
@@ -5183,6 +5198,9 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "Previous goes to the video before" to "Anterior volta ao vídeo anterior",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Nos primeiros 3 segundos de um vídeo, Anterior abre o que você via antes, de onde parou",
+    "Skip by" to "Avançar",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Este dispositivo não tem seletor de arquivos. Importe num celular ou computador conectado ao mesmo servidor Baldeddu TV, ou instale um gerenciador de arquivos.",
     "This device has no folder picker, so the download folder can't be changed." to "Este dispositivo não tem seletor de pastas, então não dá para mudar a pasta de downloads.",
     "Select" to "Selecionar",
@@ -5753,7 +5771,7 @@ private val PT by lazy { mapOf(
     "TubeHaus backup (everything)" to "Backup do TubeHaus (tudo)",
     "Turn captions on when a video has them" to "Ativar legendas quando o vídeo tiver",
     "Double-tap to skip" to "Toque duas vezes para pular",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "Toque duas vezes à esquerda ou à direita do vídeo para voltar ou avançar 10 segundos",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "Toque duas vezes à esquerda ou à direita do vídeo para voltar ou avançar {seconds} segundos",
     "Swipe for brightness and volume" to "Deslizar para brilho e volume",
     "Swipe to seek" to "Deslizar para avançar",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Deslize para os lados sobre o vídeo para se mover nele; desligado, só a barra de progresso faz isso",
@@ -6185,6 +6203,9 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "Previous goes to the video before" to "Précédent revient à la vidéo d'avant",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Dans les 3 premières secondes d'une vidéo, Précédent rouvre celle d'avant, là où vous l'aviez laissée",
+    "Skip by" to "Saut de",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Cet appareil n'a pas de sélecteur de fichiers. Importez depuis un téléphone ou un ordinateur connecté au même serveur Baldeddu TV, ou installez un gestionnaire de fichiers.",
     "This device has no folder picker, so the download folder can't be changed." to "Cet appareil n'a pas de sélecteur de dossier, le dossier de téléchargement ne peut donc pas être modifié.",
     "Select" to "Sélectionner",
@@ -6755,7 +6776,7 @@ private val FR by lazy { mapOf(
     "TubeHaus backup (everything)" to "Sauvegarde TubeHaus (tout)",
     "Turn captions on when a video has them" to "Activer les sous-titres quand une vidéo en a",
     "Double-tap to skip" to "Double-toucher pour sauter",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "Touchez deux fois à gauche ou à droite de la vidéo pour reculer ou avancer de 10 secondes",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "Touchez deux fois à gauche ou à droite de la vidéo pour reculer ou avancer de {seconds} secondes",
     "Swipe for brightness and volume" to "Glisser pour la luminosité et le volume",
     "Swipe to seek" to "Balayer pour avancer",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Balayez latéralement sur la vidéo pour vous y déplacer ; désactivé, seule la barre de progression le fait",
@@ -7187,6 +7208,9 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "Previous goes to the video before" to "«Назад» открывает предыдущее видео",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "В первые 3 секунды видео «Назад» открывает то, что вы смотрели до него, с того же места",
+    "Skip by" to "Шаг перемотки",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "На этом устройстве нет окна выбора файлов. Импортируйте на телефоне или компьютере, подключённом к тому же серверу Baldeddu TV, или установите файловый менеджер.",
     "This device has no folder picker, so the download folder can't be changed." to "На этом устройстве нет окна выбора папки, поэтому папку загрузок изменить нельзя.",
     "Select" to "Выбрать",
@@ -7757,7 +7781,7 @@ private val RU by lazy { mapOf(
     "TubeHaus backup (everything)" to "Резервная копия TubeHaus (всё)",
     "Turn captions on when a video has them" to "Включать субтитры, если они есть",
     "Double-tap to skip" to "Двойное касание для перемотки",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "Двойное касание слева или справа перематывает на 10 секунд назад или вперёд",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "Двойное касание слева или справа перематывает на {seconds} секунд назад или вперёд",
     "Swipe for brightness and volume" to "Свайп для яркости и громкости",
     "Swipe to seek" to "Перемотка свайпом",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Проведите по видео в сторону, чтобы перемотать; если выключено, только полоса прогресса",
@@ -8189,6 +8213,9 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "Previous goes to the video before" to "पिछला बटन पिछले वीडियो पर ले जाए",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "वीडियो के पहले 3 सेकंड में पिछला दबाने पर पहले देखा गया वीडियो वहीं से खुलता है जहाँ छोड़ा था",
+    "Skip by" to "कितना छोड़ें",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "इस डिवाइस में फ़ाइल चुनने की सुविधा नहीं है। उसी Baldeddu TV सर्वर से जुड़े फ़ोन या कंप्यूटर पर इंपोर्ट करें, या कोई फ़ाइल मैनेजर इंस्टॉल करें।",
     "This device has no folder picker, so the download folder can't be changed." to "इस डिवाइस में फ़ोल्डर चुनने की सुविधा नहीं है, इसलिए डाउनलोड फ़ोल्डर बदला नहीं जा सकता.",
     "Select" to "चुनें",
@@ -8759,7 +8786,7 @@ private val HI by lazy { mapOf(
     "TubeHaus backup (everything)" to "TubeHaus बैकअप (सब कुछ)",
     "Turn captions on when a video has them" to "वीडियो में कैप्शन हों तो उन्हें चालू करें",
     "Double-tap to skip" to "स्किप के लिए दो बार टैप",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "वीडियो के बाएँ या दाएँ दो बार टैप करके 10 सेकंड पीछे या आगे जाएँ",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "वीडियो के बाएँ या दाएँ दो बार टैप करके {seconds} सेकंड पीछे या आगे जाएँ",
     "Swipe for brightness and volume" to "चमक और आवाज़ के लिए स्वाइप",
     "Swipe to seek" to "स्वाइप करके आगे-पीछे करें",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "वीडियो पर बगल में स्वाइप करके उसमें आगे-पीछे जाएँ; बंद होने पर सिर्फ़ प्रोग्रेस बार से",
@@ -9191,6 +9218,9 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "Previous goes to the video before" to "Sebelumnya kembali ke video sebelumnya",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Dalam 3 detik pertama video, Sebelumnya membuka video yang ditonton sebelumnya, dari posisi terakhir",
+    "Skip by" to "Lompat sejauh",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Perangkat ini tidak punya pemilih file. Impor di ponsel atau komputer yang terhubung ke server Baldeddu TV yang sama, atau pasang pengelola file.",
     "This device has no folder picker, so the download folder can't be changed." to "Perangkat ini tidak punya pemilih folder, jadi folder download tidak bisa diubah.",
     "Select" to "Pilih",
@@ -9761,7 +9791,7 @@ private val ID by lazy { mapOf(
     "TubeHaus backup (everything)" to "Cadangan TubeHaus (semuanya)",
     "Turn captions on when a video has them" to "Nyalakan teks saat video memilikinya",
     "Double-tap to skip" to "Ketuk dua kali untuk melompat",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "Ketuk dua kali di kiri atau kanan video untuk mundur atau maju 10 detik",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "Ketuk dua kali di kiri atau kanan video untuk mundur atau maju {seconds} detik",
     "Swipe for brightness and volume" to "Geser untuk kecerahan dan volume",
     "Swipe to seek" to "Geser untuk mencari",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Geser ke samping di atas video untuk berpindah posisi; jika mati, hanya bilah kemajuan yang bisa",
@@ -10193,6 +10223,9 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "Previous goes to the video before" to "Önceki, bir önceki videoya döner",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Videonun ilk 3 saniyesinde Önceki, daha önce izlediğiniz videoyu kaldığınız yerden açar",
+    "Skip by" to "Atlama süresi",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Bu cihazda dosya seçici yok. Aynı Baldeddu TV sunucusuna bağlı bir telefonda veya bilgisayarda içe aktarın ya da bir dosya yöneticisi kurun.",
     "This device has no folder picker, so the download folder can't be changed." to "Bu cihazda klasör seçici yok, bu yüzden indirme klasörü değiştirilemiyor.",
     "Select" to "Seç",
@@ -10761,7 +10794,7 @@ private val TR by lazy { mapOf(
     "TubeHaus backup (everything)" to "TubeHaus yedeği (her şey)",
     "Turn captions on when a video has them" to "Videoda altyazı varsa aç",
     "Double-tap to skip" to "Atlamak için çift dokun",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "10 saniye geri veya ileri gitmek için videonun soluna ya da sağına çift dokunun",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "{seconds} saniye geri veya ileri gitmek için videonun soluna ya da sağına çift dokunun",
     "Swipe for brightness and volume" to "Parlaklık ve ses için kaydır",
     "Swipe to seek" to "Kaydırarak sar",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Videoda konumu değiştirmek için yana kaydırın; kapalıyken yalnızca ilerleme çubuğu",
@@ -11302,6 +11335,9 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "Previous goes to the video before" to "আগের বোতাম আগের ভিডিওতে যায়",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "ভিডিওর প্রথম ৩ সেকেন্ডে আগের চাপলে আগে দেখা ভিডিওটি যেখানে থেমেছিলেন সেখান থেকে খোলে",
+    "Skip by" to "কতটা এগোবে",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "এই ডিভাইসে ফাইল বাছাইয়ের ব্যবস্থা নেই। একই Baldeddu TV সার্ভারে যুক্ত ফোন বা কম্পিউটারে ইমপোর্ট করুন, অথবা একটি ফাইল ম্যানেজার ইনস্টল করুন।",
     "This device has no folder picker, so the download folder can't be changed." to "এই ডিভাইসে ফোল্ডার বাছাইয়ের ব্যবস্থা নেই, তাই ডাউনলোড ফোল্ডার বদলানো যাবে না।",
     "Select" to "বাছুন",
@@ -11872,7 +11908,7 @@ private val BN by lazy { mapOf(
     "TubeHaus backup (everything)" to "TubeHaus ব্যাকআপ (সবকিছু)",
     "Turn captions on when a video has them" to "ভিডিওতে ক্যাপশন থাকলে চালু করুন",
     "Double-tap to skip" to "স্কিপ করতে দুবার ট্যাপ",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "ভিডিওর বাঁ বা ডান পাশে দুবার ট্যাপ করে ১০ সেকেন্ড পিছনে বা সামনে যান",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "ভিডিওর বাঁ বা ডান পাশে দুবার ট্যাপ করে {seconds} সেকেন্ড পিছনে বা সামনে যান",
     "Swipe for brightness and volume" to "উজ্জ্বলতা ও ভলিউমের জন্য সোয়াইপ",
     "Swipe to seek" to "সোয়াইপ করে এগোনো",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "ভিডিওর উপর পাশে সোয়াইপ করে এগোন বা পিছোন; বন্ধ থাকলে শুধু প্রগ্রেস বার দিয়ে",
@@ -12303,6 +12339,9 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "Previous goes to the video before" to "«Назад» відкриває попереднє відео",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "У перші 3 секунди відео «Назад» відкриває те, що ви дивилися перед ним, з того ж місця",
+    "Skip by" to "Крок перемотування",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "На цьому пристрої немає вікна вибору файлів. Імпортуйте на телефоні чи комп'ютері, підключеному до того самого сервера Baldeddu TV, або встановіть файловий менеджер.",
     "This device has no folder picker, so the download folder can't be changed." to "На цьому пристрої немає вікна вибору теки, тож теку завантажень змінити не можна.",
     "AI assistant" to "ШІ-помічник",
@@ -12894,7 +12933,7 @@ private val UK by lazy { mapOf(
     "TubeHaus backup (everything)" to "Резервна копія TubeHaus (усе)",
     "Turn captions on when a video has them" to "Вмикати субтитри, якщо вони є у відео",
     "Double-tap to skip" to "Подвійний дотик для перемотування",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "Двічі торкніться лівої чи правої частини відео, щоб перемотати на 10 секунд назад чи вперед",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "Двічі торкніться лівої чи правої частини відео, щоб перемотати на {seconds} секунд назад чи вперед",
     "Swipe for brightness and volume" to "Проведення для яскравості й гучності",
     "Swipe to seek" to "Перемотування свайпом",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Проведіть по відео вбік, щоб перемотати; якщо вимкнено, лише смуга прогресу",
@@ -13375,6 +13414,9 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "Previous goes to the video before" to "Nút Trước quay lại video trước",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Trong 3 giây đầu của video, Trước mở video bạn xem trước đó, tại chỗ đã dừng",
+    "Skip by" to "Tua",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Thiết bị này không có trình chọn tệp. Hãy nhập trên điện thoại hoặc máy tính kết nối cùng máy chủ Baldeddu TV, hoặc cài một trình quản lý tệp.",
     "This device has no folder picker, so the download folder can't be changed." to "Thiết bị này không có trình chọn thư mục, nên không thể đổi thư mục tải xuống.",
     "Select" to "Chọn",
@@ -13944,7 +13986,7 @@ private val VI by lazy { mapOf(
     "TubeHaus backup (everything)" to "Bản sao lưu TubeHaus (mọi thứ)",
     "Turn captions on when a video has them" to "Bật phụ đề khi video có phụ đề",
     "Double-tap to skip" to "Chạm hai lần để tua",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "Chạm hai lần vào bên trái hoặc bên phải video để tua lại hoặc tua đi 10 giây",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "Chạm hai lần vào bên trái hoặc bên phải video để tua lại hoặc tua đi {seconds} giây",
     "Swipe for brightness and volume" to "Vuốt để chỉnh độ sáng và âm lượng",
     "Swipe to seek" to "Vuốt để tua",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Vuốt ngang trên video để tua; khi tắt, chỉ thanh tiến trình mới tua được",
@@ -14479,6 +14521,9 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "Previous goes to the video before" to "Wstecz otwiera poprzedni film",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "W pierwszych 3 sekundach filmu Wstecz otwiera ten oglądany wcześniej, w miejscu, gdzie skończyłeś",
+    "Skip by" to "Przeskok o",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "To urządzenie nie ma okna wyboru plików. Zaimportuj na telefonie lub komputerze połączonym z tym samym serwerem Baldeddu TV albo zainstaluj menedżer plików.",
     "This device has no folder picker, so the download folder can't be changed." to "To urządzenie nie ma okna wyboru folderu, więc nie można zmienić folderu pobierania.",
     "Select" to "Zaznacz",
@@ -15190,7 +15235,7 @@ private val PL by lazy { mapOf(
     "TubeHaus backup (everything)" to "Kopia zapasowa TubeHaus (wszystko)",
     "Turn captions on when a video has them" to "Włączaj napisy, gdy film je ma",
     "Double-tap to skip" to "Przewijanie dwukrotnym dotknięciem",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "Dotknij dwukrotnie lewej lub prawej strony filmu, aby cofnąć lub przewinąć o 10 sekund",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "Dotknij dwukrotnie lewej lub prawej strony filmu, aby cofnąć lub przewinąć o {seconds} sekund",
     "Swipe for brightness and volume" to "Jasność i głośność przesunięciem",
     "Swipe to seek" to "Przesuń, aby przewinąć",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Przesuń w bok po filmie, aby go przewinąć; wyłączone: tylko pasek postępu",
@@ -15606,6 +15651,9 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "Previous goes to the video before" to "السابق يعود إلى الفيديو السابق",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "في أول 3 ثوانٍ من الفيديو، يفتح زر السابق الفيديو الذي شاهدته قبله من حيث توقفت",
+    "Skip by" to "مقدار التخطي",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "لا يحتوي هذا الجهاز على أداة لاختيار الملفات. استورد من هاتف أو كمبيوتر متصل بخادم Baldeddu TV نفسه، أو ثبّت مدير ملفات.",
     "This device has no folder picker, so the download folder can't be changed." to "لا يحتوي هذا الجهاز على أداة لاختيار المجلدات، لذا لا يمكن تغيير مجلد التنزيل.",
     "Select" to "تحديد",
@@ -16329,7 +16377,7 @@ private val AR by lazy { mapOf(
     "TubeHaus backup (everything)" to "نسخة TubeHaus الاحتياطية (كل شيء)",
     "Turn captions on when a video has them" to "تفعيل الترجمة عندما تتوفر للفيديو",
     "Double-tap to skip" to "انقر مرتين للتخطي",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "انقر مرتين على يسار الفيديو أو يمينه للرجوع أو التقدّم 10 ثوانٍ",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "انقر مرتين على يسار الفيديو أو يمينه للرجوع أو التقدّم {seconds} ثوانٍ",
     "Swipe for brightness and volume" to "اسحب للسطوع ومستوى الصوت",
     "Swipe to seek" to "السحب للتقديم",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "اسحب أفقيًا على الفيديو للتنقل فيه؛ عند الإيقاف يتم ذلك من شريط التقدم فقط",
@@ -16694,6 +16742,9 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "Previous goes to the video before" to "「上一個」返回之前的影片",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "在影片開頭 3 秒內按「上一個」，會從上次停下的位置開啟之前看的影片",
+    "Skip by" to "跳轉時長",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "這部裝置沒有檔案選擇器。請在連到同一台 Baldeddu TV 伺服器的手機或電腦上匯入，或安裝檔案管理工具。",
     "This device has no folder picker, so the download folder can't be changed." to "這部裝置沒有資料夾選擇器，無法變更下載資料夾。",
     "Select" to "選擇",
@@ -17264,7 +17315,7 @@ private val ZH_TW by lazy { mapOf(
     "TubeHaus backup (everything)" to "TubeHaus 備份（全部）",
     "Turn captions on when a video has them" to "影片有字幕時自動開啟",
     "Double-tap to skip" to "雙擊快進/快退",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "雙擊影片左側或右側後退或前進 10 秒",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "雙擊影片左側或右側後退或前進 {seconds} 秒",
     "Swipe for brightness and volume" to "滑動調節亮度和音量",
     "Swipe to seek" to "滑動快進/快退",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "在影片上左右滑動來調整進度；關閉後只能拖動進度條",
@@ -17695,6 +17746,9 @@ private val ZH_TW by lazy { mapOf(
 ) }
 
 private val IT by lazy { mapOf(
+    "Previous goes to the video before" to "Torna al video precedente",
+    "In a video's first 3 seconds, Previous opens the one you watched before it, where you left it" to "Nei primi 3 secondi di un video, Precedente apre quello visto prima, da dove l'avevi lasciato",
+    "Skip by" to "Salta di",
     "Select" to "Seleziona",
     "{n} selected" to "Selezionati: {n}",
     "Add to group" to "Aggiungi al gruppo",
@@ -18430,7 +18484,7 @@ private val IT by lazy { mapOf(
     "TubeHaus backup (everything)" to "Backup completo di TubeHaus",
     "Turn captions on when a video has them" to "Attiva i sottotitoli quando sono disponibili",
     "Double-tap to skip" to "Doppio tocco per saltare",
-    "Double-tap the left or right of the video to go back or forward 10 seconds" to "Tocca due volte a sinistra o a destra del video per tornare indietro o avanzare di 10 secondi",
+    "Double-tap the left or right of the video to go back or forward {seconds} seconds" to "Tocca due volte a sinistra o a destra del video per tornare indietro o avanzare di {seconds} secondi",
     "Swipe for brightness and volume" to "Scorri per regolare luminosità e volume",
     "Swipe to seek" to "Scorri per spostarti nel video",
     "Swipe sideways over the video to move through it; off, only the progress bar does" to "Scorri in orizzontale sul video per spostarti. Se disattivi l’opzione, puoi usare solo la barra di avanzamento",

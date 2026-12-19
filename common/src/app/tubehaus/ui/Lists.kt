@@ -191,6 +191,18 @@ fun rememberKeptGridState(kept: MutableMap<Any, Any>, key: Any): LazyGridState {
     return st
 }
 
+/** Start loading four rows from the end. Wait for the new page to enter view before asking again. */
+internal class GridPagination {
+    private var requestedAt = 0
+
+    fun request(last: Int, total: Int, columns: Int): Boolean {
+        if (total < requestedAt) requestedAt = 0
+        if (last < requestedAt || last >= total || last < total - 4 * columns.coerceAtLeast(1)) return false
+        requestedAt = total
+        return true
+    }
+}
+
 /** A responsive list of items: one column on a phone, a grid of cards on a wide window. */
 @Composable
 fun ItemGrid(
@@ -222,9 +234,16 @@ fun ItemGrid(
         app.store.settings.state.collectAsState().value.compactList
     val scope = rememberQuietScope()
     if (onEnd != null) {
-        LaunchedEffect(state, items.size) {
-            snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-                if (last >= state.layoutInfo.totalItemsCount - 4) scope.launch { onEnd() }
+        val pagination = remember(state) { GridPagination() }
+        LaunchedEffect(state, items.size, loading) {
+            if (loading) return@LaunchedEffect // the busy row is not a new page
+            snapshotFlow {
+                val info = state.layoutInfo
+                val visible = info.visibleItemsInfo
+                // The last row may be incomplete or contain a full-width footer.
+                Triple(visible.lastOrNull()?.index ?: -1, info.totalItemsCount, info.maxSpan)
+            }.collect { (last, total, columns) ->
+                if (pagination.request(last, total, columns)) scope.launch { onEnd() }
             }
         }
     }

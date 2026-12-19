@@ -96,3 +96,43 @@ for (const replay of [false, true]) {
     assert.equal(timers.size, 0);
   });
 }
+
+test("calm mode keeps the column for the live chat even when folded", () => {
+  const css = readFileSync(new URL("../web/y/app.css", import.meta.url), "utf8");
+  for (const selector of [".w-secondary", ".w-cols"]) {
+    const rule = css.split("html.calm " + selector + ":not(:has(")[1];
+    assert.ok(rule?.split("))")[0].includes(".w-chat > *"));
+  }
+});
+
+test("a delayed live response clears the placeholder when chat becomes available", async () => {
+  const box = {};
+  const render = runInNewContext(declarations("watch.js", "async function renderComments(") + "\nrenderComments", {
+    settings: { calm: true }, $: () => box, $t: () => "unavailable",
+  });
+  await render({}, { liveNow: true });
+  assert.match(box.innerHTML, /unavailable/);
+  await render({}, { liveNow: true, chatToken: "live" });
+  assert.equal(box.innerHTML, "");
+});
+
+test("returning from the mini player attaches live chat only to the current page", async () => {
+  const watch = readFileSync(new URL("../web/y/watch.js", import.meta.url), "utf8");
+  const block = watch.slice(watch.indexOf("  if (info.partial && full)"), watch.indexOf("  // like / dislike as"));
+  const rendered = [];
+  const W = { id: "stream", v: { authorThumb: "known" } };
+  const full = W.full = Promise.resolve({ liveNow: true, chatToken: "live" });
+  const attach = runInNewContext("(page, alive, full) => {" + block + "}", {
+    W, id: W.id, info: { partial: true }, isRegularVideo: () => false,
+    document: { documentElement: { classList: { contains: () => false } } },
+    renderRelated() {}, renderInfo() {},
+    renderComments: page => rendered.push("comments " + page),
+    renderChat: page => rendered.push("chat " + page),
+  });
+  attach("old", () => false, full);
+  attach("stale", () => true, Promise.resolve({ liveNow: true, chatToken: "stale" }));
+  attach("returned", () => true, full);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(W.info.chatToken, "live");
+  assert.deepEqual(rendered, ["comments returned", "chat returned"]);
+});

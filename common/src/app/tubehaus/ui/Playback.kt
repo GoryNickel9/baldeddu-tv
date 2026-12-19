@@ -43,7 +43,12 @@ import kotlinx.coroutines.launch
  * plays the next one (your queue, else the top related video).
  */
 class Playback(private val app: AppState) {
-    companion object { const val END = -1L; const val CHAPTER = -2L }
+    companion object {
+        const val END = -1L
+        const val CHAPTER = -2L
+        private const val PREV_VIDEO_MS = 3000L
+        private const val HISTORY_LIMIT = 30
+    }
 
     var video by mutableStateOf<Video?>(null)
         private set
@@ -432,8 +437,20 @@ class Playback(private val app: AppState) {
 
     /** [title]: the name of the list [newQueue] comes from (a new list takes it; null keeps the one going on);
      *  [before]: that list's videos ahead of [v], when it was picked from the middle of it */
-    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null, before: List<Video> = emptyList(), keepList: Boolean = false) {
-        if (!keepList) leaveSavedList()
+    fun open(v: Video, newQueue: List<Video> = emptyList(), startSec: Long? = null, title: String? = null, before: List<Video> = emptyList(), keepList: Boolean = false, listKey: String? = null) {
+        // Snapshot before replacing the saved list, even when two lists have the same title.
+        val current = video
+        if (!store.settings.value.prevVideo) earlier.clear()
+        else if (current != null && current.id != v.id) {
+            val state = player.state.value
+            val restart = state.videoId != current.id || state.ended ||
+                (state.durationMs > 0 && state.positionMs > state.durationMs - 15_000)
+            val at = if (restart) 0L else state.positionMs.coerceAtLeast(0) / 1000
+            earlier.addLast(Earlier(current, at, queue, round, listTitle, loopList, ownQueue, savedListKey, savedSnapshot))
+            if (earlier.size > HISTORY_LIMIT) earlier.removeFirst()
+        }
+        if (listKey != null) selectSavedList(listKey, title.orEmpty(), before, v, newQueue)
+        else if (!keepList) leaveSavedList()
         openVideo(v, newQueue, startSec, title, before)
     }
 
@@ -686,6 +703,7 @@ class Playback(private val app: AppState) {
 
     /** close the video entirely */
     fun close() {
+        earlier.clear()
         sponsorEditor = SponsorEditor()
         cancelUpNext()
         finishCurrent()
@@ -738,21 +756,49 @@ class Playback(private val app: AppState) {
 
     fun abOff() { abA = -1L; abB = -1L }
 
+    private class Earlier(
+        val video: Video, val startSec: Long, val queue: List<Video>, val round: List<Video>,
+        val title: String, val loop: Boolean, val own: Boolean, val key: String?, val snapshot: PlaylistData?,
+    )
+
+    private val earlier = ArrayDeque<Earlier>()
+    val canPrevious: Boolean
+        get() = byChapters || (store.settings.value.prevVideo && earlier.isNotEmpty())
+
+    private fun backToEarlier(posMs: Long): Boolean {
+        if (!store.settings.value.prevVideo || posMs !in 0L..PREV_VIDEO_MS) return false
+        val e = earlier.removeLastOrNull() ?: return false
+        val manual = ownQueue
+        // Open directly so that Previous never adds the departing video to the history.
+        leaveSavedList()
+        openVideo(e.video, emptyList(), e.startSec)
+        if (!manual) {
+            queue = e.queue.filter { it.id != e.video.id }
+            ownQueue = e.own && queue.isNotEmpty()
+            round = e.round
+            listTitle = e.title
+            loopList = e.loop
+            savedListKey = e.key
+            savedSnapshot = e.snapshot
+            refreshSavedList(store.lib.value)
+        }
+        if (app.current is Screen.Watch) app.stack[app.stack.lastIndex] = Screen.Watch(e.video.id)
+        return true
+    }
+
     fun previous() {
-            // by chapters: more than the set time into one, back to its start; nearer its start, the one before
-            if (byChapters) {
-                val now = Sys.nowMs()
-                val ch = chapters
-                val pos = chapterPos(now)
-                val at = ch.indexOfLast { it.startMs <= pos + 500 }
-                jump(when {
-                    at < 0 -> 0L
-                    at == 0 || pos - ch[at].startMs > store.settings.value.chapterBackMs -> ch[at].startMs
-                    else -> ch[at - 1].startMs
-                }, now)
-                return
-            }
-            player.seekTo(0); return
+        if (byChapters) {
+            val now = Sys.nowMs()
+            val ch = chapters
+            val pos = chapterPos(now)
+            val at = ch.indexOfLast { it.startMs <= pos + 500 }
+            if (at <= 0 && backToEarlier(pos)) return
+            jump(when {
+                at < 0 -> 0L
+                at == 0 || pos - ch[at].startMs > store.settings.value.chapterBackMs -> ch[at].startMs
+                else -> ch[at - 1].startMs
+            }, now)
+        } else if (!backToEarlier(player.state.value.positionMs)) player.seekTo(0)
     }
 
     /** the queue was made by hand with Play next / Add to queue (#59): it stays until it has played or playback stops */

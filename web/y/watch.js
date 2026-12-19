@@ -29,7 +29,7 @@ async function firstVideoInfo(full, id) {
 }
 
 const W = {
-  id: null, info: null, v: null,        // now playing
+  id: null, info: null, full: null, v: null,        // now playing
   vote: "",                             // its like / dislike: "likes" | "dislikes" | ""
   pl: null, plIndex: 0, plWait: false,  // playlist context (plWait, plLink, plSeq, plEnded: placeInList)
   plLink: 0, plSeq: 0, plEnded: null,
@@ -281,7 +281,7 @@ export function stopPlayer() {
   player.root.classList.remove("mini", "shorts");
   player.root.remove();
   mini().classList.remove("show");
-  W.id = W.info = W.v = null;
+  W.id = W.info = W.full = W.v = null;
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
 }
 export function initMini() {
@@ -342,7 +342,8 @@ export async function watch(page, m, alive) {
   // the same video is already playing (back from the mini player): do not reload it
   const same = W.id === id && player.info?.videoId === id;
   let info, metadataMs, full = null;
-  if (same) info = W.info;
+  // Reattach to a pending response when returning from the mini player.
+  if (same) { info = W.info; full = W.full; }
   else {
     player.cancelStartup();
     saveProgress(true);
@@ -400,6 +401,7 @@ export async function watch(page, m, alive) {
     if (!alive()) return;
   }
   W.info = info;
+  W.full = info.partial ? full : null;
   $(".watch", page).style.setProperty("--ar", videoAspect(info));   // a wide film: no black bars (#327)
   // The fast player response often lacks the format carried by the source card.
   const video = normVideo(info);
@@ -491,8 +493,9 @@ export async function watch(page, m, alive) {
   renderRelated(page, info, alive);
   // started on the quick answer: the rest when the full one comes
   if (info.partial && full) full.then((f) => {
-    if (!alive() || W.id !== id || !f || f.error) return;
+    if (!alive() || W.id !== id || W.full !== full || !f || f.error) return;
     W.info = f;
+    W.full = null;
     if (isRegularVideo(W.v) && !isRegularVideo(f)) {
       Object.assign(W.v, mediaFlags(f));
       W.sentMeta = false;
@@ -508,6 +511,7 @@ export async function watch(page, m, alive) {
     renderRelated(page, f, alive);
     if (!document.documentElement.classList.contains("tv")) {
       renderInfo(page, f);
+      if (f.liveNow) renderComments(page, f);
       renderChat(page, f);
     }
   }).catch(() => { });
@@ -957,7 +961,6 @@ async function openPanel(kind) {
 function renderChat(page, info) {
   const box = $(".w-chat", page);
   if (!box || box.childElementCount || !info.chatToken || settings.hideComments) return;
-  if (info.liveNow) $(".w-comments", page)?.replaceChildren();
   const replay = !!info.chatReplay;
   box.innerHTML = `<details class="chat"><summary>${icon("chat")} ${$t(replay ? "채팅 다시 보기" : "실시간 채팅")}</summary><div class="chat-list"><div class="spinner"></div></div></details>`;
   const list = $(".chat-list", box);
@@ -1049,6 +1052,7 @@ async function renderComments(page, info, sortBy = "top", target) {
   let cont = "";
   const load = async () => {
     const r = await api(`/api/v1/comments/${info.videoId}?sort_by=${sortBy}${cont ? "&continuation=" + encodeURIComponent(cont) : ""}`);
+    if (!box.contains(list)) return false; // a late live response replaced the comments
     if (!cont) { list.innerHTML = ""; if (r.commentCount != null) $(".cm-count", box).textContent = `${$t("댓글 {0}개", (+r.commentCount).toLocaleString(LOCALE))}`; }
     list.insertAdjacentHTML("beforeend", (r.comments || []).map(commentHtml).join(""));
     cont = r.continuation;
@@ -1069,6 +1073,7 @@ async function renderComments(page, info, sortBy = "top", target) {
       pageCleanup.push(() => io.disconnect());
     }
   } catch (e) { list.innerHTML = `<p class="sub">${e.status === 404 || e.status === 403 ? $t("댓글이 사용 중지되었습니다.") : $t("댓글을 불러오지 못했어요")}</p>`; }
+  if (!box.contains(list)) return;
   $(".sortb", box).onclick = (e) => popup(e.currentTarget, mi("top", "trending", $t("인기 댓글순")) + mi("new", "history", $t("최신순")), (a) => renderComments(page, info, a, box), { align: "left" });
   box.onclick = async (e) => {
     const s = e.target.closest("a[href*='&t='], a[href*='?t=']");
@@ -1387,7 +1392,7 @@ export async function shorts(page, m, alive) {
     prefetchNext(id);
     flushRecSig();   // a regular video that played until now
     W.sigId = null;
-    W.id = id; W.info = info; W.v = remember([{...normVideo(info),...reasons.get(id),short:true}])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null; W.plWait = false; W.plEnded = null; W.plSeq++;
+    W.id = id; W.info = info; W.full = null; W.v = remember([{...normVideo(info),...reasons.get(id),short:true}])[0]; W.sentMeta = false; W.lastSave = 0; W.unwatchedAt = null; W.watchedLocked = false; W.pl = null; W.plWait = false; W.plEnded = null; W.plSeq++;
     player.next = null; player.hasPrev = false;
     const loaded = await player.load(info, { start: 0, preloads, requestedAt, metadataMs, retry });
     if (!loaded || !alive() || seq !== loadSeq) return;

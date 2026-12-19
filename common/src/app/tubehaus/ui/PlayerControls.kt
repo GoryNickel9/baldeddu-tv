@@ -104,7 +104,7 @@ internal fun inSystemGestureArea(y: Float, height: Int, bottomInset: Int): Boole
 
 /**
  * The video with its controls, drawn in Compose on both platforms.
- * Touch: tap to show or hide, double-tap a side to jump 10 seconds, big centre buttons, a sheet for settings.
+ * Touch: tap to show or hide, double-tap a side to seek, big centre buttons, a sheet for settings.
  * Mouse: the controls appear while the pointer moves, click plays or pauses, double-click is full screen,
  * and the bottom bar has volume and a settings menu, like YouTube on a computer.
  */
@@ -509,8 +509,8 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                         })
                         return@pointerInput
                     }
-                    // as YouTube's app: a double tap on a side jumps 10 seconds, and each further tap
-                    // on that side soon after jumps 10 more; held down, the video plays at 2x until let go
+                    // as YouTube's app: a double tap jumps by the chosen interval, and each further tap
+                    // on that side soon after repeats the jump; held down, the video plays at 2x until let go
                     var runUntil = 0L
                     var runTo = -1L
                     fun sideOf(x: Float) = when {
@@ -521,11 +521,12 @@ private fun Controls(app: AppState, fullscreen: Boolean, sideGestures: Boolean) 
                     fun jumpTo(side: Int, at: Offset, t: Long, more: Boolean) {
                         val s0 = player.state.value
                         val base = if (more && runTo >= 0) runTo else s0.positionMs
-                        val to = (base + side * 10_000L).coerceIn(0, maxOf(0, s0.durationMs - 500))
+                        val step = tapStep(app.store.settings.value.doubleTapSec)
+                        val to = tapTarget(base, side, step, s0.durationMs)
                         player.seekTo(to)
                         runTo = to
                         runUntil = t + 700
-                        jump = side to ((if (more && jump?.first == side) jump!!.second else 0) + 10)
+                        jump = side to ((if (more && jump?.first == side) jump!!.second else 0) + step)
                         jumpAt = at; jumpTick++
                         shown = false
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
@@ -1219,3 +1220,8 @@ private fun CaptionsButton(app: AppState, st: PlayerState, onPress: () -> Unit) 
         Icon(if (st.captions != null) Sym.ClosedCaption.fill else Sym.ClosedCaptionOff.outline, tr("Captions"), tint = Color.White)
     }
 }
+
+internal val tapSteps = listOf(10, 15, 20, 30)
+internal fun tapStep(seconds: Int): Int = seconds.takeIf { it in tapSteps } ?: 10
+internal fun tapTarget(baseMs: Long, side: Int, seconds: Int, durationMs: Long): Long =
+    (baseMs + side * seconds * 1000L).coerceIn(0, maxOf(0, durationMs - 500))

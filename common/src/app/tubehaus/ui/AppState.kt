@@ -445,10 +445,11 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         }
         // The same video may be in two playlists with identical titles. Select by library key even
         // when we can reuse the playing stream.
-        if (listKey != null) playback.selectSavedList(listKey, title.orEmpty(), before, v, queue)
-        // the video already playing (the mini player's): its page opens where it is, not from the start (Discord, as YouTube)
-        if (playback.video?.id == v.id && playback.stream?.id == v.id) { go(Screen.Watch(v.id)); return }
-        playback.open(v, queue, title = title, before = before, keepList = listKey != null)
+        if (playback.video?.id == v.id && playback.stream?.id == v.id) {
+            if (listKey != null) playback.selectSavedList(listKey, title.orEmpty(), before, v, queue)
+        } else {
+            playback.open(v, queue, title = title, before = before, listKey = listKey)
+        }
         go(Screen.Watch(v.id))
     }
 

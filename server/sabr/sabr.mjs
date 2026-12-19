@@ -381,6 +381,20 @@ async function reloaded(vid) {
   log("video", vid, "streaming data reloaded");
   return { serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer };
 }
+// Audio-only requests can restart at byte zero even for a far seek (#530).
+// Pair just the seek with the lowest bitrate picture. Normal startup stays audio-only.
+function trackOptions(formats, me, video, startTimeMs, audioOnly = false) {
+  const cheapest = (matches) => formats.filter(matches).sort((a, b) => a.bitrate - b.bitrate)[0];
+  const picture = video ? me : startTimeMs > 0 && !audioOnly
+    ? cheapest((f) => !f.hasAudio && f.height > 0 && f.bitrate > 0) : undefined;
+  return {
+    videoFormat: picture,
+    audioFormat: video ? cheapest((f) => f.hasAudio) : me,
+    enabledTrackTypes: video ? 2 : picture ? 0 : 1,
+    startTimeMs,
+  };
+}
+
 async function fetchFrom(t, n, back, run) {
   // a SABR fetch starting at the piece holding byte n (back: seconds earlier, after a start that came too late).
   // run is already t.run while the session, the minter and the token are made, so players waiting meanwhile
@@ -390,8 +404,8 @@ async function fetchFrom(t, n, back, run) {
   const video = (t.f.mimeType || "").startsWith("video/");
   const formats = [...s.formats.values()].map(buildSabrFormat);
   const me = buildSabrFormat(t.f);
-  const audioOf = video ? formats.filter((x) => x.hasAudio).sort((a, b) => a.bitrate - b.bitrate)[0] : me;
   const startMs = Math.max(0, timeOf(t, n) - back * 1000);
+  const options = trackOptions(formats, me, video, startMs, run.audioOnly);
   // started without a token, like YouTube's own player: the first answer says "pending" and still carries about a
   // minute of the video, and the stream asks onMintPoToken for one then, so nobody waits for a minter to be made.
   // m: the minter whose token went out, judged by the answer after the next (one may already be on its way)
@@ -439,12 +453,11 @@ async function fetchFrom(t, n, back, run) {
   const out = stream.trackCollection[kind].output, enq = out.controller.enqueue.bind(out.controller);
   out.controller.enqueue = (chunk) => { heads.push(cur); enq(chunk); };
   const { videoStream, audioStream } = stream.start({
-    videoFormat: video ? me : undefined, audioFormat: audioOf, startTimeMs: startMs,
-    enabledTrackTypes: video ? 2 : 1, isPostLiveDvr: false,
+    ...options, isPostLiveDvr: false,
     stallDetectionMs: 1e12,   // waiting for a player that is not reading on is not a stall
   });
   const mine = video ? videoStream : audioStream, other = video ? audioStream : videoStream;
-  // the other kind is not asked for, but its stream is read so nothing waits on it
+  // Drain the companion stream without writing any of it to the requested track.
   (async () => { const r = other.getReader(); while (!(await r.read()).done); })().catch(() => {});
   const fh = await Deno.open(t.path, { write: true, create: true });
   const rd = mine.getReader();
@@ -463,9 +476,16 @@ async function fetchFrom(t, n, back, run) {
       if (t.run !== run || t.dead) break;
       // past that first minute a pending stream just goes quiet: the fetch ends here, and ensure tries again
       // with a new minter a few times, then gives the format up (for FAIL_MS) so the player hears it now
-      const next = rd.read();
-      const got = run.pending ? await Promise.race([next, new Promise((r) => setTimeout(() => r(null), PENDING_MS))]) : await next;
-      if (!got) { next.catch(() => {}); run.pending = "stuck"; log("format", t.vid, t.key, "token pending, no media past", run.head); break; }
+      // A paired seek can stall before the first status event. Bound that first read
+      // too, then retry with the old audio path inside the original request deadline.
+      const pairedStart = options.enabledTrackTypes === 0 && media === 0;
+      const got = await readPiece(rd, pairedStart || run.pending);
+      if (!got) {
+        if (pairedStart) run.retryAudio = true;
+        else run.pending = "stuck";
+        log("format", t.vid, t.key, "no media past", run.head);
+        break;
+      }
       const { done, value } = got;
       if (done) break;
       const h = heads.shift();
@@ -497,10 +517,25 @@ async function fetchFrom(t, n, back, run) {
   } finally {
     fh.close();
     stream.abort().catch(() => {});
-    if (t.run === run) t.run = null;
-    wake(t);
+    // Keep ownership through the handoff so another range waiter cannot start
+    // a second paired fetch before the audio-only retry takes over.
+    if (!run.retryAudio || run.replaced || t.dead || onDisk(t, n)) {
+      if (t.run === run) t.run = null;
+      wake(t);
+    }
   }
   return run;
+}
+async function readPiece(reader, bounded) {
+  if (!bounded) return reader.read();
+  let timer;
+  try {
+    return await Promise.race([reader.read(), new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), PENDING_MS);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 const PENDING_MS = 8e3;   // see fetchFrom: a pending token's stream that has gone quiet
 const FAIL_MS = 120e3;   // a format that failed is tried again after two minutes, not only once it is swept
@@ -528,19 +563,20 @@ function ensure(t, n, rq = 0) {
   // requests far apart, a player's old place and its new one, otherwise took the fetch from each other for ever (#218)
   if (r && r.rq > rq && !r.waiting) return;
   if (r) { r.replaced = true; t.run = null; takenOver++; }   // that fetch ends at its next piece; this one takes over
-  const tries = (back = 0, left = 4) => {
-    const run = { stream: null, from: n, head: n, startMs: 0, bad: false, over: false, rq, waiting: false };
+  const tries = (back = 0, left = 4, audioOnly = false) => {
+    const run = { audioOnly, stream: null, from: n, head: n, startMs: 0, bad: false, over: false, rq, waiting: false };
     t.run = run;
     return fetchFrom(t, n, back, run).then(() => {
       // taken over by a newer fetch: that one counts, this one says nothing about the format (#218)
       if (run.replaced || t.dead) return;
+      if (run.retryAudio && t.run === run) return tries(back, left, true);
       // stuck past the first minute: again with the new minter (a few times), then given up
-      if (run.pending === "stuck" && !onDisk(t, n) && (t.stuck = (t.stuck || 0) + 1) <= 4) return t.dead || tries(back, left);
+      if (run.pending === "stuck" && !onDisk(t, n) && (t.stuck = (t.stuck || 0) + 1) <= 4) return t.dead || tries(back, left, audioOnly);
       if (run.pending === "stuck" && !onDisk(t, n)) { t.fails = 6; t.failed = true; t.failedAt = Date.now(); wake(t); return; }
       t.fails = run.bad ? t.fails + 1 : 0;
       if (run.bad) t.retryAt = Date.now() + Math.min(30e3, 1000 * 2 ** (t.fails - 1));
-      if (run.over && left > 0) return tries(back ? back * 3 : 20, left - 1);
-      if (run.bad && t.fails < 6 && !onDisk(t, n)) return new Promise((ok) => setTimeout(ok, t.retryAt - Date.now())).then(() => t.dead || tries(back, left));
+      if (run.over && left > 0) return tries(back ? back * 3 : 20, left - 1, audioOnly);
+      if (run.bad && t.fails < 6 && !onDisk(t, n)) return new Promise((ok) => setTimeout(ok, t.retryAt - Date.now())).then(() => t.dead || tries(back, left, audioOnly));
       if (t.fails >= 6) { t.failed = true; t.failedAt = Date.now(); log("format", t.vid, t.key, "FAIL: tokens turned down"); wake(t); }
     }).catch((e) => {
       if (t.run === run) t.run = null;
