@@ -1,0 +1,78 @@
+// Offline integration check. Run with Node and a local playwright-core + Chromium.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFile } from "node:fs/promises";
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+try {
+  const page = await browser.newPage();
+  const origin = "http://localhost";
+  const script = name => readFile(new URL("../web/y/" + name, import.meta.url));
+  const files = new Map([
+    ["/", ["text/html", '<video muted playsinline></video><script src="/shaka.js"></script>']],
+    ["/shaka.js", ["text/javascript", await script("lib/shaka-player.compiled.js")]],
+    ["/metrics.js", ["text/javascript", await script("playback-metrics.js")]],
+  ]);
+  // Intercept all requests before the browser can open any socket.
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    const entry = url.origin === origin && files.get(url.pathname);
+    return entry ? route.fulfill({ contentType: entry[0], body: entry[1] }) : route.abort();
+  });
+  await page.goto(origin);
+  const bytes = Buffer.from(await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 160;
+    canvas.height = 90;
+    const ctx = canvas.getContext("2d");
+    const recorder = new MediaRecorder(canvas.captureStream(25), { mimeType: "video/webm;codecs=vp8" });
+    const result = new Promise(resolve => {
+      recorder.ondataavailable = async e => resolve([...new Uint8Array(await e.data.arrayBuffer())]);
+    });
+    recorder.start();
+    for (let i = 0; i < 25; ++i) {
+      ctx.fillStyle = i % 2 ? "#111" : "#aaa";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    recorder.stop();
+    return result;
+  }));
+  const split = bytes.indexOf(Buffer.from("1f43b675", "hex")); // WebM Cluster
+  assert.ok(split > 0);
+  files.set("/init.webm", ["video/webm", bytes.subarray(0, split)]);
+  files.set("/first.webm", ["video/webm", bytes.subarray(split)]);
+  files.set("/test.mpd", ["application/dash+xml", `<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"
+    type="static" mediaPresentationDuration="PT1S" minBufferTime="PT0.1S"><Period>
+    <AdaptationSet mimeType="video/webm" contentType="video" codecs="vp8">
+      <Representation id="1" bandwidth="200000" width="160" height="90">
+        <SegmentList duration="1"><Initialization sourceURL="init.webm"/>
+        <SegmentURL media="first.webm"/></SegmentList>
+      </Representation>
+    </AdaptationSet></Period></MPD>`]);
+  const events = await page.evaluate(async () => {
+    const { observeDash, PlaybackMetrics } = await import("/metrics.js");
+    const video = document.querySelector("video");
+    const player = new shaka.Player();
+    await player.attach(video);
+    const attempt = { dashPath: "/test.mpd", timings: {} };
+    observeDash(player.getNetworkingEngine(), shaka.net.NetworkingEngine, () => attempt);
+    const events = [];
+    const metrics = new PlaybackMetrics(video, e => events.push(e));
+    const start = performance.now();
+    await player.load("/test.mpd?ready=1");
+    metrics.arm("video", "direct", start, attempt.timings);
+    await video.play();
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    await player.destroy();
+    return events;
+  });
+  const times = events.find(e => e.event === "timings")?.timings;
+  console.log(events);
+  assert.equal(events.filter(e => e.event === "start").length, 1);
+  for (const k of ["manifest", "segment", "playFrame", "firstFrame"]) assert.ok(times?.[k] >= 0, k);
+  assert.ok(times.firstFrame >= times.playFrame);
+} finally {
+  await browser.close();
+}

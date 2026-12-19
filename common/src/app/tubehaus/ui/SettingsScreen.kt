@@ -926,8 +926,13 @@ private fun SettingsRows(
         }
         // computers too: a mini PC under the TV driven by a remote (#422); there Automatic is off
         if (android || app.platform.name == "desktop") r.row("cast", tr("TV mode")) {
-            val modes = if (android) listOf("0" to tr("Automatic"), "1" to tr("On"), "2" to tr("Off")) else listOf("0" to tr("Off"), "1" to tr("On"))
-            Seg(tr("TV mode"), "${s.tvMode}", modes) { c -> set { it.copy(tvMode = c.toInt()) } }
+            if (app.platform.canUseTvLayout) {
+                val modes = if (android) listOf("0" to tr("Automatic"), "1" to tr("On"), "2" to tr("Off")) else listOf("0" to tr("Off"), "1" to tr("On"))
+                Seg(tr("TV mode"), "${s.tvMode}", modes) { c -> set { it.copy(tvMode = c.toInt()) } }
+            } else {
+                Note(daText("Su questo schermo la navigazione resta touch anche in orizzontale.",
+                    "This screen uses touch navigation even in landscape."))
+            }
         }
         if (app.platform.airplay != null || app.platform.caster != null) r.row("cast", tr("Cast button") + " airplay cast tv") {
             Toggle(tr("Cast button"), tr("The AirPlay or cast button on the player"), !s.hideCastButton) { b -> set { it.copy(hideCastButton = !b) } }

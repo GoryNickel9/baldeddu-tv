@@ -7,13 +7,17 @@ import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
 import { preferredAudio } from "./audio-choice.js";
 import { sound } from "./sound.js";
 import { SB_CATS, HIGHLIGHT, HIGHLIGHT_COLOR, SponsorControls, sponsorButtons } from "./sponsor-panel.js";
-import { installDashCapabilities } from "./dash-capabilities.js";
+import { dashSource, installDashCapabilities, needsCodecRetry } from "./dash-capabilities.js";
 import { SPEEDS, startRate, isPick, caughtUpToLive } from "./speed.js";
 import { thumbSlot } from "./dearrow.js";
-import { recordStat, statsEnabled } from "./stats-events.js";
-import { PlaybackMetrics, playbackMethod } from "./playback-metrics.js";
+import { recordStat, statsEnabled, timingsEnabled } from "./stats-events.js";
+import { PlaybackMetrics, playbackMethod, observeDash } from "./playback-metrics.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
+const START_LIMIT_MS = 15000;
+const LIVE_START_LIMIT_MS = 30000;
+const DASH_MANIFEST_MS = 5000;
+const PRELOAD_LOAD_MS = 2500;
 export { SB_CATS };
 
 // Caption tracks from a local add-on (web/y/local.js, see main.js), e.g. captions a server makes itself.
@@ -170,7 +174,6 @@ export class Player {
   <div class="ytp-flash"></div>
   <div class="ytp-swipe"><b></b><span></span></div>
   <button class="ytp-skipbtn"></button>
-  <button class="ytp-unmute">${icon("mute")}<span>${$t("소리 켜기")}</span></button>
   <div class="ytp-top"><div class="ytp-title" dir="auto"></div></div>
   <div class="ytp-center">
     <button class="c-prev">${icon("prev")}</button><button class="c-play">${icon("play")}</button><button class="c-next">${icon("next")}</button>
@@ -216,7 +219,6 @@ export class Player {
     this.snd = sound(v);
     v.volume = settings.volume >= 0.05 ? settings.volume : 1;
     v.muted = false;
-    this.autoMuted = false;
     this.q = (s) => $(s, r);
     this.sponsor = new SponsorControls(this);
     // iOS offers no Picture-in-Picture to an app installed on the home screen (webkitSupportsPresentationMode is false there)
@@ -236,6 +238,8 @@ export class Player {
     installDashCapabilities();
     this.sp = new shaka.Player();
     await this.sp.attach(this.video);
+    observeDash(this.sp.getNetworkingEngine(), shaka.net.NetworkingEngine,
+      () => this.attempt?.timer && timingsEnabled() ? this.attempt : null);
     this.sp.configure({
       streaming: {
         bufferingGoal: +settings.buffer || (settings.dataSaver ? 30 : 120),
@@ -254,30 +258,83 @@ export class Player {
     });
     // prefer the codec this device decodes smoothly in hardware (AV1 / VP9 / H.264)
     try { this.sp.configure("preferredDecodingAttributes", ["smooth", "powerEfficient"]); } catch { }
-    this.sp.addEventListener("error", (e) => this.onError(e.detail));
+    this.sp.addEventListener("error", (e) => {
+      // load() handles its own errors, including the cold retry after a bad preload.
+      if (this.attempt && !this.attempt.loading && this.info) this.onError(e.detail);
+    });
     for (const n of ["adaptation", "variantchanged", "trackschanged"]) this.sp.addEventListener(n, () => { this.guard(); this.syncQualityLabel(); this.on.tracks?.(); });
     this.sp.addEventListener("buffering", (e) => this.setBuffering(e.buffering));
   }
 
   // ------------------------------------------------------------ load
-  async load(info, { start = 0, autoplay = true, preloads = null, requestedAt = performance.now() } = {}) {
+  cancelStartup() {
+    clearTimeout(this.attempt?.timer);
+    this.attempt?.cancel?.();
+    this.cancelNativeWait?.();
+    this.cancelNativeWait = null;
+    this.attempt = null;
     this.metrics.reset();
+  }
+
+  startupError(attempt, err) {
+    if (!attempt || this.attempt !== attempt) return;
+    const timeout = err?.name === "TimeoutError" || err?.code === 1003 || err?.data?.[1] === 504;
+    if (attempt.measure && statsEnabled()) {
+      this.metrics.failure(attempt.format, attempt.method, attempt.since, timeout);
+    }
+    this.stop();
+    this.setBuffering(false);
+    this.showErr($t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요."), $t("다시 시도"), attempt.retry);
+  }
+
+  async load(info, { start = 0, autoplay = true, preloads = null, requestedAt = performance.now(), metadataMs, retry } = {}) {
+    this.cancelStartup();
+    const format = (preloads || this.mode === "shorts") ? "shorts" : info.liveNow ? "live" : "video";
+    const attempt = this.attempt = {
+      timings: autoplay && timingsEnabled() ? { metadata: metadataMs } : null,
+      since: requestedAt, format, method: "unknown", loading: true, measure: autoplay && statsEnabled(),
+      retry: retry || (() => this.on.reload?.(info.videoId, start)),
+    };
+    if (autoplay) {
+      const limit = info.liveNow ? LIVE_START_LIMIT_MS : START_LIMIT_MS;
+      attempt.timer = setTimeout(() => this.startupError(attempt, { name: "TimeoutError" }), limit);
+    }
+    try {
+      const cancelled = new Promise(resolve => { attempt.cancel = resolve; });
+      await Promise.race([this.loadSource(info, start, autoplay, preloads, attempt), cancelled]);
+      attempt.cancel = null;
+      return this.attempt === attempt;
+    } catch (err) {
+      if (this.attempt !== attempt) return false;
+      if (err?.code === 1001 && err.data?.[1] === 401) {
+        this.cancelStartup();
+        this.onError(err);
+      } else this.startupError(attempt, err);
+      return false;
+    }
+  }
+
+  async loadSource(info, start, autoplay, preloads, attempt) {
     this.snd?.level(info.loudnessDb ?? NaN);
     this.rateLoading = true;   // loading resets the rate: no pick until this video's speed is set (below)
     this.root.classList.remove("held2x");   // and a hold for 2x ends: letting go doesn't put the old video's speed on this one
     // the server's defaults for a new device (the default speed among them, #367) are in before the start speed is
     // picked below; kept() waits for them too, a live stream doesn't ask it
     await modeReady;
+    if (this.attempt !== attempt) return;
     // iPhone and iPad: the device's own player (HLS) instead of Shaka. Shaka runs on ManagedMediaSource there, which starts
     // with a black picture (on iPadOS Chrome it stays black), has no Picture-in-Picture over other apps and no AirPlay
     // kept on the server (#126): the browser's own player plays that one file (Safari can't play a WebM one)
     const keptFile = info.liveNow ? null : (await kept())[info.videoId];
+    if (this.attempt !== attempt) return;
     this.keptFile = keptFile && !(/\.webm$/.test(keptFile.file || "") && (IPHONE || IPAD)) ? `/api/p/yt/saved/file?id=${encodeURIComponent(info.videoId)}` : null;
     // only a file with picture and sound together (an age-restricted video, #262): that one file, as a kept one
     const muxed = !info.liveNow && !(info.adaptiveFormats || []).length && (info.formatStreams || []).at(-1);
     if (!this.keptFile && muxed) this.keptFile = `/latest_version?id=${encodeURIComponent(info.videoId)}&itag=${encodeURIComponent(muxed.itag)}`;
     let native = this.native = !!this.keptFile || ((IPHONE || IPAD) && settings.nativeIphone && !(info.liveNow && !info.hlsUrl));
+    attempt.method = playbackMethod(info, native, this.keptFile);
     if (!native || this.keptFile) await this.init();
+    if (this.attempt !== attempt) return;
     this.info = info;
     this.live = !!(info.liveNow && info.hlsUrl);
     this.lockH = null;
@@ -297,7 +354,7 @@ export class Player {
     const r = this.root;
     r.classList.toggle("live", this.live);
     r.classList.toggle("native", native);
-    r.classList.remove("ended");
+    r.classList.remove("ended", "play-blocked");
     this.q(".ytp-title").textContent = info.title;
     this.q(".ytp-poster").style.backgroundImage = settings.hideThumbs ? "" : `url(/vi/${info.videoId}/maxres.jpg), url(/vi/${info.videoId}/hqdefault.jpg)`;
     r.classList.add("poster");
@@ -305,39 +362,52 @@ export class Player {
     this.sb = this.pickStoryboard(info.storyboards);
     this.drawSegs();
     r.classList.add("buffering");
-    if (native && !(await this.loadNative(info, start))) {
-      if (this.info !== info) return;
+    if (native && !(await this.loadNative(info, start, attempt))) {
+      if (this.attempt !== attempt) return;
       // the server could not make HLS for this video (or the kept file won't play here): Shaka plays it
       native = this.native = false;
       this.keptFile = null;
       r.classList.remove("native", "buffering");
       this.hideErr();
       await this.init();
+      if (this.attempt !== attempt) return;
+      attempt.method = playbackMethod(info, false, null);
       r.classList.add("buffering");
     }
     if (!native) {
       this.releaseNative();
+      this.sp.configure("manifest.retryParameters", this.live
+        ? { maxAttempts: 5, timeout: 20000 } : { maxAttempts: 1, timeout: DASH_MANIFEST_MS });
       this.sp.configure("streaming.bufferingGoal", this.live ? 30 : +settings.buffer || (TV_DEVICE ? 20 : settings.dataSaver ? 30 : 120));
       // the cap applies from the first segment (so a TV does not start with 4K/8K and switch late)
       this.sp.configure("abr.restrictions.maxHeight", this.live ? Infinity : this.capHeight());
       if (TV_DEVICE) this.sp.configure({ streaming: { segmentPrefetchLimit: 2, bufferBehind: 10 } });
-      // VOD: the server's own list (every quality, VP9 too); the companion's list (MP4 only, so up to 1080p
-      // on many videos) only if that fails, e.g. on an older server
-      const src = this.live ? info.hlsUrl.replace(/^https?:\/\/[^/]+/, "") : `/api/p/dash/${info.videoId}.mpd`;
+      const standard = `/api/p/dash/${info.videoId}.mpd`;
+      const src = this.live ? info.hlsUrl.replace(/^https?:\/\/[^/]+/, "") : dashSource(info.videoId, info, this.capHeight());
+      if (!this.live) attempt.dashPath = standard;
       const prepared = !this.live && preloads?.take(info.videoId, this.sp, this.capHeight());
       try {
         if (prepared) {
           const { abr, streaming, abrFactory, preferredAudioLanguage } = this.sp.getConfiguration();
+          let handoff;
           try {
-            await this.sp.load(prepared, 0);
+            // A ready manager can still stall during attachment. A new load
+            // on this Shaka instance supersedes the old one.
+            const expired = new Promise((_, reject) => {
+              handoff = setTimeout(() => reject(new DOMException("Preload", "TimeoutError")), PRELOAD_LOAD_MS);
+            });
+            await Promise.race([this.sp.load(prepared, 0), expired]);
+            if (this.attempt !== attempt) return;
             preloads.outcome?.(true);
           } catch (err) {
+            if (this.attempt !== attempt) return;
             preloads.outcome?.(false);
-            if (err?.code === 7000 || this.info !== info) return;
-            await this.sp.load(src, 0);
+            if (err?.data?.[1] === 401) throw err;
+            await this.sp.load(needsCodecRetry(err) ? standard : src, 0);
           } finally {
+            clearTimeout(handoff);
             // Shaka adopts the preload configuration on load. Restore playback defaults.
-            if (this.info === info) this.sp.configure({
+            if (this.attempt === attempt) this.sp.configure({
               abrFactory, preferredAudioLanguage,
               abr: { useNetworkInformation: abr.useNetworkInformation },
               streaming: { segmentPrefetchLimit: streaming.segmentPrefetchLimit },
@@ -345,18 +415,17 @@ export class Player {
           }
         } else await this.sp.load(src, this.live ? null : start || 0);
       } catch (e) {
-        if (e && e.code === 7000) return;   // interrupted by switching to another video
-        if (this.live || this.info !== info) { this.onError(e); return; }
-        try {
-          // This extensionless fallback is DASH; HEAD responses may omit Content-Type.
+        if (this.attempt !== attempt) return;
+        if (this.live) throw e;
+        if (!prepared && src !== standard && needsCodecRetry(e)) {
+          // Shaka may reject a combination even when MSE accepts its MIME type.
+          await this.sp.load(standard, start || 0);
+        } else if ([404, 405].includes(e?.data?.[1])) {
           await this.sp.load(`/api/manifest/dash/id/${info.videoId}?local=true`, start || 0, "application/dash+xml");
-        } catch (e2) {
-          if (e2 && e2.code === 7000) return;
-          this.onError(e2);
-          return;
-        }
+        } else throw e;
       }
     }
+    if (this.attempt !== attempt) return;
     // A player adjustment lasts only until another load.
     this.rate = startRate(settings.speed);
     this.rateLoading = false;
@@ -364,6 +433,7 @@ export class Player {
     this.startAudio();
     if (!native) {
       await this.rateTracks();
+      if (this.attempt !== attempt) return;
       this.applyDefaultQuality();
     }
     this.dropWatch();
@@ -375,11 +445,11 @@ export class Player {
       fetch(`/api/p/yt/heat?v=${encodeURIComponent(info.videoId)}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))
         .then((h) => { if (this.info === info && h && h.heat && h.heat.length) { this.heat = h; this.drawHeat(); } }).catch(() => { });
     }
-    if (this.info !== info) return;
+    if (this.attempt !== attempt) return;
+    attempt.loading = false;
     if (autoplay) {
-      if (statsEnabled()) {
-        this.metrics.arm(preloads ? "shorts" : this.live ? "live" : "video",
-          playbackMethod(info, native, this.keptFile), requestedAt);
+      if (attempt.measure && statsEnabled()) {
+        this.metrics.arm(attempt.format, attempt.method, attempt.since, attempt.timings);
       }
       this.play();
     }
@@ -387,10 +457,10 @@ export class Player {
 
   // native path (see load): the browser's own player. VOD comes as the HLS the server builds from the MP4 streams
   // (/api/p/hls), live as the server's live HLS. Resolves false if superseded or if the stream would not start
-  async loadNative(info, start) {
+  async loadNative(info, start, attempt) {
     const v = this.video;
     if (this.sp) await this.sp.unload().catch(() => { });   // let go of Shaka's MediaSource
-    if (this.info !== info) return false;
+    if (this.attempt !== attempt) return false;
     v.disableRemotePlayback = false;
     this.nativeSrc = true;
     this.nativeOk = false;
@@ -400,18 +470,22 @@ export class Player {
     try {
       await new Promise((ok, no) => {
         const ac = new AbortController();
+        this.cancelNativeWait = () => { ac.abort(); no(new DOMException("Superseded", "AbortError")); };
         v.addEventListener("loadedmetadata", () => { ac.abort(); ok(); }, { signal: ac.signal });
         v.addEventListener("error", () => { ac.abort(); no(v.error); }, { signal: ac.signal });
       });
     } catch {
       return false;
     }
-    if (this.info !== info) return false;
+    if (this.attempt !== attempt) return false;
+    this.cancelNativeWait = null;
     this.nativeOk = true;
     if (start && !this.live) v.currentTime = start;
     return true;
   }
   releaseNative() {
+    this.cancelNativeWait?.();
+    this.cancelNativeWait = null;
     if (!this.nativeSrc) return;
     this.nativeSrc = false;
     this.nativeOk = false;
@@ -421,38 +495,30 @@ export class Player {
 
   play() {
     const source = this.info;
+    const attempt = this.attempt;
     const p = this.video.play();
     if (p) p.catch((err) => {
-      if (source !== this.info) return;
-      if (err && err.name === "AbortError") {
-        this.metrics.cancelStart();
-        return;
+      if (source !== this.info || attempt !== this.attempt) return;
+      if (attempt?.timer && !["AbortError", "NotAllowedError"].includes(err?.name)) {
+        return this.startupError(attempt, err);
       }
-      // if autoplay with sound is blocked, start muted and say so
-      // (this mute is not saved; one tap on the video lifts it)
-      if (!this.video.muted) {
-        this.autoMuted = true;
-        this.video.muted = true;
-        this.video.play().then(() => this.root.classList.add("automuted")).catch(() => {
-          if (source !== this.info) return;
-          this.metrics.cancelStart();
-          this.autoMuted = false;
-          this.video.muted = false;
-        });
-      } else this.metrics.cancelStart();
+      clearTimeout(attempt?.timer);
+      if (attempt) attempt.timer = null;
+      this.metrics.cancelStart();
+      if (err?.name === "AbortError") return;
+      if (err?.name !== "NotAllowedError") return this.onError(err);
+      // After a refresh the browser may require a gesture. Keep the start
+      // position and volume intact until the viewer presses Play.
+      this.setBuffering(false);
+      this.root.classList.add("play-blocked");
+      this.showCtl(true);
+      this.setIcons();
     });
   }
   toggle() {
     if (this.ended) return this.replay();
     if (this.video.paused) this.play(); else this.video.pause();
     this.bezel(this.video.paused ? "pause" : "play");
-  }
-  unmute() {
-    this.autoMuted = false;
-    this.root.classList.remove("automuted");
-    this.video.muted = false;
-    if (this.video.volume < 0.05) this.video.volume = 1;
-    this.bezel("vol");
   }
   replay() { this.hideEnd(); this.video.currentTime = 0; this.play(); }
   seek(t, rel = false) {
@@ -471,7 +537,7 @@ export class Player {
     return [0, this.video.duration || this.info?.lengthSeconds || 0];
   }
   stop() {
-    this.metrics.reset();
+    this.cancelStartup();
     this.video.pause();
     if (this.sp) this.sp.unload().catch(() => { });
     this.releaseNative();
@@ -968,9 +1034,13 @@ export class Player {
   // ------------------------------------------------------------ video events
   bindVideo() {
     const v = this.video, r = this.root;
-    v.addEventListener("play", () => { r.classList.remove("paused"); if (this.ended) { this.ended = false; r.classList.remove("ended"); } this.setIcons(); this.autoHide(); });
+    v.addEventListener("play", () => { r.classList.remove("paused", "play-blocked"); if (this.ended) { this.ended = false; r.classList.remove("ended"); } this.setIcons(); this.autoHide(); });
     v.addEventListener("pause", () => { r.classList.add("paused"); this.setIcons(); this.showCtl(true); this.on.progress?.(true); });
     v.addEventListener("playing", () => {
+      if (this.attempt && !this.attempt.loading && !v.paused && !v.seeking) {
+        clearTimeout(this.attempt.timer);
+        this.attempt.timer = null;
+      }
       this.setBuffering(false); r.classList.remove("poster"); this.hideErr();
       // public instances count how many videos are played (just the number, see stat() on the server)
       if (PUBLIC && this.info && this.counted !== this.info) { this.counted = this.info; navigator.sendBeacon?.("/api/p/stat/play"); }
@@ -980,7 +1050,6 @@ export class Player {
     v.addEventListener("durationchange", () => this.drawSegs());
     v.addEventListener("volumechange", () => {
       if (!v.muted && v.volume > 0) settings.volume = v.volume;
-      if (!v.muted && this.autoMuted) { this.autoMuted = false; this.root.classList.remove("automuted"); }
       this.setIcons();
     });
     v.addEventListener("ratechange", () => {
@@ -1023,6 +1092,7 @@ export class Player {
       this._playIc = playIc;
     }
     this.q(".b-play").title = this.ended ? $t("다시 보기") : v.paused ? $t("재생 (k)") : $t("일시중지 (k)");
+    this.q(".c-play").setAttribute("aria-label", this.q(".b-play").title);
     this.q(".b-mute").innerHTML = icon(v.muted || v.volume === 0 ? "mute" : v.volume < 0.5 ? "vollow" : "vol");
     const sl = this.q(".ytp-volbar input");
     sl.value = v.muted ? 0 : v.volume;
@@ -1060,7 +1130,6 @@ export class Player {
     on(".b-like", () => this.on.vote?.("likes"));
     on(".b-dis", () => this.on.vote?.("dislikes"));
     on(".b-pip", () => this.pip());
-    on(".ytp-unmute", () => this.unmute());
     on(".ytp-livebadge", () => this.seek(this.range()[1]));
     on(".ytp-chap", () => this.on.chapters?.());
     on(".ytp-skipbtn", () => {
@@ -1151,7 +1220,7 @@ export class Player {
       if (swallow) { swallow = false; return; }
       if (e.target.closest(".ytp-bottom,.ytp-menu,.ytp-ctx,.ytp-end,.ytp-err,.ytp-center button,.ytp-skipbtn,.ytp-top")) return;
       if (this.menuOpen || this.ctxOpen) { this.closeMenu(); this.closeCtx(); return; }
-      if (this.autoMuted) { this.unmute(); return; }
+      if (r.classList.contains("play-blocked")) { this.play(); return; }
       if (this.mode === "mini") { return; }
       if (this.mode === "shorts") { this.toggle(); return; }
       if (!isTouch) {
@@ -1501,6 +1570,7 @@ export class Player {
   hideEnd() { clearInterval(this.endT); this.q(".ytp-end").classList.remove("show"); }
   onError(err) {
     const d = err || {};
+    if (this.attempt?.timer && d.severity !== 1) return this.startupError(this.attempt, d);
     console.warn("player error", d);
     const status = d.data && d.data[1];
     if (d.code === 1001 && status === 401) {

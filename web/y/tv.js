@@ -171,7 +171,7 @@ function tvifyMenu() {
 }
 function playerKey(e) {
   const k = e.key;
-  if (k === "Enter" || k === " ") { if (player.autoMuted) player.unmute(); else player.toggle(); return true; }
+  if (k === "Enter" || k === " ") { player.toggle(); return true; }
   if (k === "ArrowRight") { player.seek(10, true); player.seekFx(1, 10); return true; }
   if (k === "ArrowLeft") { player.seek(-10, true); player.seekFx(-1, 10); return true; }
   if (k === "ArrowUp") { player.showCtl(true); player.openMenu("main"); return true; }   // straight to the settings (quality, captions, speed)

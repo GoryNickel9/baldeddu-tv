@@ -116,6 +116,102 @@ def _mp4_ranges(head):
     return (init, index) if init and index else None
 
 
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as _range_wait
+from http.client import HTTPException as _RangeHTTPError
+
+# DASH startup only. A socket timeout limits individual reads, not the whole
+# manifest. Never join slow workers on the HTTP thread or let them mutate d.
+DASH_RANGE_BUDGET = 2.5
+_DASH_PROBES = ThreadPoolExecutor(12, thread_name_prefix="dash-range")
+
+
+def _read_ranges(url, deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None
+    with gv_open(url, "bytes=0-262143", remaining) as response:
+        return _mp4_ranges(response.read(262144))
+
+
+def _dash_ranges(formats, ready_itag=None):
+    def kind(f):
+        return (f.get("type") or "").split("/")[0]
+
+    def indexed(f):
+        return f.get("init") and f.get("index")
+
+    def group(f):
+        # A browser that only decodes AVC cannot use an indexed AV1/VP9
+        # representation. Probe AVC in the same round as the required tracks.
+        if kind(f) == "video" and (f.get("encoding") == "h264" or
+                                   _codecs(f).lower().startswith(("avc1", "avc3"))):
+            return "avc"
+        return kind(f)
+
+    tracks = [f for f in formats if f.get("url") and kind(f) in ("audio", "video")]
+    missing = {kind(f) for f in tracks} - {kind(f) for f in tracks if indexed(f)}
+    avc = [f for f in tracks if group(f) == "avc"]
+    # The browser can see a different snapshot (fast vs full metadata).
+    # Only skip optional AVC work for the same, still usable representation.
+    ready = ready_itag and any(
+        kind(f) == "video" and str(f.get("itag")) == ready_itag and indexed(f)
+        and _codecs(f).lower().split(".")[0] in ("av01", "vp9", "vp09")
+        and not _dash_hdr(f) for f in tracks)
+    if not ready and avc and not any(indexed(f) for f in avc):
+        missing.add("avc")
+    if not missing:
+        return
+    queues = {"audio": [], "avc": [], "video": []}
+    for f in tracks:
+        if not indexed(f) and f["type"].split(";")[0].strip() == kind(f) + "/mp4":
+            queues[group(f)].append(f)
+    deadline = time.monotonic() + DASH_RANGE_BUDGET
+    pending = {}
+    attempts = 0
+    timed_out = set()
+    try:
+        while missing:
+            while len(pending) < 6 and attempts < 24:
+                options = [k for k in queues if k in missing and queues[k]]
+                remaining = deadline - time.monotonic()
+                if not options or remaining <= 0:
+                    break
+                k = min(options, key=lambda key: sum(group(f) == key for f in pending.values()))
+                f = queues[k].pop(0)
+                pending[_DASH_PROBES.submit(_read_ranges, f["url"], deadline)] = f
+                attempts += 1
+            remaining = deadline - time.monotonic()
+            if not pending or remaining <= 0:
+                break
+            done, _ = _range_wait(pending, timeout=remaining, return_when=FIRST_COMPLETED)
+            if not done:
+                # The OS wait may expire just before the next monotonic tick.
+                timed_out.update(missing)
+                break
+            for future in done:
+                f = pending.pop(future)
+                try:
+                    result = future.result()
+                except (OSError, ValueError, _RangeHTTPError) as exc:
+                    if isinstance(exc, TimeoutError):
+                        timed_out.add(kind(f))
+                    log("ranges", "DASH itag %s: %s" % (f.get("itag"), type(exc).__name__))
+                    continue
+                if result:
+                    f["init"], f["index"] = result
+                    missing.discard(kind(f))
+                    missing.discard(group(f))
+    finally:
+        for future in pending:
+            future.cancel()
+    # An unavailable compatibility track must not invalidate a playable MPD.
+    missing.discard("avc")
+    if missing:
+        if missing & timed_out or time.monotonic() >= deadline:
+            raise TimeoutError("DASH index deadline exceeded")
+        raise ValueError("no streams: missing " + "/".join(sorted(missing)) + " index")
+
+
 def _fill_ranges(d):
     """Recordings of a stream that has just ended come without YouTube's initRange/indexRange for their
     formats (#86), and the HLS and DASH lists need both: read them from each MP4 stream's first bytes."""
@@ -250,26 +346,29 @@ def _sidx(b):
     return refs, box_end + first
 
 
-def dash_mpd(vid):
+def _dash_hdr(f):
+    return "vp9.2" in (f.get("type") or "") or "BT2020" in str(f.get("colorInfo") or "")
+
+
+def dash_mpd(vid, ready_itag=None):
     """the DASH list of qualities for the web player, with every SDR video format: H.264 and AV1 (MP4)
     and VP9 (WebM). (The companion's list, used before the built-in engine, had only the MP4 ones.) HDR (VP9.2, BT.2020) is left out where the same size exists
     in SDR (HDR looks washed out on SDR screens); where it is the only one, as 8K often is, it stays."""
     d = _video_json(vid)
-    _fill_ranges(d)
+    _dash_ranges(d.get("adaptiveFormats") or [], ready_itag)
     fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and f.get("init") and f.get("index")]
     if not fs:
         raise ValueError("no streams")
     esc = lambda s: str(s).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
     sets, drc_sets = {}, {}                    # (kind, mime, track) -> [formats], in YouTube's order
     seen, drc_seen = set(), set()
-    hdr = lambda f: "vp9.2" in (f.get("type") or "") or "BT2020" in str(f.get("colorInfo") or "")
-    sdr_h = {f.get("size") for f in fs if (f.get("type") or "").startswith("video/") and not hdr(f)}
+    sdr_h = {f.get("size") for f in fs if (f.get("type") or "").startswith("video/") and not _dash_hdr(f)}
     for f in fs:
         mime = (f.get("type") or "").split(";")[0].strip()
         kind = mime.split("/")[0]
         if kind not in ("audio", "video"):
             continue
-        if kind == "video" and hdr(f) and f.get("size") in sdr_h:   # HDR stays only where it's the sole one (often 8K)
+        if kind == "video" and _dash_hdr(f) and f.get("size") in sdr_h:   # HDR stays only where it's the sole one (often 8K)
             continue
         tr = _atrack(f) if kind == "audio" else {}
         key = (str(f.get("itag")), tr.get("id") or "")

@@ -1,6 +1,9 @@
 package app.tubehaus.android
 
 import app.tubehaus.ui.Quiet
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import coil3.request.allowHardware
@@ -73,6 +76,9 @@ class TubeApp : Application() {
 }
 
 val Context.tube: TubeApp get() = applicationContext as TubeApp
+
+internal fun tvLayoutFits(touchscreen: Boolean, smallestWidthDp: Int): Boolean =
+    !touchscreen || smallestWidthDp >= 600
 
 /** SHA-256 of the certificate used to sign BaldedduTV.apk. */
 private const val RELEASE_KEY_SHA256 = "fd6b41ef2cc91c0783e350d7aa4560395b504d777468f07c2de42336dee004bb"
@@ -158,9 +164,19 @@ class AndroidPlatform(private val app: Application) : Platform {
         Runtime.getRuntime().maxMemory() <= 300L * 1024 * 1024 || am.isLowRamDevice ||
             (isTv && total in 1L..(2560L * 1024 * 1024))
     }
-    // Settings → TV mode can force it either way (a TV box that doesn't say it is one)
+    // Use the short side so rotating a phone to watch a video cannot switch the entire UI.
+    // A remote-only box still needs TV navigation even at low resolutions.
+    private val touchscreen = app.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    override var canUseTvLayout by mutableStateOf(tvLayoutFits(touchscreen, app.resources.configuration.smallestScreenWidthDp))
+        private set
+
+    fun updateWindow(config: Configuration) {
+        canUseTvLayout = tvLayoutFits(touchscreen, config.smallestScreenWidthDp)
+    }
+
+    // Apply the window guard before both automatic detection and a saved manual override.
     override val tv: Boolean
-        get() = when (runCatching { (app as TubeApp).state.store.settings.value.tvMode }.getOrDefault(0)) {
+        get() = canUseTvLayout && when (runCatching { (app as TubeApp).state.store.settings.value.tvMode }.getOrDefault(0)) {
             1 -> true
             2 -> false
             else -> isTv

@@ -616,8 +616,7 @@ body[data-route="shorts"] { overflow: hidden; }
 .ss-media .ytp { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 /* a Short's volume: shows with the player's controls (the player comes first in .ss-media for the ~), the
    slider opens on hover like the player's own. On a touch screen only the mute button, as in the player, and
-   always showing: a tap on a Short pauses it, so a button that appeared only after a tap couldn't be reached.
-   Top left as on YouTube: "tap to unmute" takes its place while autoplay is muted, stats move below it */
+   always showing: a tap on a Short pauses it, so a button that appeared only after a tap couldn't be reached. */
 .ss-volume { position: absolute; top: 12px; left: 12px; z-index: 20; display: flex; align-items: center; border-radius: 20px; background: rgba(0,0,0,.5); color: #fff; opacity: 0; transition: opacity .25s; }
 .ytp.ctl ~ .ss-volume, .ytp.paused ~ .ss-volume, .ss-volume:hover, .ss-volume:focus-within { opacity: 1; }
 .ss-volume button { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
@@ -632,7 +631,6 @@ body[data-route="shorts"] { overflow: hidden; }
   .ss-volume button:active { transform: scale(.94); }
 }
 @media (pointer: coarse) and (max-height: 720px) { .ss-volume button { width: 40px; height: 40px; } .ss-volume .ic { width: 22px; height: 22px; } }
-.ytp.automuted ~ .ss-volume { display: none; }
 /* a Short's audio track (#465): top right, only when it has two or more, showing as the volume does */
 .ss-audio { position: absolute; top: 12px; right: 12px; z-index: 20; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 12px 0 8px; border-radius: 20px; background: rgba(0,0,0,.5); color: #fff; font-size: 13px; font-weight: 500; opacity: 0; transition: opacity .25s; }
 .ss-audio[hidden] { display: none; }
@@ -658,7 +656,7 @@ body[data-route="shorts"] { overflow: hidden; }
 .sa.on .ic { background: var(--fg); fill: var(--bg2); }
 .sv-nav { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 16px; }
 .sv-nav button .ic { width: 56px; height: 56px; padding: 16px; border-radius: 50%; background: var(--chip); transform: rotate(90deg); }
-.ytp.shorts .ytp-bar, .ytp.shorts .ytp-center, .ytp.shorts .ytp-top { display: none !important; }
+.ytp.shorts .ytp-bar, .ytp.shorts:not(.play-blocked) .ytp-center, .ytp.shorts .ytp-top { display: none !important; }
 .ytp.shorts .ytp-bottom { opacity: 1; padding: 0; }
 .ytp.shorts .ytp-prog { margin: 0; }
 .sheet { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 650; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; justify-content: center; }
@@ -700,11 +698,6 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-flash.go { animation: seekfx 1.2s ease-out; }
 .ytp-skipbtn { position: absolute; right: 0; bottom: 84px; z-index: 8; background: rgba(0,0,0,.75); color: #fff; padding: 10px 16px; display: none; align-items: center; gap: 8px; font-size: 14px; border: 1px solid rgba(255,255,255,.3); border-right: 0; }
 .ytp-skipbtn.show { display: flex; }
-.ytp-unmute { position: absolute; left: 12px; top: 12px; z-index: 15; display: none; align-items: center; gap: 8px; background: #fff; color: #0f0f0f; padding: 8px 14px 8px 10px;
-  border-radius: 20px; font-size: 14px; font-weight: 500; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
-.ytp-unmute .ic { width: 22px; height: 22px; }
-.ytp.automuted .ytp-unmute { display: flex; }
-.ytp.mini .ytp-unmute { top: 6px; left: 6px; padding: 4px 10px 4px 6px; font-size: 12px; }
 .ytp-skipbtn .ic { width: 20px; height: 20px; }
 .ytp-top { position: absolute; left: 0; right: 0; top: 0; padding: 14px 20px 40px; background: linear-gradient(rgba(0,0,0,.6), transparent); z-index: 9; opacity: 0; transition: opacity .2s; pointer-events: none; display: none; }
 .ytp.fs .ytp-top { display: block; padding-top: calc(14px + var(--sat)); }
@@ -716,6 +709,8 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-center { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: none; align-items: center; justify-content: center; gap: 15%; z-index: 9; pointer-events: none; opacity: 0; transition: opacity .2s; background: rgba(0,0,0,.35); }
 .ytp-center button { pointer-events: auto; width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; }
 .ytp-center .c-play { width: 64px; height: 64px; }
+.ytp.play-blocked .ytp-center { display: flex; opacity: 1; }
+.ytp.play-blocked .c-prev, .ytp.play-blocked .c-next { display: none; }
 .ytp-center .ic { width: 32px; height: 32px; } .ytp-center .c-play .ic { width: 44px; height: 44px; }
 @media (pointer: coarse) { .ytp-center { display: flex; } .ytp.ctl .ytp-center { opacity: 1; } .ytp:not(.ctl) .ytp-center button { pointer-events: none; } .ytp .b-play, .ytp .b-next, .ytp .b-prev, .ytp .ytp-volbar { display: none !important; } }
 .ytp-bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; padding: 0 12px; opacity: 0; transition: opacity .25s; }
@@ -855,7 +850,7 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp.mini .ytp-prog { margin: 0; padding: 0; height: 3px; pointer-events: none; }
 .ytp.mini .ytp-scrub { display: none; }
 .ytp.fs { position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0 !important; left: 0 !important; z-index: 1000; }
-.ytp.fs .ytp-stats, .ytp.fs .ytp-unmute { top: calc(10px + var(--sat)); }
+.ytp.fs .ytp-stats { top: calc(10px + var(--sat)); }
 .ytp.fs .ytp-bar { height: 54px; }
 .ytp.fs .ytp-bar .ic { width: 34px; height: 34px; }
 
@@ -924,7 +919,7 @@ body[data-route="shorts"] { overflow: hidden; }
   .sv-nav { display: none; }
   body[data-route="shorts"] #mast { display: none; }
   body[data-route="shorts"] { padding-top: 0; }
-  body[data-route="shorts"] .ytp-unmute, body[data-route="shorts"] .ss-audio { top: calc(12px + var(--sat)); }
+  body[data-route="shorts"] .ss-audio { top: calc(12px + var(--sat)); }
   .shorts-view { height: calc(100dvh - 48px); }
   .ytp-chap { max-width: 120px; }
   .ytp-menu { left: 8px; right: 8px; bottom: 8px; min-width: 0; border-radius: 12px; }

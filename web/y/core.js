@@ -959,10 +959,24 @@ export async function refresh() {
 // ---------------------------------------------------------------- prefetch / moving thumbnails
 // When a finger touches a card or the mouse rests on it, fetch the video info early -> it opens instantly.
 // Hovering flips through storyboard frames (like YouTube's moving previews).
-export const videoInfo = (id) => api(`/api/v1/videos/${id}`, { ttl: 300000 });
+const VIDEO_INFO_MS = 10000;
+async function videoRequest(path, ttl) {
+  // Bound the shared request itself. A stalled prefetch must also leave the
+  // inflight map so a manual retry can make a new request.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException("Video metadata", "TimeoutError")), VIDEO_INFO_MS);
+  try {
+    const info = await api(path, { ttl, signal: controller.signal });
+    if (!info || info.error) throw new Error(info?.error || $t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요."));
+    return info;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+export const videoInfo = (id, fresh = false) => videoRequest(`/api/v1/videos/${id}`, fresh ? 0 : 300000);
 // the streams and the title without the related videos (the server doesn't wait for YouTube's watch page):
 // the player starts on this while the full answer is still coming
-export const videoInfoFast = (id) => api(`/api/v1/videos/${id}?fast=1`, { ttl: 60000 });
+export const videoInfoFast = (id) => videoRequest(`/api/v1/videos/${id}?fast=1`, 60000);
 const prefetched = new Set();
 export function prefetch(id) {
   if (!id || prefetched.has(id)) return;

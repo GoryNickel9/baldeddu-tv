@@ -140,6 +140,49 @@ class Performance(unittest.TestCase):
         self.assertEqual(sabr["clients"]["android"]["video"]["stallMs"], 60)
         self.assertNotIn("alice", json.dumps(report))
 
+    def test_startup_timings_validate_and_average_only_observed_web_phases(self):
+        a = event("timings", method="sabr", timings={"metadata": 40, "manifest": 80, "segment": 100,
+                                                     "playFrame": 20, "firstFrame": 310})
+        b = event("timings", method="direct", timings={"metadata": 0, "firstFrame": 50})
+        self.assertTrue(ts._stats_valid(a))
+        for invalid in [dict(a, client="android"), dict(a, method="invalid"), dict(a, id="secret"),
+                        *(dict(a, timings=v) for v in (None, {}, [], {"url": 10}, {"segment": -1},
+                                                      {"metadata": True}, {"playFrame": 3600001}))]:
+            self.assertFalse(ts._stats_valid(invalid))
+        with patch.object(ts._req, "user", "alice", create=True):
+            self.assertTrue(ts.account_stats_get({"control": "1"})[1]["startupTimings"])
+            batch = dict(account="alice", batch="timings-test-12345", events=[a, b, event(ms=100, method="direct")])
+            for _ in range(2):
+                self.assertEqual(ts.account_stats_post(batch)[0], 200)
+        report = ts.performance_report(15)
+        row = report["clients"]["web"]["shorts"]
+        self.assertEqual((row["starts"], row["meanMs"]), (1, 100))
+        self.assertEqual(row["timings"]["metadata"], dict(samples=2, meanMs=20))
+        self.assertEqual(row["timings"]["manifest"], dict(samples=1, meanMs=80))
+        self.assertEqual(row["timings"]["firstFrame"], dict(samples=2, meanMs=180))
+        self.assertEqual(report["sabrPlayback"]["groups"]["all"]["timings"]["metadata"]["meanMs"], 40)
+        self.assertEqual(report["clients"]["android"]["all"]["timings"], {})
+
+    def test_failed_starts_are_web_only_deduplicated_and_not_successes(self):
+        timeout = event("timeout", ms=5020, method="sabr")
+        failed = event("failed", ms=200, method="unknown")
+        for bad in [dict(timeout, url="private"), dict(failed, client="android"),
+                    dict(timeout, method="private"), dict(failed, ms=-1), event("timeout", ms=1)]:
+            self.assertFalse(ts._stats_valid(bad))
+        with patch.object(ts._req, "user", "alice", create=True):
+            self.assertTrue(ts.account_stats_get({"control": "1"})[1]["startupFailures"])
+            batch = dict(account="alice", batch="unique-batch-12345",
+                         events=[timeout, failed, event(ms=42, method="direct")])
+            for _ in range(2):
+                self.assertEqual(ts.account_stats_post(batch)[0], 200)
+        report = ts.performance_report(15)
+        shorts = report["clients"]["web"]["shorts"]
+        self.assertEqual((shorts["starts"], shorts["meanMs"], shorts["p95Ms"]), (1, 42, 42))
+        self.assertEqual((shorts["failures"], shorts["timeouts"], shorts["stalls"]), (2, 1, 0))
+        self.assertEqual(report["sabrPlayback"]["groups"]["all"]["failures"], 1)
+        self.assertEqual(report["clients"]["android"]["all"]["failures"], 0)
+        self.assertEqual(report["groups"]["video"]["failures"], 0)
+
     def test_percentiles_formats_expiry_and_limits(self):
         with patch.object(ts.time, "monotonic", return_value=5000) as clock:
             ts.perf_record([event(ms=i * 250, method="direct") for i in range(1, 21)])
@@ -169,6 +212,7 @@ class Performance(unittest.TestCase):
             ts._perf_capture(52, 1002)
             ts._perf_samples.append((60, dict(cpu=55, tx=130)))
             ts._perf_events.extend([(51, "shorts", "start", 620, "sabr", "android"),
+                                    (52, "shorts", "timeout", 5000, "direct", "web"),
                                     (350, "video", "start", 500, "direct", "web")])
             ts._perf_capture(352, 1302)
             ts._perf_capture(353, 1303)
@@ -181,6 +225,8 @@ class Performance(unittest.TestCase):
         self.assertEqual(first["groups"]["shorts"]["starts"], 1)
         self.assertEqual(first["clients"]["android"]["shorts"]["starts"], 1)
         self.assertEqual(first["clients"]["web"]["shorts"]["starts"], 0)
+        self.assertEqual(first["clients"]["web"]["shorts"]["timeouts"], 1)
+        self.assertEqual(first["groups"]["shorts"]["failures"], 1)
         self.assertEqual(first["sabrPlayback"]["clients"]["android"]["shorts"]["starts"], 1)
         self.assertEqual(first["groups"]["video"]["starts"], 0)
         second = json.loads((folder / "1600.json").read_text())

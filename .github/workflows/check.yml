@@ -72,6 +72,9 @@ jobs:
       - name: Mix seed tests
         run: node tests/test_mix_seed.mjs
 
+      - name: Playback, diagnostics and SponsorBlock tests
+        run: node --test tests/test_browser_startup.mjs tests/test_player_autoplay.mjs tests/test_playback_metrics.mjs tests/test_stats_events.mjs tests/test_sponsor_report.mjs
+
       - name: Python syntax
         run: python3 -m py_compile server/tubehaus_server.py server/parts/*.py
 

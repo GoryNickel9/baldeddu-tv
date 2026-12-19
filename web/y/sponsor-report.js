@@ -1,3 +1,5 @@
+import { APP_VERSION } from "./app-version.js";
+
 // The private ID is local to this browser. Generate it only after the user confirms.
 export function contributorId(storage) {
   const key = "yt.sponsor.identity";
@@ -15,6 +17,6 @@ export function sponsorReport(videoID, duration, draft, categories) {
   const start = seconds(draft.start), end = seconds(draft.end);
   if (!/^[\w-]{11}$/.test(videoID) || !Object.hasOwn(categories, draft.category) ||
       !Number.isFinite(duration) || !(start >= 0 && start < end && end <= duration)) return null;
-  return { videoID, videoDuration: duration, userAgent: "BaldedduTV/1.0.20",
+  return { videoID, videoDuration: duration, userAgent: `BaldedduTV/${APP_VERSION}`,
     segments: [{ category: draft.category, actionType: "skip", segment: [start, end] }] };
 }

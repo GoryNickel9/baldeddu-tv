@@ -80,13 +80,16 @@ export async function diagnostics(box, call, locked, lang, password) {
     const compare = report.clients && client === "all" ? `<div class="perf-compare">
       <table><caption>${t("Confronto per client", "Client comparison")}</caption>
       <thead><tr><th>Client</th><th>${t("Avvii", "Starts")}</th>${sabrOnly ? "" : "<th>SABR</th>"}
+      <th>${t("Falliti", "Failed")}</th><th>Timeout</th>
       <th>${t("Avvio medio", "Mean start")}</th><th>P95</th><th>${t("Interruzioni", "Stalls")}</th><th>Buffering</th></tr></thead>
       <tbody>${(format === "all" ? ["video", "shorts", "live"] : [format]).map(k =>
         ["web", "android"].map(c => {
           const row = data.clients[c][k];
           const label = k === "video" ? "Video" : k === "shorts" ? "Shorts" : t("Dirette", "Live");
           return `<tr><th scope="row">${clients[c]} · ${label}</th><td>${number(row.starts)}</td>
-            ${sabrOnly ? "" : `<td>${number(row.methods.sabr)}</td>`}<td>${duration(row.meanMs)}</td><td>${duration(row.p95Ms)}</td>
+            ${sabrOnly ? "" : `<td>${number(row.methods.sabr)}</td>`}
+            ${c === "web" && row.failures != null ? `<td>${number(row.failures)}</td><td>${number(row.timeouts)}</td>` : "<td>—</td><td>—</td>"}
+            <td>${duration(row.meanMs)}</td><td>${duration(row.p95Ms)}</td>
             <td>${number(row.stalls)}</td><td>${duration(row.stallMs)}</td></tr>`;
         }).join("")).join("")}</tbody></table></div>
       <small>${sabrOnly ? t("Solo eventi identificati come SABR.", "Only events identified as SABR.") :
@@ -102,6 +105,22 @@ export async function diagnostics(box, call, locked, lang, password) {
         ${figure(t("Interruzioni", "Stalls"), number(g.stalls))}
         ${figure(t("Tempo in buffering", "Total stall time"), duration(g.stallMs))}
       </div>
+      ${client !== "android" && g.failures != null ? `<p>${t("Avvii falliti nel browser", "Failed browser starts")}
+        <strong>${number(g.failures)}</strong> · ${t("di cui per timeout", "including timeouts")} <strong>${number(g.timeouts)}</strong></p>` : ""}
+      ${client !== "android" && Object.keys(g.timings || {}).length ? `
+        <h2>${t("Avvio nel browser", "Browser startup")}</h2>
+        <table><thead><tr><th>${t("Misura", "Measurement")}</th><th>${t("Media", "Average")}</th><th>${t("Campioni", "Samples")}</th></tr></thead>
+        <tbody>${[
+          ["metadata", t("Metadati", "Metadata")], ["manifest", "Manifest DASH"],
+          ["segment", t("Primo segmento video", "First video segment")],
+          ["playFrame", t("Da play al primo fotogramma", "Play to first frame")],
+          ["firstFrame", t("Dalla selezione al primo fotogramma", "Selection to first frame")],
+        ].map(([key, label]) => {
+          const phase = g.timings[key];
+          return `<tr><td>${label}</td><td>${duration(phase?.meanMs)}</td><td>${number(phase?.samples)}</td></tr>`;
+        }).join("")}</tbody></table>
+        <small>${t("I tempi possono sovrapporsi. Le richieste già completate durante il precaricamento sono escluse.",
+          "Times can overlap. Requests completed during preload are excluded.")}</small>` : ""}
       ${compare}
       ${g.starts ? `<div class="perf-charts">
         <div><h3>${t("Tempo di avvio", "Startup time")}</h3>

@@ -1082,10 +1082,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(404, {"error": "not found"})
         t0 = time.time()
         try:
-            text = dash_mpd(m.group(1))
+            text = dash_mpd(m.group(1), ready_itag=self.qs().get("ready"))
         except Exception as ex:
             log("dash", "%s FAIL %s" % (m.group(1), repr(ex)[:120]), t0)
-            return self.send(502, {"error": "Couldn't make the stream list: %s" % ex})
+            return self.send(504 if isinstance(ex, TimeoutError) else 502,
+                             {"error": "Couldn't make the stream list: %s" % ex})
         b = text.encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/dash+xml")

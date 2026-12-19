@@ -4,8 +4,28 @@ import functools
 TAX_KEY = "taxonomy_v1"
 
 
-@functools.lru_cache(maxsize=4)
-def _tax_read(path, stamp):
+def _tax_file_cache(max_paths):
+    # A filesystem may recycle an inode after two atomic replacements in
+    # one clock tick. Never keep multiple generations of the same path.
+    def decorate(load):
+        @functools.lru_cache(maxsize=max_paths)
+        def reader(path):
+            @functools.lru_cache(maxsize=1)
+            def latest(stamp):
+                return load(path)
+            return latest
+
+        @functools.wraps(load)
+        def cached(path):
+            return reader(path)(_tax_stamp(path))
+
+        cached.cache_clear = reader.cache_clear
+        return cached
+    return decorate
+
+
+@_tax_file_cache(max_paths=4)
+def _tax_read(path):
     catalog = jload(path, {})
     if not isinstance(catalog, dict) or catalog.get("version") != 1:
         return None
@@ -21,14 +41,21 @@ def _tax_read(path, stamp):
     return catalog
 
 
-@functools.lru_cache(maxsize=8)
-def _tax_has_history(path, stamp):
+@_tax_file_cache(max_paths=8)
+def _tax_has_history(path):
     library = jload(path, {})
     return isinstance(library, dict) and any(
         isinstance(row, dict) and isinstance(row.get("id"), str)
         and re.fullmatch(r"[\w-]{11}", row["id"]) and _yt_kind(row) != "music"
         for row in library.get("hist") or ()
     )
+
+
+def _tax_stamp(path):
+    # jsave atomically replaces a file. Two saves can share a timestamp on
+    # coarse clocks, so include the identity and size of the replacement.
+    st = _os.stat(path)
+    return st.st_mtime_ns, st.st_ctime_ns, st.st_ino, st.st_size
 
 
 def _tax_catalog():
@@ -39,11 +66,11 @@ def _tax_catalog():
         return None
     path = _os.path.join(directory, "topics.catalog.json")
     try:
-        catalog = _tax_read(path, _os.stat(path).st_mtime_ns)
+        catalog = _tax_read(path)
         if not catalog or catalog.get("owner") != _uid():
             return None
         history = _ytlib_file()
-        if _tax_has_history(history, _os.stat(history).st_mtime_ns):
+        if _tax_has_history(history):
             return catalog
     except OSError:
         return None

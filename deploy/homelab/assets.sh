@@ -1,11 +1,15 @@
 #!/bin/sh
 set -eu
-cd /srv/web/y
+export LC_ALL=C
+# Use the Android release number, independent of the server API version.
+app_version=$(sed -n 's/^app\.version=//p' "$3" | tr -d '\r')
+case "$app_version" in *[!0-9.]*|'') exit 1 ;; esac
+printf '%s\n' "$app_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+printf 'export const APP_VERSION = "%s";\n' "$app_version" > app-version.js
 version=$1
 revision=$2
-export LC_ALL=C
+[ -n "$revision" ] || exit 0
 test -n "$version"
-test -n "$revision"
 # Distinct paths cover every relative import, including Shaka and language files.
 name="th-$(printf '%s' "$revision" | cut -c1-20)"
 mkdir "$name"

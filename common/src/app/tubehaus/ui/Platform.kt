@@ -27,6 +27,8 @@ interface Platform {
     val cacheDir: Path
     /** phones get the bottom bar and portrait layouts; desktops a wider grid */
     val touch: Boolean
+    /** Whether the current display can accommodate the remote-control interface. */
+    val canUseTvLayout: Boolean get() = true
     /** a TV (Android TV, Google TV): the remote moves a visible focus, and videos fill the screen */
     val tv: Boolean get() = false
     /** a device with little memory (small TV sticks): lighter pictures, fewer animations */

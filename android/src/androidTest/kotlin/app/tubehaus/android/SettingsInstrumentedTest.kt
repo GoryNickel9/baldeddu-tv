@@ -23,11 +23,66 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.tubehaus.ui.DeviceAliasEditor
 import app.tubehaus.ui.L
 import app.tubehaus.ui.Screen
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class SettingsInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Before fun prepareSettingsActivity() {
+        // The system notification prompt would cover the Compose activity on a fresh install.
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.uiAutomation.grantRuntimePermission(
+                instrumentation.targetContext.packageName, android.Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
+    }
+
+    @Test fun savedTvModeStillOpensTouchHomeOnPhone() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.tube
+        assumeTrue(app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN))
+        assumeTrue(app.resources.configuration.smallestScreenWidthDp in 1..599)
+        val state = app.state
+        val before = state.store.settings.value
+        val stack = state.stack.toList()
+        try {
+            instrumentation.runOnMainSync {
+                state.store.settings.update {
+                    it.copy(tvMode = 1, lang = "it", welcomed = true, noIntro = true, server = "",
+                        checkUpdates = false, homeOff = false)
+                }
+                state.go(Screen.Home)
+            }
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                fun assertTouchHome() {
+                    compose.onNode(hasText("Home") and isSelectable()).assertIsDisplayed().assertIsSelected()
+                    compose.onNode(hasText("Iscrizioni") and isSelectable()).assertIsDisplayed()
+                    compose.runOnIdle {
+                        check(app.platform.touch && !app.platform.tv)
+                        check(state.store.settings.value.tvMode == 1)
+                    }
+                }
+                assertTouchHome()
+                scenario.onActivity {
+                    it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                }
+                compose.waitUntil(timeoutMillis = 10_000) {
+                    app.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                }
+                assertTouchHome()
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                state.store.settings.update { before }
+                state.stack.clear()
+                state.stack.addAll(stack)
+            }
+        }
+    }
 
     @Test fun renameStatsDeviceAndResetName() {
         val saved = mutableListOf<String>()
@@ -171,7 +226,12 @@ class SettingsInstrumentedTest {
             category("Privacy").performScrollTo().performClick()
             compose.onNodeWithText("Erase everything").assertExists()
             category("TV mode").performScrollTo().performClick()
-            compose.onNodeWithText("Automatic").assertExists()
+            if (app.platform.canUseTvLayout) {
+                compose.onNodeWithText("Automatic").assertExists()
+            } else {
+                compose.onNodeWithText("This screen uses touch navigation even in landscape.").assertIsDisplayed()
+                compose.onNodeWithText("On").assertDoesNotExist()
+            }
             category("SponsorBlock").performScrollTo().performClick()
             compose.onNode(hasText("SponsorBlock") and isToggleable()).assertExists()
             compose.onNodeWithText("Show dislikes").assertDoesNotExist()

@@ -75,6 +75,31 @@ class TaxonomyTests(unittest.TestCase):
         self.assertEqual(choices["short"][1]["support"],1)
         self.assertEqual(choices["long"][1]["support"],5)
 
+    def test_catalog_replacement_with_same_timestamp_and_size(self):
+        self.enable()
+        s = self.s
+        # Reproduce inode reuse even on systems with finer timestamps.
+        stamp = s._tax_stamp
+        for label, inode in [("Sport", 1), ("Rugby", 2), ("Boxer", 1)]:
+            self.catalog["labels"]["c"] = label
+            s.jsave(str(self.path), self.catalog)
+            s._os.utime(self.path, (1700000000, 1700000000))
+            def identity(path):
+                return (1700000000, 0, inode, self.path.stat().st_size) if Path(path) == self.path else stamp(path)
+            with patch.object(s, "_tax_stamp", identity):
+                catalog = s._tax_catalog()
+                self.assertEqual(catalog["labels"]["c"], label)
+                self.assertIs(s._tax_catalog(), catalog)
+
+    def test_history_replacement_with_same_timestamp(self):
+        self.enable()
+        s = self.s
+        path = s._ytlib_file()
+        for rows, expected in [([{"id":"!" * 11}], False), ([{"id":"a" * 11}], True), ([], False)]:
+            s.jsave(path, {"hist":rows})
+            s._os.utime(path, (1700000000, 1700000000))
+            self.assertEqual(bool(s._tax_catalog()), expected)
+
     def test_history_required_before_migration_and_after_clear(self):
         self.enable()
         s = self.s

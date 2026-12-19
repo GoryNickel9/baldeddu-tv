@@ -347,7 +347,7 @@ data class Settings(
     val offlineDir: String = "",
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
     val audioDevice: String = "",
-    /** the TV layout and remote keys: Android 0 when the device is a TV, 1 always, 2 never; a computer only with 1 (#422) */
+    /** TV layout on eligible displays: Android 0 automatic, 1 on, 2 off. Desktop only with 1 (#422). */
     val tvMode: Int = 0,
     /** the video playing, in the list box beside the video: a plain highlight instead of the neon frame */
     val noNeon: Boolean = false,
