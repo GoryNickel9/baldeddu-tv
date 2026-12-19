@@ -14,6 +14,7 @@ import { $t, LANG, LOCALE, REGION } from "./i18n.js";
 import { recOn, recTick, recDoneOnHide } from "./homerec.js";
 import { videoAspect } from "./video-aspect.js";
 import { playingIndex, updateSavedList, savedListKey } from "./playlist-edit.js";
+import { fillDurations, playlistTime, videoSeconds } from "./playlist-duration.js";
 import { savedLists } from "./core.js";
 
 let stopWatchingList;
@@ -754,6 +755,25 @@ function syncPlayingList(list) {
   }
 }
 
+async function lookupDuration(id) {
+  // The preview endpoint reads video details without preparing playback or comments.
+  const opts = { ttl: 900000, quiet: true };
+  try {
+    const meta = await api("/api/p/yt/dameta?kind=frames&v=" + id, opts);
+    if (meta?.duration > 0) return { len: meta.duration };
+  } catch (e) {
+    if (e.status !== 502 && e.status !== 404) throw e;
+  }
+  const info = await api(`/api/v1/videos/${id}?fields=lengthSeconds,liveNow,isUpcoming&fast=1`, opts);
+  return normVideo(info);
+}
+
+function playlistLabel(v) {
+  if (v.live) return $t("실시간");
+  if (v.upcoming) return $t("예정");
+  return videoSeconds(v) ? fmtTime(v.len) : "--:--";
+}
+
 function renderPlaylistPanel(page, editing = false) {
   const box = $(".w-plpanel", page);
   if (!W.pl) { box.innerHTML = ""; return; }
@@ -762,18 +782,44 @@ function renderPlaylistPanel(page, editing = false) {
   const keep = was && (editing || box.dataset.ix === String(W.plIndex)) ? was.scrollTop : null;
   box.dataset.ix = W.plWait ? "" : W.plIndex;
   const cur = playingIndex(W);
+  const videos = p.videos.map(v => v.id === W.v?.id && (videoSeconds(W.v) || W.v.live) ? W.v : v);
+  let seconds = 0, missing = 0;
+  for (const v of videos) {
+    const len = videoSeconds(v);
+    if (len) seconds += len;
+    else missing++;
+  }
+  const more = p.next || p.cont || plTotal(p) > videos.length;
+  const total = () => playlistTime(seconds, missing || more);
   const key = savedListKey(p);
   const remove = key === "wl" ? $t("나중에 볼 동영상에서 삭제") : $t("재생목록에서 삭제");
   const loopOn = sessionStorage.getItem("yt.plloop") === p.id, shufOn = sessionStorage.getItem("yt.shuffle") === p.id;
   box.innerHTML = `<div class="plp${folded ? " folded" : ""}">
-    <div class="plp-h"><div><b dir="auto">${esc(p.title)}</b><div class="s">${esc(p.author || "")} - ${plPos(p)}</div></div>
+    <div class="plp-h"><div><b dir="auto">${esc(p.title)}</b><div class="s">${esc(p.author || "")} - ${plPos(p)} · <span class="plp-time">${$t("길이")} <bdi dir="ltr">${total()}</bdi></span></div></div>
       <div class="plp-btns"><button class="lp ${loopOn ? "on" : ""}" title="${$t("재생목록 반복")}">${icon("loop")}</button><button class="sf ${shufOn ? "on" : ""}" title="${$t("셔플")}">${icon("shuffle")}</button>
       <button class="cl" title="${$t("접기")}">${icon("expand")}</button></div></div>
-    <div class="plp-list">${p.videos.map((v, i) => `<div class="plp-row ${i === cur ? "cur" : ""}"><a class="plp-it ${i === cur ? "cur" : ""}" data-vid="${esc(v.id)}" data-da-length="${+v.len || 0}" data-da-channel="${esc(v.authorId || "")}" href="/watch?v=${esc(v.id)}&list=${encodeURIComponent(p.id)}&index=${i + 1}" data-nav>
-      <span class="ix">${i === cur ? icon("play") : i + 1}</span>${thumbSlot(thumb(v.id, "mqdefault"), v.len ? `<span class="dur">${fmtTime(v.len)}</span>` : "")}
-      <span class="tx"><span class="t" dir="auto">${esc(v.title)}</span><span class="s" dir="auto">${esc(v.author)}</span></span></a>
-      ${key ? `<button type="button" class="plp-remove" data-index="${i}" title="${esc(remove)}" aria-label="${esc(remove + " · " + v.title)}">${icon("trash")}</button>` : ""}</div>`).join("") || `<div class="plp-empty">${$t("재생목록에 동영상이 없어요")}</div>`}</div></div>`;
+    <div class="plp-list">${p.videos.map((v, i) => {
+      const label = esc(playlistLabel(videos[i]));
+      const badge = `<span class="dur${videos[i].live ? " live" : ""}">${label}</span>`;
+      return `<div class="plp-row ${i === cur ? "cur" : ""}"><a class="plp-it ${i === cur ? "cur" : ""}" data-vid="${esc(v.id)}" data-da-length="${videoSeconds(videos[i])}" data-da-channel="${esc(v.authorId || "")}" href="/watch?v=${esc(v.id)}&list=${encodeURIComponent(p.id)}&index=${i + 1}" data-nav>
+      <span class="ix">${i === cur ? icon("play") : i + 1}</span>${thumbSlot(thumb(v.id, "mqdefault"), badge)}
+      <span class="tx"><span class="t" dir="auto">${esc(v.title)}</span><span class="s"><bdi class="plp-inline">${label}</bdi><bdi>${esc(v.author)}</bdi></span></span></a>
+      ${key ? `<button type="button" class="plp-remove" data-index="${i}" title="${esc(remove)}" aria-label="${esc(remove + " · " + v.title)}">${icon("trash")}</button>` : ""}</div>`;
+    }).join("") || `<div class="plp-empty">${$t("재생목록에 동영상이 없어요")}</div>`}</div></div>`;
   const on = box.querySelector(".plp-row.cur");
+  if (missing) {
+    const time = box.querySelector(".plp-time bdi"), rows = box.querySelectorAll(".plp-it");
+    fillDurations(videos, lookupDuration, () => time.isConnected && W.pl === p, (indices, len) => {
+      for (const i of indices) {
+        videos[i].len = len;
+        rows[i].dataset.daLength = len;
+        for (const badge of rows[i].querySelectorAll(".dur, .plp-inline")) badge.textContent = fmtTime(len);
+      }
+      seconds += len * indices.length;
+      missing -= indices.length;
+      time.textContent = total();
+    });
+  }
   if (key) box.querySelector(".plp-list").onclick = async (e) => {
     const button = e.target.closest(".plp-remove");
     if (!button || button.disabled || W.pl !== p) return;

@@ -8,6 +8,7 @@ import { thumbSlot } from "./dearrow.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
 import { acceptsVideo, channelLists, recentSubscriptions } from "./content-options.js";
 import { playlistSync } from "./playlist-edit.js";
+import { videoSeconds } from "./playlist-duration.js";
 import { isVideoWatched, progressFraction, createPosStore } from "./watched.js";
 import { canContinueOnHome } from "./home-layout.js";
 
@@ -399,7 +400,11 @@ export function playlistCard(p) {
 // keep video objects where the card menu can find them
 export const known = new Map();
 export function remember(list) {
-  for (const v of list) if (v && v.id) known.set(v.id, v);
+  for (const v of list) if (v && v.id) {
+    // A library refresh may have less metadata than the player or the original card.
+    if (!v.live && !v.upcoming && !videoSeconds(v)) v.len = videoSeconds(known.get(v.id));
+    known.set(v.id, v);
+  }
   return list;
 }
 export const norm = (list) => remember((list || []).filter((x) => x && (x.type === undefined || x.type === "video" || x.type === "shortVideo" || x.videoId)).map(normVideo));

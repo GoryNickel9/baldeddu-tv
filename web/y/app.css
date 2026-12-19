@@ -348,6 +348,7 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .pn-h .tr-dl[hidden] { display: none; }
 .cthumb { flex: none; border-radius: 4px; }
 .plp-h .s { font-size: 12px; color: var(--fg2); margin-top: 4px; }
+.plp-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .plp-btns { display: flex; }
 .plp-btns button { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: var(--fg2); }
 .plp-btns button.on { color: var(--fg); background: var(--hover); border-radius: 50%; }
@@ -365,6 +366,8 @@ label.tr-lang { display: flex; align-items: center; gap: 8px; }
 .plp-it .ix { width: 24px; text-align: center; font-size: 12px; color: var(--fg2); flex: none; }
 .plp-it .ix .ic { width: 14px; height: 14px; }
 .plp-it .th { width: 100px; flex: none; }
+.plp-it .plp-inline { display: none; }
+.plp-it .th[hidden] ~ .tx .plp-inline { display: inline; margin-inline-end: 8px; }
 .plp-it .tx { min-width: 0; }
 .plp-it .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; font-weight: 500; line-height: 20px; }
 .plp-it .s { font-size: 12px; color: var(--fg2); }
