@@ -48,12 +48,15 @@ fun personLabel(app: AppState, entry: String): String {
 fun PersonSwitch(app: AppState, id: String?, cancel: () -> Unit, done: () -> Unit = {}) {
     if (id == null) return
     if (!app.store.hasPin(id) || id == app.store.people.value.current) {
-        androidx.compose.runtime.LaunchedEffect(id) { app.switchPerson(id); done() }
+        androidx.compose.runtime.LaunchedEffect(id) { if (app.switchPerson(id)) done() else cancel() }
         return
     }
     val who = app.store.people.value.names.firstOrNull { Store.personId(it) == id }?.let { personLabel(app, it) } ?: ""
     PinDialog(app, tr("PIN for {n}").replace("{n}", who), cancel) { pin ->
-        if (app.store.pinOk(id, pin)) { app.switchPerson(id); done(); true } else false
+        if (app.store.pinOk(id, pin)) {
+            if (app.switchPerson(id)) done() else cancel()
+            true
+        } else false
     }
 }
 
@@ -142,7 +145,7 @@ fun AddPersonDialog(app: AppState, close: () -> Unit) {
                 if (p.names.isEmpty()) app.store.people.update { it.copy(firstName = first.trim()) }
                 val id = app.store.addPerson(name.trim())
                 close()
-                app.switchPerson(id)
+                if (!app.switchPerson(id)) return@TextButton
                 app.toast(tr("Now using the app: {n}").replace("{n}", name.trim()))
             }) { Text(tr("Add")) }
         },

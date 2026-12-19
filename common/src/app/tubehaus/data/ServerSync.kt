@@ -11,16 +11,22 @@ import app.tubehaus.engine.str
 import app.tubehaus.engine.urlEncode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -28,6 +34,16 @@ import kotlinx.serialization.json.put
 import app.tubehaus.engine.Sys
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+
+/**
+ * Requests of [ServerSync.forThisPerson]: one that fails after the person changed ends like one that works (a
+ * CancellationException), so that nothing goes on from the failure with the next person's things.
+ */
+internal object PersonNet {
+    suspend fun get(url: String, headers: Map<String, String>) = still { Net.get(url, headers) }
+    suspend fun post(url: String, body: String, headers: Map<String, String>) = still { Net.post(url, body, headers) }
+    private suspend fun still(ask: suspend () -> String) = try { ask() } finally { currentCoroutineContext().ensureActive() }
+}
 
 /**
  * Optional: keeps the library in step with a TubeHaus server (the self-hosted web version), so
@@ -45,11 +61,31 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     /** when the server's library last arrived, epoch ms */
     val syncedAt = MutableStateFlow(0L)
 
-    private val mutex = Mutex()
+    private var mutex = Mutex()
     private val kick = Channel<Unit>(Channel.CONFLATED)
     private val preferences = Channel<Unit>(Channel.CONFLATED)
 
     val connected get() = normalize(store.settings.value.server) != null
+
+    private var person = Job()
+
+    /**
+     * [work] with the server for whoever uses the app now: it ends (a CancellationException) when someone else takes
+     * over ([personLeaves]). An answer still on its way then went into the next person's library, in place of theirs.
+     */
+    internal suspend fun <T> forThisPerson(work: suspend () -> T): T = coroutineScope {
+        val me = coroutineContext.job
+        val left = person.invokeOnCompletion { me.cancel() }
+        try { work() } finally { left.dispose() }
+    }
+
+    /** before another person's things come out ([Store.switchPerson]) */
+    fun personLeaves() {
+        person.cancel()
+        person = Job()
+        // (a request to a server that doesn't answer holds the old one for up to half a minute)
+        mutex = Mutex()
+    }
 
     init {
         store.onQueued = { kick.trySend(Unit) }
@@ -181,23 +217,25 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     }
 
     /** sends the changes that are waiting, then (if [pull]) takes the server's library */
-    suspend fun sync(pull: Boolean = true) = mutex.withLock {
+    suspend fun sync(pull: Boolean = true) = forThisPerson { mutex.withLock {
         val base = savedBase(store.settings.value) ?: return@withLock
         try {
             flush(base)
             if (pull) pull(base)
             problem.value = ""
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             problem.value = reason(e)
             throw e
         }
-    }
+    } }
 
     private suspend fun flush(base: String) {
         while (true) {
             val op = store.queue.value.firstOrNull() ?: return
             val answer = try {
-                Net.post("$base/api/p${op.path}", op.body.toString(), headers())
+                PersonNet.post("$base/api/p${op.path}", op.body.toString(), headers())
             } catch (e: HttpError) {
                 // the server refused this one change (a playlist deleted elsewhere, an old server without
                 // that endpoint): drop it rather than block everything after it; a login or server problem stops here
@@ -223,7 +261,9 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
      * updating local state and clearing queued watch ops for [v.id], preventing false success or sync
      * resurrection. Returns null on success, or an error code on failure.
      */
-    suspend fun setWatched(v: Video, watched: Boolean): String? {
+    suspend fun setWatched(v: Video, watched: Boolean): String? = forThisPerson { setWatchedNow(v, watched) }
+
+    private suspend fun setWatchedNow(v: Video, watched: Boolean): String? {
         if (!Watched.isValidVideoId(v.id)) return "badId"
         if (!connected || store.settings.value.profile.isNotEmpty()) {
             store.applyWatchedLocal(v, watched)
@@ -248,7 +288,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
                 if (watched) put("meta", metaJson)
             }
             try {
-                val answer = Net.post("$base/api/p/yt/watched", body.toString(), headers())
+                val answer = PersonNet.post("$base/api/p/yt/watched", body.toString(), headers())
                 val obj = runCatching { storeJson.parseToJsonElement(answer) as? JsonObject }.getOrNull()
                 if (obj == null || obj["watched"] != JsonPrimitive(watched)) {
                     problem.value = "notTubeHaus"
@@ -271,6 +311,8 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
                     return@withLock r
                 }
                 setWatchedLegacy(base, v, watched, posLen, metaJson)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val r = reason(e)
                 problem.value = r
@@ -297,7 +339,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             "/api/p/yt/hist/del" to buildJsonObject { put("id", v.id) }
         }
         return try {
-            val answer = Net.post("$base$endpoint", payload.toString(), headers())
+            val answer = PersonNet.post("$base$endpoint", payload.toString(), headers())
             val obj = runCatching { storeJson.parseToJsonElement(answer) as? JsonObject }.getOrNull()
             if (obj == null || obj["ok"] != JsonPrimitive(true)) {
                 problem.value = "notTubeHaus"
@@ -307,6 +349,8 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             store.applyWatchedLocal(v, watched, if (watched) posLen to posLen else null)
             problem.value = ""
             null
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val r = reason(e)
             problem.value = r
@@ -365,7 +409,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         val asOf = RecSync.answers()
         val person = store.people.value.current
         val auth = headers()
-        val text = Net.get("$base/api/p/yt/export?format=tubehaus", auth)
+        val text = PersonNet.get("$base/api/p/yt/export?format=tubehaus", auth)
         if (person != store.people.value.current || (base to auth) != endpoint()) return
         val lib = storeJson.decodeFromString(Library.serializer(), text)
         // a change made while it was on its way goes first; the next sync brings it back
@@ -382,7 +426,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
                     subs = keep(lib.subs, cur.subs) { it.isEmpty() })
             }
             store.lib.flushNow()
-            if (kept) runCatching { pushAll(base, store.settings.value) }
+            if (kept) try { pushAll(base, store.settings.value) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
         // this device's taste just went to the account: read it again at once, to take what the server made of it
         if (RecSync.pulled(store, base, headers(), RecSync.shorts(text), asOf)) return pull(base)
@@ -405,7 +449,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         val text = Transfer.exportFile(l, "tubehaus").second.decodeToString()
         val body = buildJsonObject { put("text", text) }
         try {
-            Net.post("$base/api/p/yt/import", body.toString(), headers(s))
+            PersonNet.post("$base/api/p/yt/import", body.toString(), headers(s))
         } catch (e: HttpError) {
             if (e.code != 400) throw e     // 400: nothing the server didn't have already
         }
@@ -415,13 +459,13 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     fun importedLocally() {
         if (!connected) return
         scope.launch {
-            runCatching {
+            runCatching { forThisPerson {
                 mutex.withLock {
                     val s = store.settings.value
                     savedBase(s)?.let { pushAll(it, s) }
                 }
                 sync()
-            }
+            } }
         }
     }
 
@@ -429,7 +473,10 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
      * Checks the server, merges this device's library into it, then takes the merged library.
      * Returns null when it worked, or a short reason: "address", "login", "public", "notTubeHaus", "cert", "network: <why>".
      */
-    suspend fun connect(address: String, user: String, pass: String, extra: String = store.settings.value.serverHeaders): String? {
+    suspend fun connect(address: String, user: String, pass: String, extra: String = store.settings.value.serverHeaders): String? =
+        forThisPerson { connectNow(address, user, pass, extra) }
+
+    private suspend fun connectNow(address: String, user: String, pass: String, extra: String): String? {
         val base = normalize(address) ?: return "address"
         // the certificates the user added vouch for this address from the first request on (not only once it is saved)
         Net.setCustomCerts(store.settings.value.serverCerts, base)
@@ -442,19 +489,21 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
      * there presses Allow, and this device gets a sign-in of its own. Ten minutes at most.
      */
     suspend fun connectInBrowser(address: String, name: String, extra: String = store.settings.value.serverHeaders,
-                                 show: (url: String, code: String) -> Unit): String? {
+                                 show: (url: String, code: String) -> Unit): String? = forThisPerson { inBrowserNow(address, name, extra, show) }
+
+    private suspend fun inBrowserNow(address: String, name: String, extra: String, show: (url: String, code: String) -> Unit): String? {
         val base = normalize(address) ?: return "address"
         Net.setCustomCerts(store.settings.value.serverCerts, base)
         val proxy = ServerVideo.parseHeaders(extra)
         val h = try {
-            storeJson.parseToJsonElement(Net.get("$base/api/p/health", proxy + mapOf("Accept" to "application/json"))) as JsonObject
+            storeJson.parseToJsonElement(PersonNet.get("$base/api/p/health", proxy + mapOf("Accept" to "application/json"))) as JsonObject
         } catch (e: Exception) {
             return reason(e)
         }
         if (h["ok"] != JsonPrimitive(true)) return "notTubeHaus"
         if (!h.at("app_sign_in").bool) return "noBrowserSignIn"
         val start = try {
-            storeJson.parseToJsonElement(Net.post("$base/api/p/auth/app/start", buildJsonObject { put("name", name) }.toString(),
+            storeJson.parseToJsonElement(PersonNet.post("$base/api/p/auth/app/start", buildJsonObject { put("name", name) }.toString(),
                 proxy + mapOf("Accept" to "application/json", "Content-Type" to "application/json"))) as JsonObject
         } catch (e: Exception) {
             return if (e is HttpError && e.code == 404) "noBrowserSignIn" else reason(e)
@@ -466,7 +515,9 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             while (t.isEmpty()) {
                 delay(2500)
                 val r = try {
-                    storeJson.parseToJsonElement(Net.get("$base/api/p/auth/app/poll?c=$code", proxy + mapOf("Accept" to "application/json"))) as JsonObject
+                    storeJson.parseToJsonElement(PersonNet.get("$base/api/p/auth/app/poll?c=$code", proxy + mapOf("Accept" to "application/json"))) as JsonObject
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     if (e is HttpError && e.code == 404) return@withTimeoutOrNull ""
                     continue
@@ -481,7 +532,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     private suspend fun connectAs(base: String, s: Settings): String? {
         val health = try {
-            Net.get("$base/api/p/health", headers(s))
+            PersonNet.get("$base/api/p/health", headers(s))
         } catch (e: Exception) {
             return reason(e)
         }
@@ -498,6 +549,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
                 // viewings) still goes, and its recommendation state stays; nothing of another server's or account's
                 val same = who != null && who == store.settings.value.recAccount && normalize(store.settings.value.server) == base
                 pushAll(base, s)
+                currentCoroutineContext().ensureActive()
                 store.queue.update { q -> if (same) q.filter { it.path.startsWith("/yt/rec") } else emptyList() }
                 store.settings.update { previous ->
                     val next = if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false,
@@ -518,7 +570,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
 
     /** the account [s] signs in to, as the server's /api/p/auth/me names it: "" on a server without accounts; null when it can't tell */
     private suspend fun account(base: String, s: Settings): String? = runCatching {
-        val o = storeJson.parseToJsonElement(Net.get("$base/api/p/auth/me", headers(s))) as JsonObject
+        val o = storeJson.parseToJsonElement(PersonNet.get("$base/api/p/auth/me", headers(s))) as JsonObject
         if (o["accounts"] == JsonPrimitive(false)) "" else (o["user"] as? JsonPrimitive)?.takeIf { it.isString }?.content
     }.getOrNull()
 

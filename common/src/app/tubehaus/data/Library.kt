@@ -343,7 +343,7 @@ data class Settings(
     val offlineH264: Boolean = false,
     /** downloads: the sound's quality in kbps, about (0 = the best there is) */
     val offlineAudioKbps: Int = 0,
-    /** desktop: where downloads are kept; "" = the app's own folder */
+    /** Legacy per-profile folder used to migrate downloads into the device's OfflineIndex. */
     val offlineDir: String = "",
     /** desktop: the sound output mpv plays to (a name from its list); "" = the system's default */
     val audioDevice: String = "",

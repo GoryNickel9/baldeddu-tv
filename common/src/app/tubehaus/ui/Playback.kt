@@ -385,7 +385,8 @@ class Playback(private val app: AppState) {
         openVideo(v, newQueue, startSec, title, before)
     }
 
-    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, title: String? = null, before: List<Video> = emptyList()) {
+    private fun openVideo(v: Video, newQueue: List<Video>, startSec: Long?, title: String? = null,
+                          before: List<Video> = emptyList(), autoplay: Boolean = true) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         finishCurrent()
@@ -490,7 +491,7 @@ class Playback(private val app: AppState) {
                     channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
-                start(s, resume)
+                start(s, resume, autoplay)
             } catch (e: YtError) {
                 Diag.note("open ${v.id}", "${e.kind}: ${e.message}")
                 errorAge = e.kind == YtError.Kind.AGE
@@ -610,7 +611,11 @@ class Playback(private val app: AppState) {
         YouTube.force = method
         Streams.clear()
         val v = video ?: return
-        open(v, queue, startSec = player.state.value.positionMs / 1000, keepList = true)
+        // A failed load can leave the previous video in the player. A null offset
+        // uses the current video's synced position, keeping the saved playlist.
+        val state = player.state.value.takeIf { it.videoId == v.id }
+        openVideo(v, queue, state?.positionMs?.coerceAtLeast(0)?.div(1000),
+            autoplay = state == null || state.playing || state.buffering)
     }
 
     private fun onEnded() {

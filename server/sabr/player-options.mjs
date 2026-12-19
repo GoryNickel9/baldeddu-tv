@@ -4,6 +4,11 @@ const HOUR = 3600_000;
 const WATCH_RETRY_MS = 30_000;
 const MAX_WATCH_FAILURES = 500;
 
+// Refused sessions may recover quickly. Successful stream URLs stay usable for hours.
+export function sessionFresh(session, now = Date.now()) {
+  return now - session.at < (session.failed ? 120_000 : 4 * HOUR);
+}
+
 export class MissingPlayerResponse extends Error {
   constructor(status) {
     super(`no player answer on the watch page (${status})`);
@@ -35,7 +40,7 @@ export function playerOptions({ warm, request, clock = Date.now }) {
     }
     return { ...counts, warmEnabled: preload, fastEnabled: rapid };
   }
-  async function prepare(vid, hl, gl, standard) {
+  async function prepare(vid, hl, gl, standard, rotated = false) {
     const config = metadata;
     if (rapid && config && config.until > clock()) {
       try {
@@ -51,7 +56,7 @@ export function playerOptions({ warm, request, clock = Date.now }) {
     // Audio and video can retry the same blocked page. Keep fast requests independent.
     const failure = watchFailures.get(vid);
     if (failure) {
-      if (clock() < failure.retryAt) throw failure.error;
+      if (!rotated && clock() < failure.retryAt) throw failure.error;
       watchFailures.delete(vid);
     }
     counts.standard++;

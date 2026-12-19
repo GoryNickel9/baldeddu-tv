@@ -1,6 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { playerOptions, fetchPlayer, MissingPlayerResponse } from "../server/sabr/player-options.mjs";
+import { playerOptions, fetchPlayer, MissingPlayerResponse, sessionFresh } from "../server/sabr/player-options.mjs";
+
+test("refusals expire after two minutes, usable sessions after four hours", () => {
+  for (const [failed, ttl] of [[true, 120_000], [false, 14_400_000]]) {
+    const session = { at: 123, failed };
+    assert.ok(sessionFresh(session, 123 + ttl - 1));
+    assert.equal(sessionFresh(session, 123 + ttl), false);
+  }
+});
+
+test("a confirmed rotation retries immediately and a second failure throttles tracks again", async () => {
+  let now = 0, calls = 0;
+  const o = playerOptions({ clock: () => now });
+  const run = rotated => o.prepare("id", "it", "IT", () => {
+    calls++;
+    throw new MissingPlayerResponse(429);
+  }, rotated);
+  await assert.rejects(run(false), /429/);
+  now = 100;
+  await assert.rejects(run(true), /429/);
+  assert.equal(calls, 2);
+  now = 30_000;
+  await assert.rejects(run(false), /429/);
+  assert.equal(calls, 2);
+  assert.equal(await o.prepare("id", "it", "IT", () => "ready", true), "ready");
+});
 
 const html = JSON.stringify({ PLAYER_JS_URL: "/player.js", STS: 45, INNERTUBE_CLIENT_VERSION: "1.0" });
 const fastResult = { formats: new Map([["140", {}]]) };

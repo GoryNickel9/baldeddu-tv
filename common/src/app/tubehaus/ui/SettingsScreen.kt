@@ -4,6 +4,7 @@ import app.tubehaus.data.AppTheme
 import app.tubehaus.data.Store
 import app.tubehaus.engine.SponsorBlock
 import app.tubehaus.engine.Sys
+import app.tubehaus.engine.YouTube
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -775,6 +776,11 @@ private fun SettingsRows(
             r.row("player", tr("Your benefits") + " premium jump ahead smart downloads lock") {
                 SItem(tr("Your benefits"), tr("No ads, background play, downloads and more")) { app.go(Screen.Perks) }
             }
+        }
+        // here too, not only in the player's menu: a method that can't play leaves no player to open that menu from (#563)
+        if (YouTube.methods.isNotEmpty()) r.row("quality", tr("Playback method") + " client auto server tv sabr") {
+            val opts = listOf("" to tr("Auto")) + YouTube.methods.map { it to methodName(it) }
+            Choice(tr("Playback method"), methodName(s.playMethod), opts) { c -> if (c != s.playMethod) app.playback.playWith(c) }
         }
         if (app.platform.player.canSound) {
             r.row(if (android) "sound" else "player", tr("Equalizer & effects") + " equalizer eq bass sound night stereo balance") {

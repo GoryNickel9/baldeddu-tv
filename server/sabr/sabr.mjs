@@ -23,7 +23,7 @@
 import { USER_AGENT, SabrStream, buildSabrFormat } from "./vendor.mjs";
 import { makeJsdomMinter } from "./botguard.mjs";
 import vm from "node:vm";
-import { playerOptions, fetchPlayer, MissingPlayerResponse } from "./player-options.mjs";
+import { playerOptions, fetchPlayer, MissingPlayerResponse, sessionFresh } from "./player-options.mjs";
 
 const PORT = +(Deno.env.get("HT_SABR_PORT") || 3033);
 const DIR = (Deno.env.get("HT_SABR_DIR") || "/tmp/tubehaus-sabr").replace(/\/+$/, "");
@@ -32,7 +32,6 @@ const DISK_MAX = +(Deno.env.get("HT_SABR_DISK_MB") || 3000) * 1e6;
 const AHEAD = 24e6;                 // read at most this far past what a player has asked for (it may never want the rest)
 const NEAR = 6e6;                   // a byte this close ahead of where a fetch is will come from it: no new fetch
 const IDLE_MS = 20 * 60e3;          // a format not asked for in 20 minutes is deleted
-const SESSION_MS = 4 * 3600e3;      // the watch page's answer is used for 4 hours (YouTube gives 6)
 const UA = USER_AGENT;
 const log = (...a) => console.log("[sabr]", ...a);
 await Deno.mkdir(DIR, { recursive: true });
@@ -214,9 +213,9 @@ const options = playerOptions({
     return { at: Date.now(), d, sabrUrl, ustreamer, ver: config.ver, formats };
   },
 });
-async function prepare(vid, hl = "en", gl = "US") {
+async function prepare(vid, hl = "en", gl = "US", rotated = false) {
   const s = sessions.get(vid);
-  if (s && Date.now() - s.at < SESSION_MS) return s;
+  if (s && sessionFresh(s)) return s;
   if (preparing.has(vid)) return preparing.get(vid);
   const p = options.prepare(vid, hl, gl, async learn => {
     const t = Date.now();
@@ -237,7 +236,7 @@ async function prepare(vid, hl = "en", gl = "US") {
     for (const f of sd.adaptiveFormats || []) out.formats.set(fkey(f), f);
     log("video", vid, "SABR ready,", out.formats.size, "formats", Date.now() - t, "ms");
     return out;
-  });
+  }, rotated);
   preparing.set(vid, p);
   try {
     const s2 = await p;
@@ -609,7 +608,7 @@ async function sweep() {
       await Deno.remove(t.path).catch(() => {});
     }
   }
-  for (const [k, s] of sessions) if (now - s.at > SESSION_MS) sessions.delete(k);
+  for (const [k, s] of sessions) if (!sessionFresh(s, now)) sessions.delete(k);
 }
 setInterval(() => sweep().catch(() => {}), 60e3);
 
@@ -908,7 +907,8 @@ Deno.serve({ hostname: "127.0.0.1", port: PORT, onListen: () => { log("listening
     if (url.pathname === "/prepare") {
       const vid = url.searchParams.get("v") || "";
       if (!/^[\w-]{11}$/.test(vid)) return new Response("bad id", { status: 400 });
-      const s = await prepare(vid, url.searchParams.get("hl") || "en", url.searchParams.get("gl") || "US");
+      const s = await prepare(vid, url.searchParams.get("hl") || "en", url.searchParams.get("gl") || "US",
+        url.searchParams.get("rotated") === "1");
       if (s.failed) return Response.json({ playabilityStatus: s.d.playabilityStatus || { status: "ERROR" } });
       return Response.json(await answer(vid, s));
     }

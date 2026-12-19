@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import platform
+import random
 import re
 import shutil
 import tempfile
@@ -142,6 +143,19 @@ class TreeWalks(unittest.TestCase):
 
 
 class AgeGateAndSabrFallback(unittest.TestCase):
+    def test_sabr_retry_requires_successful_rotation_and_only_retries_once(self):
+        for rotated in (False, True):
+            with self.subTest(rotated=rotated), patch.dict(ts._sabr, ok=True), \
+                    patch.object(ts, "SABR", "1"), patch.object(ts, "warp_sorry", return_value=True), \
+                    patch.object(ts, "warp_rotate", return_value=rotated) as rotate, \
+                    patch.object(ts, "sabr_get", side_effect=urllib.error.HTTPError("", 502, "", {}, None)) as get:
+                self.assertIsNone(ts.eng_sabr("abcdefghijk", "it", "IT"))
+                rotate.assert_called_once()
+                self.assertEqual(get.call_count, 2 if rotated else 1)
+                self.assertNotIn("rotated", get.call_args_list[0].args[0])
+                if rotated:
+                    self.assertIn("rotated=1", get.call_args_list[1].args[0])
+
     def test_age_gate_matches_the_word_only(self):
         self.assertTrue(ts.age_gated("Sign in to confirm your age"))
         self.assertTrue(ts.age_gated("This video is age-restricted"))
@@ -957,6 +971,16 @@ class WatchedState(unittest.TestCase):
             t.join(5)
 
 class ShortsRecommender(unittest.TestCase):
+    def test_discovery_slot_respects_swipes_and_explicit_blocks(self):
+        items = [dict(id=str(i)*11, authorId="channel"+str(i), src="sub", title="test") for i in range(4)]
+        items.append(dict(id="x"*11, authorId="avoid", src="pop", title="test"))
+        for score, blocked, expected in [(-4, [], False), (-3, [], False), (-2, [], True), (0, ["avoid"], False)]:
+            with self.subTest(score=score, blocked=blocked):
+                result = ts.shorts_rank(dict(ch={"avoid": score}, kw={}, seen={}), items, 5,
+                                        rnd=random.Random(42), blocked=blocked)
+                self.assertEqual("avoid" in [v["authorId"] for v in result], expected)
+                self.assertEqual(len(result), 4 + int(expected))
+
     CAT, DOG = "UC" + "c" * 22, "UC" + "d" * 22
 
     def setUp(self):

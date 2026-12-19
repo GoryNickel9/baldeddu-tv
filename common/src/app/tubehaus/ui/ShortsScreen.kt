@@ -140,6 +140,7 @@ fun ShortsScreen(app: AppState) {
     val preloads = remember { mutableMapOf<String, (Boolean) -> Unit>() }
     var current by remember { mutableStateOf<Video?>(null) }
     var watchStart by remember { mutableStateOf(0L) }
+    val person = remember { app.store.people.value.current }
 
     /** one fetch per Short, shared by whoever asks first */
     suspend fun streamOf(id: String): Stream {
@@ -161,6 +162,8 @@ fun ShortsScreen(app: AppState) {
     }
 
     fun learnFrom(v: Video) {
+        // the page closes because someone else was picked: what played isn't what they like
+        if (app.store.people.value.current != person) return
         val s = streams[v.id] ?: return
         val st = player.state.value
         if (st.videoId != v.id) return

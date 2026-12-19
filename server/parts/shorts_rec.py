@@ -530,6 +530,8 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
     if "_personal" in d:
         return _personal_shorts(d, ranked, n, rnd)
     out, per_ch = [], {}
+    # Apply the same swipe threshold before drawing the fourth (discovery) slot.
+    ranked = [(s, v) for s, v in ranked if d["ch"].get(v.get("authorId"), 0) > -3]
     explore = [v for s, v in ranked if v.get("src") == "pop"]
     rnd.shuffle(explore)
     for s, v in ranked:
@@ -544,8 +546,6 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
                     break
         ch = v["authorId"] or v["id"]                 # YouTube's next Shorts come without their channel
         if v["id"] in {x["id"] for x in out} or per_ch.get(ch, 0) >= 2:
-            continue
-        if d["ch"].get(v["authorId"], 0) <= -3:      # channels you keep swiping away
             continue
         out.append(dict(v, why=v.get("src")))
         per_ch[ch] = per_ch.get(ch, 0) + 1
