@@ -122,6 +122,10 @@ data class People(
 private fun now() = Sys.nowMs() / 1000
 private val WATCH_QUEUE_PATHS = setOf("/yt/pos", "/yt/watched", "/yt/hist/del")
 
+// Keep in step with web/y/watched.js. Playback resumes independently of the Home card cutoff.
+internal fun resumeSecond(seconds: Long, length: Long): Long? =
+    seconds.takeIf { it in 10L..Long.MAX_VALUE / 1000 && length >= 0 && (length == 0L || it <= length - 15) }
+
 /** A change the TubeHaus server (ServerSync) hasn't taken yet: its endpoint and body; a newer one with the same [key] replaces it. */
 @Serializable
 data class SyncOp(val path: String, val body: JsonObject, val key: String = "")
@@ -374,11 +378,12 @@ class Store(dir: Path) {
         if (changed) queue.flushNow()
     }
 
+    internal fun pendingPosition(id: String) = queue.value.any { op ->
+        op.path in WATCH_QUEUE_PATHS && (op.body["id"].str == id || op.body["all"] == kotlinx.serialization.json.JsonPrimitive(true))
+    }
+
     fun position(id: String): Long? = lib.value.pos[id]?.let { p ->
-        val t = p.getOrNull(0) ?: 0
-        val len = p.getOrNull(1) ?: 0
-        // finished (or nearly) means start again from the beginning
-        if (t < 10 || (len > 0 && t > len - 15)) null else t
+        resumeSecond(p.getOrNull(0) ?: 0, p.getOrNull(1) ?: 0)
     }
 
     fun removeFromHistory(id: String) {

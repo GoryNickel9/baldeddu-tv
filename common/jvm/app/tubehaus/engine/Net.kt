@@ -153,12 +153,14 @@ object Net {
 
     private val JSON = "application/json".toMediaType()
 
-    suspend fun get(url: String, headers: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {
+    suspend fun get(url: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 0): String = withContext(Dispatchers.IO) {
         // a file saved with a download (its captions)
         if (url.startsWith("file:")) return@withContext java.io.File(java.net.URI(url)).readText()
         val b = Request.Builder().url(url)
         headers.forEach { (k, v) -> b.header(k, v) }
-        client.newCall(b.build()).execute().use { r ->
+        val call = client.newCall(b.build())
+        if (timeoutMs > 0) call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
+        call.execute().use { r ->
             val body = r.body?.string() ?: ""
             if (!r.isSuccessful) throw HttpError(r.code, "HTTP ${r.code}")
             body

@@ -688,6 +688,35 @@ class Library(unittest.TestCase):
         ts.ytlib_post("/api/p/yt/block", {"id": cid, "on": False})
         self.assertEqual(ts.ytlib_get()["blocked"], {})
 
+    def test_open_playlist_revision_tracks_membership_order_and_title(self):
+        pid = ts.ytlib_post("/yt/pl/new", {"title": "Mix"})[1]["id"]
+        for key in ["wl", "likes", pid]:
+            def read(revision="0"):
+                return ts.ytlib_query("/yt/pl", {"id": key, "revision": revision})
+
+            initial = read()
+            self.assertEqual(initial["items"], [])
+            for vid in ["aaaaaaaaaaa", "bbbbbbbbbbb"]:
+                ts.ytlib_post("/yt/list", {"list": key, "on": True, "video": {"id": vid}})
+            new = read(initial["revision"])
+            self.assertEqual(len(new["items"]), 2)
+            self.assertEqual(read(new["revision"]), {"revision": new["revision"], "unchanged": True})
+            vid = new["items"][0 if key == pid else 1]["id"]
+            ts.ytlib_post("/yt/list", {"list": key, "on": True, "video": {"id": vid}})
+            moved = read(new["revision"])
+            self.assertEqual(moved["items"], new["items"][::-1])
+            ts.ytlib_post("/yt/list", {"list": key, "on": False, "video": {"id": vid}})
+            removed = read(moved["revision"])
+            self.assertEqual(len(removed["items"]), 1)
+            if key == pid:
+                ts.ytlib_post("/yt/pl/rename", {"id": pid, "title": "New"})
+                self.assertEqual(read(removed["revision"])["title"], "New")
+                self.assertNotIn("revision", ts.ytlib_query("/yt/pl", {"id": key}))
+                ts.ytlib_post("/yt/pl/del", {"id": pid})
+                self.assertTrue(read()["deleted"])
+                self.assertIn("error", ts.ytlib_query("/yt/pl", {"id": key}))
+        self.assertIn("error", ts.ytlib_query("/yt/pl", {"id": "hist", "revision": "0"}))
+
     def test_app_playlists_keep_their_id_and_reorder(self):
         pid = "HP" + "1" * 16
         code, r = ts.ytlib_post("/api/p/yt/pl/new", {"title": "Mix", "id": pid, "video": {"id": "aaaaaaaaaaa"}})

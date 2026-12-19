@@ -13,6 +13,9 @@ import queue
 PULL_KEEP = 60        # segments kept per variant (~1 min, ~40 MB at 1080p)
 PULL_WORKERS = 4
 PULL_IDLE = 30        # stop pulling a variant this long after the player last asked
+DVR_PENDING = PULL_WORKERS - 1   # keep a worker available for the live edge
+DVR_KEEP = 8                     # a small separate cache, not the whole hour of history
+PULL_URGENT, PULL_DVR, PULL_EDGE = range(3)
 
 
 class GVPool:
@@ -94,6 +97,7 @@ class LivePull:
         self.vid, self.itag = vid, itag
         self.cond = threading.Condition()
         self.segs = {}            # sq -> (content type, bytes)
+        self.dvr, self.dvr_pending = {}, set()
         self.inflight = set()     # queued or being fetched
         self.fetching = set()     # being fetched right now
         self.urgent = set()       # re-queued at the front because the player is waiting
@@ -148,7 +152,7 @@ class LivePull:
                     for sq in range(start, last + 1):
                         if sq not in self.segs and sq not in self.inflight:
                             self.inflight.add(sq)
-                            self.q.put((1, sq))
+                            self.q.put((PULL_EDGE, sq))
                     self.queued = max(self.queued, last)
                     for old in [k for k in self.segs if k < last - PULL_KEEP]:
                         del self.segs[old]
@@ -177,9 +181,12 @@ class LivePull:
     # -- segment fetchers
     def worker(self):
         while True:
-            _, sq = self.q.get()
+            priority, sq = self.q.get()
             if sq < 0:
                 return
+            if priority == PULL_DVR:
+                self._fetch_dvr(sq)
+                continue
             with self.cond:
                 if sq in self.segs or sq in self.fetching:
                     continue                                # duplicate of an urgent re-queue
@@ -217,6 +224,45 @@ class LivePull:
                 else:
                     self.stats["fail"] += 1
                 self.cond.notify_all()
+
+    def _fetch_dvr(self, sq):
+        # A miss falls back to the handler's existing refresh/retry path. Don't
+        # tie up the live workers retrying segments after a seek.
+        with self.cond:
+            tmpl, last = self.tmpl, self.last
+        got = None
+        try:
+            st, ctype, body = GV_POOL.get(tmpl.replace("/sq/%d/" % last, "/sq/%d/" % sq, 1), timeout=5)
+            if st == 200 and body:
+                got = (ctype or "video/mp2t", body)
+        except (OSError, http.client.HTTPException):
+            self.stats["retry"] += 1
+        finally:
+            with self.cond:
+                self.dvr_pending.discard(sq)
+                if got:
+                    self.dvr[sq] = got
+                    if len(self.dvr) > DVR_KEEP:
+                        del self.dvr[next(iter(self.dvr))]
+                self.cond.notify_all()
+
+    def _dvr_segment(self, sq, timeout):
+        # Called under self.cond. A 1 s segment lasts only 667 ms at 1.5x.
+        # Reuse connections and overlap the next requests even for a serial
+        # HLS client. Bound both queued work and memory across viewers/seeks.
+        # live_back_lines uses at least half a second per advertised segment.
+        if not self.tmpl or LIVE_BACK <= 0 or sq < max(0, self.last - LIVE_WINDOW - 2 * LIVE_BACK):
+            return None
+        for n in range(sq, min(sq + DVR_PENDING, self.last - PULL_KEEP)):
+            if len(self.dvr_pending) >= DVR_PENDING:
+                break
+            if n not in self.dvr and n not in self.dvr_pending:
+                self.dvr_pending.add(n)
+                self.q.put((PULL_DVR, n))
+        self.cond.wait_for(lambda: sq not in self.dvr_pending, timeout=min(timeout, 5))
+        got = self.dvr.get(sq)
+        self.stats["hit" if got else "miss"] += 1
+        return got
 
     # -- what the HTTP handler calls
     def playlist(self):
@@ -268,6 +314,8 @@ class LivePull:
         self.used = time.time()
         deadline = time.time() + timeout
         with self.cond:
+            if sq < self.last - PULL_KEEP:
+                return self._dvr_segment(sq, timeout)
             while True:
                 if sq in self.segs:
                     self.stats["hit"] += 1
@@ -277,7 +325,7 @@ class LivePull:
                 if 0 <= sq <= self.last and sq not in self.fetching and sq not in self.urgent:
                     self.inflight.add(sq)
                     self.urgent.add(sq)
-                    self.q.put((0, sq))                     # the player is waiting: jump the queue
+                    self.q.put((PULL_URGENT, sq))           # the player is waiting: jump the queue
                 left = deadline - time.time()
                 if left <= 0:
                     break

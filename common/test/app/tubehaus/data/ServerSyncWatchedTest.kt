@@ -195,6 +195,11 @@ class ServerSyncWatchedTest {
                         send(out, 200, """{"ok":true,"watched":false,"pos":null}""")
                     }
                 }
+                path == "/api/p/yt/pos" && method == "GET" -> {
+                    val id = rawQuery.removePrefix("ids=")
+                    val row = pos[id]
+                    send(out, 200, if (row == null) "{}" else """{"$id":[${row[0]},${row[1]}]}""")
+                }
                 path == "/api/p/yt/pos" -> {
                     overrideLegacyStatus?.let { code ->
                         send(out, code, """{"error":"legacy err"}""")
@@ -259,6 +264,36 @@ class ServerSyncWatchedTest {
             Net.setCustomCerts(emptyList(), "")
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun resumeReadsLatestPositionWithoutAnExportAndHonorsClears() = withSyncEnv { srv, store, sync, _ ->
+        val id = "partialvid1"
+        store.lib.update { it.copy(pos = mapOf(id to listOf(55L, 600L, 1L))) }
+        srv.pos[id] = listOf(245, 600, 2)
+        assertEquals(245L, sync.playbackPosition(id))
+        assertEquals("/api/p/yt/pos?ids=$id", srv.requests.single().second)
+        srv.pos[id] = listOf(36, 600, 3) // The other device rewound.
+        assertEquals(36L, sync.playbackPosition(id))
+        srv.pos[id] = listOf(598, 600, 4)
+        assertNull(sync.playbackPosition(id))
+        srv.pos.clear()
+        assertNull(sync.playbackPosition(id))
+        store.settings.update { it.copy(serverToken = "expired") }
+        assertEquals(55L, sync.playbackPosition(id))
+    }
+
+    @Test
+    fun resumePreservesPendingWritesAndPrivateProfiles() = withSyncEnv { srv, store, sync, _ ->
+        val video = Video("partialvid1", "Film")
+        store.savePosition(video, 75, 600)
+        assertEquals(75L, sync.playbackPosition(video.id))
+        store.queue.update { emptyList() }
+        store.settings.update { it.copy(profile = "private") }
+        assertEquals(75L, sync.playbackPosition(video.id))
+        store.settings.update { it.copy(profile = "", resumePlayback = false) }
+        assertNull(sync.playbackPosition(video.id))
+        assertTrue(srv.requests.isEmpty())
     }
 
     @Test

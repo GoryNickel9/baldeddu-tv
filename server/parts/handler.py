@@ -1166,7 +1166,9 @@ class H(BaseHTTPRequestHandler):
                     u = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode()
                 if not re.match(r"^https://[\w.-]+\.googlevideo\.com/videoplayback/", u):
                     return self.send(400, {"error": "bad url"})
-                mk = re.search(r"/id/([\w-]{11})[^/]*/itag/(\d+)/.*?/sq/(\d+)/", u)
+                # The short DVR route already identifies the puller. The
+                # upstream template need not encode id and itag in this order.
+                mk = mq or re.search(r"/id/([\w-]{11})[^/]*/itag/(\d+)/.*?/sq/(\d+)/", u)
                 pl = live_pull(mk.group(1), mk.group(2), create=False) if mk else None
                 got = pl.segment(int(mk.group(3))) if pl else None
                 if got:

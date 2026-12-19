@@ -52,6 +52,12 @@ data class Library(
     val groups: List<SubGroup> = emptyList(),
 )
 
+internal fun Library.savedList(key: String): PlaylistData? = when (key) {
+    "wl" -> PlaylistData("", wl)
+    "likes" -> PlaylistData("", likes)
+    else -> playlists[key]
+}
+
 @Serializable
 data class FormatScores(
     val ch: Map<String, Double> = emptyMap(),

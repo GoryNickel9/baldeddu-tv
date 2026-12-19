@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import {
   WATCHED_RATIO,
+  resumeSecond,
   unseenHomeItems,
   nextRelated,
   takeRelated,
@@ -13,6 +14,17 @@ import {
   createPosStore,
 } from "../web/y/watched.js";
 import { libGet, libQuery, libPost, libAll, libMerge } from "../web/y/locallib.js";
+
+{
+  assert.equal(resumeSecond([9, 600]), 0);
+  assert.equal(resumeSecond([10, 600]), 10);
+  assert.equal(resumeSecond([585, 600]), 585);
+  assert.equal(resumeSecond([586, 600]), 0);
+  assert.equal(resumeSecond([55, 0], 60), 0);
+  assert.equal(resumeSecond([120, 0]), 120);
+  assert.equal(resumeSecond(null), 0);
+  assert.equal(resumeSecond([Infinity, 0]), 0);
+}
 
 {
   const shown = new Set();

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
 import app.tubehaus.engine.Video
+import app.tubehaus.ui.Screen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -94,6 +95,7 @@ class UploadAlertsInstrumentedTest {
             save.send()
             expectCount(1)
             assertEquals(ids.first(), alerts().single().tag)
+            instrumentation.runOnMainSync { assertEquals(Screen.Local("wl"), ctx.tube.state.current) }
             assertEquals(listOf(live.id), store.lib.value.wl.filter { it.id == first.id || it.id == live.id }.map { it.id })
         } finally {
             ids.forEach { nm.cancel(it, UploadAlerts.NOTIFY_ID) }

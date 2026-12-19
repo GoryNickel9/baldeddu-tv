@@ -6,14 +6,17 @@ import { thumbSlot } from "./dearrow.js";
 // Watch page, Shorts, mini player
 import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
 import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
-import { WATCHED_RATIO, nextRelated, MAX_RELATED_VIDEOS, takeRelated } from "./watched.js";
+import { WATCHED_RATIO, nextRelated, MAX_RELATED_VIDEOS, takeRelated, resumeSecond } from "./watched.js";
 import { loadPlaylist, plFill, plTotal, unseenFilter } from "./pages.js";
 import { capText, TV_DEVICE } from "./player.js";
 import { ShortPreloads, ShortLookahead, MAX_SHORTS_AHEAD } from "./shorts-preload.js";
 import { $t, LANG, LOCALE, REGION } from "./i18n.js";
 import { recOn, recTick, recDoneOnHide } from "./homerec.js";
 import { videoAspect } from "./video-aspect.js";
-import { playingIndex, removeSavedRow, savedListKey } from "./playlist-edit.js";
+import { playingIndex, updateSavedList, savedListKey } from "./playlist-edit.js";
+import { savedLists } from "./core.js";
+
+let stopWatchingList;
 
 const W = {
   id: null, info: null, v: null,        // now playing
@@ -23,6 +26,7 @@ const W = {
   related: [],
   relSeq: 0,
   sentMeta: false,
+  lastSentSecond: null,
   lastSave: 0,
   unwatchedAt: null,
   watchedLocked: false, shortReady: false,
@@ -67,14 +71,19 @@ function saveProgress(force) {
   }
   W.lastSave = now;
   if (t < 3 && !W.sentMeta && !complete) return;
+  // A paused tab closing later must not rewind the device that has taken over.
+  if (W.sentMeta && W.lastSentSecond === t) return;
+  W.lastSentSecond = t;
   if (complete) W.watchedLocked = true;
   setPosCache(W.id, t, len);
   const body = { id: W.id, t, len };
   if (!W.sentMeta) { body.meta = metaOf(W.v); W.sentMeta = true; }
   const data = JSON.stringify(body);
   if (PUBLIC) return lib("pos", { method: "POST", body }).catch(() => { });   // public instance: saved in this browser
-  if (force === "beacon" && navigator.sendBeacon) navigator.sendBeacon("/api/p/yt/pos", new Blob([data], { type: "application/json" }));
-  else fetch("/api/p/yt/pos", { method: "POST", headers: { "Content-Type": "application/json" }, body: data, credentials: "same-origin", keepalive: true }).catch(() => { });
+  if (force === "beacon" && navigator.sendBeacon?.("/api/p/yt/pos", new Blob([data], { type: "application/json" }))) return;
+  const retry = () => { if (W.id === body.id && W.lastSentSecond === t) W.sentMeta = false; };
+  fetch("/api/p/yt/pos", { method: "POST", headers: { "Content-Type": "application/json" }, body: data, credentials: "same-origin", keepalive: true })
+    .then(r => { if (!r.ok) retry(); }, retry);
 }
 addEventListener("pagehide", () => saveProgress("beacon"));
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveProgress("beacon"); });
@@ -248,6 +257,7 @@ export function expandMini() {
   navigate(`/watch?v=${W.id}${plq}`);
 }
 export function stopPlayer() {
+  stopWatchingList?.();
   saveProgress(true);
   flushRecSig();
   player.stop();
@@ -285,6 +295,7 @@ function layoutWatch() {
 addEventListener("resize", () => { if (state.route === "watch") layoutWatch(); });
 
 export async function watch(page, m, alive) {
+  stopWatchingList?.();
   const requestedAt = performance.now();
   const sp = new URLSearchParams(location.search);
   const id = sp.get("v");
@@ -385,7 +396,11 @@ export async function watch(page, m, alive) {
   if (!same || W.plEnded !== id) W.plEnded = null;   // the same one again (the mini player opened): its end still counts
   queue.started(W.v, listId === "QUEUE");
   if (listId) {
-    try { W.pl = await loadPlaylist(listId, seed); } catch { }
+    try {
+      const loaded = await loadPlaylist(listId, seed);
+      if (!alive()) return;
+      W.pl = loaded;
+    } catch { }
     if (W.pl) {
       const pl = W.pl;
       let shown = pl.videos.length;
@@ -399,6 +414,10 @@ export async function watch(page, m, alive) {
       // no "next" or "previous"; then they and the panel follow, in the mini player too
       // not found yet, or the link's place not loaded yet (the video may be there again, further in)
       W.plWait = (place() < 0 || index >= pl.videos.length) && !!pl.more;
+      const key = savedListKey(pl);
+      if (key) stopWatchingList = savedLists.observe(key, change => {
+        if (W.pl === pl && updateSavedList(pl, change, W)) syncPlayingList(key);
+      });
       W.plLink = index;
       const seq = W.plSeq;
       placeInList(pl, id, index, () => {
@@ -428,13 +447,13 @@ export async function watch(page, m, alive) {
   // start position: ?t= > resume point > beginning
   if (!same) {
     let start = tParam;
-    if (start == null && settings.resume && !info.liveNow) {
+    if (start == null && (settings.resume || sp.get("resume") === "1") && !info.liveNow) {
       const tok = posToken(id);
       try {
         const p = (await lib("pos?ids=" + id, { quiet: true }))[id];
         applyPosFetched(id, p || null, tok);
-        if (p && p[0] > 10 && p[0] < (p[1] || info.lengthSeconds) - 20) start = p[0];
       } catch { }
+      start = resumeSecond(getPos(id), info.lengthSeconds);
     }
     if (!alive()) return;
     player.next = nextItem()?.v || null;
@@ -716,10 +735,9 @@ async function placeInList(pl, id, index, step = () => { }) {
   await plFill(pl, (at >= 0 ? at : index) + 6);
   step();
 }
-// A successful write from the panel, Save dialog or video menu updates the same playing list.
-addEventListener("playlistremove", ({ detail: { list, id } }) => {
-  if (!removeSavedRow(W, list, id)) return;
-  if (list === "likes" && W.id === id && W.vote === "likes") { W.vote = ""; showVote(); }
+// Both local edits and edits on another device update navigation without reloading playback.
+function syncPlayingList(list) {
+  if (list === "likes") { W.vote = libVote(W.id); showVote(); }
   player.next = nextItem()?.v || null;
   player.hasPrev = !!prevItem();
   player.setIcons();
@@ -732,9 +750,9 @@ addEventListener("playlistremove", ({ detail: { list, id } }) => {
   if (url.searchParams.get("v") === W.id && url.searchParams.get("list") === W.pl.id) {
     url.searchParams.set("index", W.plIndex + 1);
     history.replaceState(history.state, "", url);
-    if ($(".w-plpanel")) renderPlaylistPanel(document, true);
+    if ($(".w-plpanel") && !document.documentElement.classList.contains("tv")) renderPlaylistPanel(document, true);
   }
-});
+}
 
 function renderPlaylistPanel(page, editing = false) {
   const box = $(".w-plpanel", page);
@@ -1083,6 +1101,7 @@ function shortAudioPicker(media, current, warm) {
 }
 
 export async function shorts(page, m, alive) {
+  stopWatchingList?.();
   const first = m[1];
   if (player.mode === "mini" || (player.info && state.route !== "watch")) stopPlayer();
   page.innerHTML = `<div class="shorts-view"><div class="sv-scroll"></div>

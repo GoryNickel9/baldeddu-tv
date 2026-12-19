@@ -7,6 +7,11 @@ export function startRate(def) {
   return rate(def) || 1;
 }
 
+// Keep fast DVR playback until the final seconds of the seekable live window.
+export function caughtUpToLive(end, position, speed) {
+  return speed > 1 && end > 0 && end - position <= 3;
+}
+
 /** Whether a rate change is a speed the viewer picked. Not one: while a video is still loading (loading resets
  *  the rate), while held down for 2x, a rate of 0 (the player waiting for data) or one that didn't change
  *  (a late event for the rate the load set). */

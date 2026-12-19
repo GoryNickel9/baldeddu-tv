@@ -10,6 +10,20 @@ plugins {
 val appVersion = providers.gradleProperty("app.version").get()
 val okHttpVersion = providers.gradleProperty("okhttp.version").get()
 
+// Keep the updater and the desktop installer on the same Gradle version.
+val generateAppVersion by tasks.registering {
+    val versionName = appVersion
+    val output = layout.buildDirectory.dir("generated/appVersion")
+    inputs.property("app.version", versionName)
+    outputs.dir(output)
+    doLast {
+        require(versionName.matches(Regex("""[0-9]+\.[0-9]+\.[0-9]+""")))
+        val source = output.get().file("app/tubehaus/ui/AppVersion.kt").asFile
+        source.parentFile.mkdirs()
+        source.writeText("package app.tubehaus.ui\n\nconst val VERSION = \"$versionName\"\n")
+    }
+}
+
 java {
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21
@@ -22,6 +36,7 @@ kotlin {
     }
     // the shared code (engine, library, screens) is compiled into this module as plain sources
     sourceSets["main"].kotlin.srcDirs("src/main/kotlin", "../common/src", "../common/jvm")
+    sourceSets["main"].kotlin.srcDir(generateAppVersion)
     sourceSets["test"].kotlin.srcDirs("src/test/kotlin", "../common/test")
 }
 

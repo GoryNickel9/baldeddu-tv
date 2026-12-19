@@ -76,7 +76,11 @@ export function libQuery(path, qs) {
     const h = d.hist.filter((x) => !q || `${x.title || ""} ${x.author || ""}`.toLowerCase().includes(q));
     return { items: h.slice(o, o + n), total: h.length };
   }
-  if (path === "pl") return plOf(d, qs.get("id")) || fail(404, "Playlist not found");
+  if (path === "pl") {
+    const id = qs.get("id");
+    if (id === "wl" || id === "likes") return { title: "", items: d[id] };
+    return plOf(d, id) || fail(404, "Playlist not found");
+  }
   if (path === "rec") return {};      // recommendations learn on the server only
   return fail(404, "not found");
 }

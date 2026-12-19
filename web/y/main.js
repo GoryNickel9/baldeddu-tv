@@ -320,9 +320,11 @@ addEventListener("settings", e => {
   if (!settings.bellOff) bell();
 });
 async function bell() {
-  if (settings.bellOff) return [];
+  if (settings.bellOff && !Object.keys(state.lib.subs).length) return [];
   try {
     const f = await lib("feed", { ttl: 120000, quiet: true });
+    renderGuideSubs(f.items);
+    if (settings.bellOff) return [];
     const seen = local.get("bellSeen", 0);
     const fresh = f.items.filter((x) => x.published > seen && !x.short);
     const b = $("#bell .badge");

@@ -1,6 +1,11 @@
 package app.tubehaus.android
 
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.Manifest
@@ -195,6 +200,15 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         tube.platform.activity = this
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                snapshotFlow {
+                    setOfNotNull((state.current as? Screen.Local)?.key, state.playback.savedListKey)
+                }.collectLatest { keys ->
+                    coroutineScope { keys.forEach { key -> launch { state.sync.watchList(key) } } }
+                }
+            }
+        }
         if (Build.VERSION.SDK_INT >= 31) lifecycleScope.launch {
             kotlinx.coroutines.flow.combine(
                 state.player.state.map { it.playing }.distinctUntilChanged(),

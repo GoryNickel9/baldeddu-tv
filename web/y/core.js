@@ -6,7 +6,8 @@ import { Player, audioName } from "./player.js";
 import { knownAvatar } from "./avatars.js";
 import { thumbSlot } from "./dearrow.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
-import { acceptsVideo, channelLists } from "./content-options.js";
+import { acceptsVideo, channelLists, recentSubscriptions } from "./content-options.js";
+import { playlistSync } from "./playlist-edit.js";
 import { isVideoWatched, progressFraction, createPosStore } from "./watched.js";
 import { canContinueOnHome } from "./home-layout.js";
 
@@ -72,6 +73,20 @@ function subBtnPaint(b, on) {
   b.innerHTML = on ? icon("bell") + $t("구독중") : $t("구독");
 }
 
+export const savedLists = playlistSync(
+  (key, revision) => lib("pl?" + new URLSearchParams({ id: key, revision }), { quiet: true }),
+  (key, { items, title, updated, deleted }) => {
+    if (key === "wl" || key === "likes") state.lib[key] = items;
+    else if (deleted) delete state.lib.playlists[key];
+    else state.lib.playlists[key] = { title, updated, count: items.length, first: items[0]?.id, ids: items.map(v => v.id) };
+    return { videos: remember(items.map(normVideo)), title, updated, deleted };
+  }
+);
+const refreshLists = () => { if (!document.hidden) savedLists.refresh(); };
+setInterval(refreshLists, 3000);
+document.addEventListener("visibilitychange", refreshLists);
+addEventListener("focus", refreshLists);
+
 export async function setList(list, v, on, quiet) {
   try {
     const r = await lib("list", { method: "POST", body: { list, video: metaOf(v), on } });
@@ -82,8 +97,7 @@ export async function setList(list, v, on, quiet) {
       state.lib.dislikes = state.lib.dislikes.filter((x) => x !== v.id);
       if (on) state.lib.dislikes.push(v.id);
     } else if (r && r.playlist) state.lib.playlists[list] = r.playlist;
-    if (/^HP/.test(list)) dropCache("/yt/pl?id=" + encodeURIComponent(list));
-    if (!on) dispatchEvent(new CustomEvent("playlistremove", { detail: { list, id: v.id } }));
+    savedLists.edit(list, { video: v, on, updated: r?.playlist?.updated });
     if (!quiet) {
       const name = list === "wl" ? $t("나중에 볼 동영상") : list === "likes" ? $t("좋아요 표시한 동영상") : state.lib.playlists[list]?.title;
       if (list !== "dislikes") toast(on ? `${$t("{0}에 저장됨", name)}` : `${$t("{0}에서 삭제됨", name)}`);
@@ -813,10 +827,12 @@ export function keysDialog() {
 }
 
 // ---------------------------------------------------------------- side menu
-export function renderGuideSubs() {
+let guideItems = [];
+export function renderGuideSubs(items = guideItems) {
+  guideItems = items;
   const box = $("#guide .g-subs");
   if (!box) return;
-  const subs = Object.entries(state.lib.subs).sort((a, b) => a[1].name.localeCompare(b[1].name, LANG));
+  const subs = recentSubscriptions(state.lib.subs, guideItems, LANG);
   const show = box.dataset.all ? subs : subs.slice(0, 7);
   box.innerHTML = subs.length
     ? show.map(([id, s]) => `<a href="/channel/${esc(id)}" data-nav class="gi">${avatar(s.thumb, "xs")}<span dir="auto">${esc(s.name)}</span></a>`).join("") +

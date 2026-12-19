@@ -18,6 +18,9 @@ import app.tubehaus.engine.Page
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Video
 import app.tubehaus.data.Watched
+import app.tubehaus.data.Library
+import app.tubehaus.data.PlaylistData
+import app.tubehaus.data.savedList
 import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.YtError
 import app.tubehaus.rec.Learn
@@ -91,8 +94,11 @@ class Playback(private val app: AppState) {
         get() = queue.isNotEmpty() || if (savedListKey != null) round.isNotEmpty()
             else round.size > 1 && round.any { it.id == video?.id }
 
+    private var savedSnapshot: PlaylistData? = null
+
     internal fun selectSavedList(key: String, title: String, before: List<Video>, current: Video, after: List<Video>) {
         savedListKey = key
+        savedSnapshot = store.lib.value.savedList(key)
         listTitle = title
         ownQueue = false
         queue = after
@@ -102,19 +108,36 @@ class Playback(private val app: AppState) {
     private fun leaveSavedList() {
         if (savedListKey == null) return
         savedListKey = null
+        savedSnapshot = null
         listTitle = ""
         round = emptyList()
         ownQueue = false
         loopList = false
     }
 
+    private fun refreshSavedList(lib: Library) {
+        val key = savedListKey ?: return
+        val list = lib.savedList(key)
+        if (list == null) {
+            queue = emptyList()
+            leaveSavedList()
+            return
+        }
+        val old = savedSnapshot ?: return
+        if (list == old) return
+        savedSnapshot = list
+        if (key != "wl" && key != "likes") listTitle = list.title
+        val updated = updateSavedQueue(old, list, round, queue, video?.id, ownQueue)
+        round = updated.first
+        queue = updated.second
+        if (round.isEmpty()) loopList = false
+    }
+
     /** Remove membership and repeat order without interrupting the stream, even for the current video. */
     internal fun removeSavedVideo(key: String, v: Video) {
         if (savedListKey != key || round.none { it.id == v.id }) return
         if (store.inList(key, v.id)) store.setInList(key, v, false)
-        round = round.filterNot { it.id == v.id }
-        unqueue(v)
-        if (round.isEmpty()) leaveSavedList()
+        refreshSavedList(store.lib.value)
     }
     /** that list's name (a playlist's, a Mix's), "" when it has none: a queue made by hand, a list from a page */
     var listTitle by mutableStateOf("")
@@ -285,6 +308,8 @@ class Playback(private val app: AppState) {
     private var learned = false
     private var endHandled = false
     private var watchedLocked = false
+    private var lastSavedSecond: Long? = null
+    private var wasPlaying = false
     private var unwatchedAtSec: Long? = null
     private val player get() = app.player
     private val store get() = app.store
@@ -303,6 +328,7 @@ class Playback(private val app: AppState) {
     private var audioLangFor: String? = null
 
     init {
+        app.scope.launch { store.lib.state.collect(::refreshSavedList) }
         app.scope.launch {
             store.settings.state.map { listOf(it.soundNorm, it.soundVideo, it.eqOn, it.eqGains, it.soundWidth, it.soundBalance, it.nightSound) }
                 .distinctUntilChanged().drop(1).collect { soundChanged() }
@@ -330,12 +356,15 @@ class Playback(private val app: AppState) {
                 val now = Sys.nowMs()
                 app.accountActivity.tick(s, now)
                 countTime(s.playing && !s.buffering && !s.ended && s.error == null, now)
-                if (s.playing && now - lastSave > 5000) {
+                val paused = wasPlaying && !s.playing && !s.buffering && !s.ended
+                if (!s.buffering) wasPlaying = s.playing
+                if (paused || (s.playing && now - lastSave > 5000)) {
                     lastSave = now
                     val posSec = s.positionMs / 1000
-                    if (shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = false)) {
+                    if (posSec > 0 && posSec != lastSavedSecond && shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = false)) {
                         unwatchedAtSec = null
                         store.savePosition(v.copy(lengthSec = v.lengthSec.takeIf { it > 0 } ?: (s.durationMs / 1000).toInt()), posSec, s.durationMs / 1000)
+                        lastSavedSecond = posSec
                     }
                 }
                 // playing again after an end (replayed, sought back, the player reopened it): the next end counts
@@ -360,6 +389,8 @@ class Playback(private val app: AppState) {
         if (upNextJob?.isActive == true && upNext?.id != v.id) cancelUpNext()
         upNext = null
         finishCurrent()
+        lastSavedSecond = null
+        wasPlaying = false
         abA = -1L; abB = -1L
         lastTick = 0L
         // another video starts at its own speed; the same one again keeps the one picked for it
@@ -449,6 +480,8 @@ class Playback(private val app: AppState) {
                     loading = false
                     return@launch
                 }
+                val resume = startSec ?: if (s.live) null else app.sync.playbackPosition(v.id)
+                if (video?.id != v.id) return@launch
                 stream = s
                 // the player response knows the exact channel and length; its title is the uploaded one, so the
                 // watch page's or the list's (in the app's language) comes first (#384)
@@ -457,7 +490,7 @@ class Playback(private val app: AppState) {
                     channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
                     views = if (s.views > 0) s.views else v.views, live = s.live,
                 )
-                start(s, startSec ?: if (!store.settings.value.resumePlayback) null else store.position(v.id))
+                start(s, resume)
             } catch (e: YtError) {
                 Diag.note("open ${v.id}", "${e.kind}: ${e.message}")
                 errorAge = e.kind == YtError.Kind.AGE
@@ -620,7 +653,9 @@ class Playback(private val app: AppState) {
         app.accountActivity.stop()
         val s = player.state.value
         val posSec = s.positionMs / 1000
-        if (s.videoId == v.id && s.positionMs > 0 && shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = true)) {
+        // Closing a paused player later must not overwrite progress made on another device.
+        if (s.videoId == v.id && posSec > 0 && posSec != lastSavedSecond && !s.ended &&
+            shouldSavePlaybackPosition(watchedLocked, unwatchedAtSec, posSec, closing = true)) {
             store.savePosition(v, posSec, s.durationMs / 1000)
         }
         if (watchedMs > 0) learnNow()

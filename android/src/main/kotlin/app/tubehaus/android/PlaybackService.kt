@@ -53,7 +53,8 @@ class PlaybackService : MediaLibraryService() {
         val goOn = tube.state.store.settings.value.playAfterSwipe
         if (p == null || !p.playWhenReady || p.mediaItemCount == 0 || !goOn) {
             p?.stop()
-            stopSelf()
+            // Cancel Media3's foreground grace period too, even if a controller is still bound.
+            pauseAllPlayersAndStopSelf()
         }
     }
 

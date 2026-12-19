@@ -8,7 +8,7 @@ import { preferredAudio } from "./audio-choice.js";
 import { sound } from "./sound.js";
 import { SB_CATS, HIGHLIGHT, HIGHLIGHT_COLOR, SponsorControls, sponsorButtons } from "./sponsor-panel.js";
 import { installDashCapabilities } from "./dash-capabilities.js";
-import { SPEEDS, startRate, isPick } from "./speed.js";
+import { SPEEDS, startRate, isPick, caughtUpToLive } from "./speed.js";
 import { thumbSlot } from "./dearrow.js";
 import { recordStat, statsEnabled } from "./stats-events.js";
 import { PlaybackMetrics, playbackMethod } from "./playback-metrics.js";
@@ -1550,6 +1550,7 @@ export class Player {
       const v = this.video;
       const [, hi] = this.range();
       if (this.live) {
+        if (!this.rateLoading && !v.paused && !v.seeking && caughtUpToLive(hi, v.currentTime, v.playbackRate)) v.playbackRate = 1;
         this.q(".ytp-livebadge").classList.toggle("edge", hi - v.currentTime < 30);
       } else {
         const cur = fmtTime(this.scrubT ?? v.currentTime), dur = fmtTime(hi);

@@ -113,6 +113,45 @@ class ServerSyncRecTest {
 
     private fun obj(text: String) = storeJson.parseToJsonElement(text) as JsonObject
 
+    @Test fun visibleListRefreshOnlyAppliesThatListAndHonoursRemoteClear() = env { srv, store, sync ->
+        val route = "GET /api/p/yt/pl"
+        store.lib.update { Library(likes = listOf(clip.meta())) }
+        srv.routes[route] = 200 to """{"title":"","revision":"r1","items":[{"id":"LLLLLLLLLLL"}]}"""
+        val first = sync.refreshList("wl")
+        assertEquals("r1", first?.revision)
+        assertTrue(store.inList("wl", video.id))
+        srv.routes[route] = 200 to """{"revision":"r1","unchanged":true}"""
+        assertEquals(first, sync.refreshList("wl", first))
+        srv.routes[route] = 200 to """{"title":"","revision":"r2","items":[]}"""
+        assertEquals("r2", sync.refreshList("wl", first)?.revision)
+        assertTrue(store.lib.value.wl.isEmpty())
+        assertTrue(store.inList("likes", clip.id))
+        assertTrue(store.queue.value.isEmpty())
+    }
+
+    @Test fun aListEditOrAccountSwitchWinsOverLateResponse() = env { srv, store, sync ->
+        val route = "GET /api/p/yt/pl"
+        srv.routes[route] = 200 to """{"title":"","revision":"r1","items":[{"id":"LLLLLLLLLLL"}]}"""
+        srv.seen = { store.settings.update { it.copy(recAccount = "bob") } }
+        assertNull(sync.refreshList("wl"))
+        assertTrue(store.lib.value.wl.isEmpty())
+        srv.seen = { store.setInList("wl", clip, true) }
+        assertNull(sync.refreshList("wl"))
+        assertEquals(listOf(clip.id), store.lib.value.wl.map { it.id })
+    }
+
+    @Test fun fullSyncDoesNotRecreateTheLastDeletedItems() = env(
+        exportText = """{"wl":[],"likes":[],"playlists":{}}"""
+    ) { srv, store, sync ->
+        val items = listOf(video.meta())
+        store.lib.update { Library(wl = items, likes = items, playlists = mapOf("HP1" to PlaylistData("Test", items))) }
+        sync.sync()
+        assertTrue(store.lib.value.wl.isEmpty())
+        assertTrue(store.lib.value.likes.isEmpty())
+        assertTrue(store.lib.value.playlists.isEmpty())
+        assertTrue(srv.sent("POST /api/p/yt/import").isEmpty())
+    }
+
     @Test fun preferenceExchangeSendsOnlyCommonOptionsAndMergesIndividualChanges() = env { srv, store, sync ->
         val route = "POST /api/p/yt/preferences"
         store.settings.update { it.copy(lang = "it", homeHidden = listOf("greeting"), serverPass = "private") }

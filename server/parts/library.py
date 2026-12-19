@@ -394,8 +394,21 @@ def ytlib_query(path, qs):
             _yt_mark_history(items, seen)
         return {"items": items, "total": len(h)}
     if path.endswith("/yt/pl"):
-        pl = d["playlists"].get(qs.get("id", ""))
-        return pl or {"error": "Playlist not found"}
+        pid = qs.get("id", "")
+        pl = {"title": "", "items": d[pid]} if pid in ("wl", "likes") else d["playlists"].get(pid)
+        if not pl:
+            if "revision" in qs and re.fullmatch(r"HP[0-9a-f]{16}", pid):
+                return {"deleted": True, "items": [], "title": ""}
+            return {"error": "Playlist not found"}
+        if "revision" not in qs:
+            return pl
+        # Two edits can share a timestamp. Compare the ordered IDs and title,
+        # keeping the normal response unchanged for older clients.
+        membership = [pl.get("title", ""), [v["id"] for v in pl["items"]]]
+        revision = hashlib.sha256(json.dumps(membership).encode()).hexdigest()
+        if revision == qs["revision"]:
+            return {"revision": revision, "unchanged": True}
+        return dict(pl, revision=revision)
     if path.endswith("/yt/feed"):
         subs = d["subs"]
         if "g" in qs:

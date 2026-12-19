@@ -8,6 +8,7 @@ import app.tubehaus.engine.at
 import app.tubehaus.engine.bool
 import app.tubehaus.engine.long
 import app.tubehaus.engine.str
+import app.tubehaus.engine.urlEncode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -58,7 +59,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
             while (true) {
                 // a change: send it a little later, so a burst (a playing video saves its position
                 // every few seconds) goes together; with nothing to send, look at the server every 5 minutes
-                val changed = withTimeoutOrNull(300_000) { kick.receive(); delay(15_000) } != null
+                val changed = withTimeoutOrNull(300_000) { kick.receive(); delay(750) } != null
                 if (connected) runCatching { sync(pull = !changed) }
             }
         }
@@ -148,6 +149,35 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         val s = store.settings.value
         val base = normalize(s.server) ?: return null
         return base to headers(s)
+    }
+
+    /** A fresh position for this playback only. A successful empty answer means it was cleared elsewhere. */
+    internal suspend fun playbackPosition(id: String): Long? {
+        val s = store.settings.value
+        if (!s.resumePlayback || !Watched.isValidVideoId(id)) return null
+        if (s.profile.isNotEmpty() || store.noHistory || store.pendingPosition(id)) return store.position(id)
+        val base = normalize(s.server) ?: return store.position(id)
+        val person = store.people.value.current
+        val auth = headers(s)
+        val old = store.lib.value.pos[id]
+        val result = try {
+            val text = Net.get("$base/api/p/yt/pos?ids=$id", auth, timeoutMs = 1500)
+            storeJson.parseToJsonElement(text) as? JsonObject
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // Offline or an older server. Keep the last local position.
+        }
+        val now = store.settings.value
+        if (person != store.people.value.current || now.profile != s.profile || now.server != s.server ||
+            headers(now) != auth || !now.resumePlayback || store.noHistory) return null
+        if (result == null || "error" in result || store.pendingPosition(id) || store.lib.value.pos[id] != old)
+            return store.position(id)
+        if (id !in result) return null
+        val pos = result[id] as? JsonArray ?: return store.position(id)
+        val seconds = pos.getOrNull(0)?.long ?: return store.position(id)
+        val duration = pos.getOrNull(1)?.long ?: return store.position(id)
+        return resumeSecond(seconds, duration)
     }
 
     /** sends the changes that are waiting, then (if [pull]) takes the server's library */
@@ -284,24 +314,72 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         }
     }
 
+    internal data class ListRevision(val revision: String, val list: PlaylistData)
+
+    /** Poll only visible lists. A local edit invalidates the revision, including a change
+     * that another client has already undone by the time the next request arrives. */
+    internal suspend fun watchList(key: String) {
+        var previous: ListRevision? = null
+        while (true) {
+            previous = try {
+                refreshList(key, previous)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null // retain local content while offline or on an older server
+            }
+            delay(if (previous == null) 6_000 else 3_000)
+        }
+    }
+
+    internal suspend fun refreshList(key: String, previous: ListRevision? = null): ListRevision? {
+        val target = endpoint() ?: return null
+        val person = store.people.value.current
+        val account = store.settings.value.recAccount
+        val before = store.lib.value.savedList(key) ?: return null
+        fun pending() = store.queue.value.any { it.path == "/yt/list" || it.path.startsWith("/yt/pl/") }
+        if (pending()) return null
+        val revision = previous?.takeIf { it.list == before }?.revision ?: "0"
+        val url = "${target.first}/api/p/yt/pl?id=${urlEncode(key)}&revision=${urlEncode(revision)}"
+        val data = storeJson.parseToJsonElement(Net.get(url, target.second, timeoutMs = 4_000)) as? JsonObject ?: return null
+        if (person != store.people.value.current || account != store.settings.value.recAccount ||
+            target != endpoint() || pending() || before != store.lib.value.savedList(key)) return null
+        if (data["unchanged"].bool) return previous
+        if (data["deleted"].bool && key != "wl" && key != "likes") {
+            store.lib.update { it.copy(playlists = it.playlists - key) }
+            return null
+        }
+        if (data["items"] !is JsonArray) return null
+        val list = storeJson.decodeFromJsonElement(PlaylistData.serializer(), data)
+        if (list != before) store.lib.update { lib ->
+            when (key) {
+                "wl" -> lib.copy(wl = list.items)
+                "likes" -> lib.copy(likes = list.items)
+                else -> lib.copy(playlists = lib.playlists + (key to list))
+            }
+        }
+        return ListRevision(data["revision"].str ?: "0", list)
+    }
+
     private suspend fun pull(base: String) {
         val asOf = RecSync.answers()
-        val text = Net.get("$base/api/p/yt/export?format=tubehaus", headers())
+        val person = store.people.value.current
+        val auth = headers()
+        val text = Net.get("$base/api/p/yt/export?format=tubehaus", auth)
+        if (person != store.people.value.current || (base to auth) != endpoint()) return
         val lib = storeJson.decodeFromString(Library.serializer(), text)
         // a change made while it was on its way goes first; the next sync brings it back
         // the subscription groups are the server's too (#431): kept here only while it has none
         // another profile than the main one keeps its own history: the server's is the main profile's
         val own = store.settings.value.profile.isNotEmpty()
-        // a list the server has nothing of while this device has some (a new account on the server, a server set up
-        // again) is kept here and sent up, never emptied: replacing it lost people's subscriptions and playlists (#311)
+        // connectAs already merges a new account. Once connected, clearing the last video on another
+        // device is a real edit. Re-uploading the phone's stale copy would undo the deletion.
         var kept = false
         if (store.queue.value.isEmpty()) {
             store.lib.update { cur ->
                 fun <T> keep(server: T, mine: T, empty: (T) -> Boolean): T = if (empty(server) && !empty(mine)) { kept = true; mine } else server
                 lib.copy(groups = keep(lib.groups, cur.groups) { it.isEmpty() }, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
-                    subs = keep(lib.subs, cur.subs) { it.isEmpty() },
-                    playlists = keep(lib.playlists, cur.playlists) { it.isEmpty() },
-                    wl = keep(lib.wl, cur.wl) { it.isEmpty() }, likes = keep(lib.likes, cur.likes) { it.isEmpty() })
+                    subs = keep(lib.subs, cur.subs) { it.isEmpty() })
             }
             store.lib.flushNow()
             if (kept) runCatching { pushAll(base, store.settings.value) }

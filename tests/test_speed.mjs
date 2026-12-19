@@ -1,6 +1,6 @@
 // node tests/test_speed.mjs
 import assert from "node:assert/strict";
-import { SPEEDS, startRate, isPick } from "../web/y/speed.js";
+import { SPEEDS, startRate, isPick, caughtUpToLive } from "../web/y/speed.js";
 
 // the player's speeds, normal among them
 assert.ok(SPEEDS.includes(1) && SPEEDS.includes(2));
@@ -19,5 +19,11 @@ assert.equal(isPick(2, 1, { held: true }), false);
 assert.equal(isPick(1.25, 1.25), false);
 assert.equal(isPick(0, 1.5), false);
 assert.equal(isPick(NaN, 1), false);
+
+assert.equal(caughtUpToLive(3600, 2900, 1.5), false);
+assert.equal(caughtUpToLive(3600, 3597, 1.5), true);
+assert.equal(caughtUpToLive(3600, 3597, 0.75), false);
+assert.equal(caughtUpToLive(0, 0, 1.5), false);
+assert.equal(caughtUpToLive(NaN, 0, 1.5), false);
 
 console.log("speed OK");

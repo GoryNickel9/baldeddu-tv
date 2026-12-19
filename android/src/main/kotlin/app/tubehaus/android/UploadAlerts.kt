@@ -8,13 +8,14 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
-import android.content.BroadcastReceiver
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import app.tubehaus.data.Meta
 import app.tubehaus.data.meta
@@ -23,6 +24,7 @@ import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
 import app.tubehaus.ui.L
 import app.tubehaus.ui.Quiet
+import app.tubehaus.ui.Screen
 import app.tubehaus.ui.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +32,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -134,10 +135,9 @@ object UploadAlerts {
             data = Uri.parse("https://www.youtube.com/watch?v=" + video.id)
             this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val save = Intent(ctx, WatchLaterReceiver::class.java).apply {
+        val save = Intent(ctx, WatchLaterActivity::class.java).apply {
             // PendingIntent identity includes the URI, but ignores the extras.
             action = "cc.baldeddu.tv.WATCH_LATER"
-            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             data = Uri.fromParts("watchlater", tag, null)
             putExtra("person", person)
             putExtra("video", storeJson.encodeToString(Meta.serializer(), video.meta()))
@@ -158,38 +158,44 @@ object UploadAlerts {
             .setSilent(quiet)
             .setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(ctx, 0, open, flags))
-            .addAction(R.drawable.ic_notification, tr("Watch later"), PendingIntent.getBroadcast(ctx, 0, save, flags))
+            .addAction(R.drawable.ic_notification, tr("Watch later"), PendingIntent.getActivity(ctx, 0, save, flags))
             .setAutoCancel(true)
             .build()
     }
 }
 
-/** Save locally and persist the normal library sync queue even if the app is closed. */
-class WatchLaterReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
+/** Android requires a notification tap to target an activity directly. Keep the write private
+ * so a deep link to the exported MainActivity cannot add videos to someone's library. */
+class WatchLaterActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            if (savedInstanceState == null) saveAndOpen()
+        } finally {
+            finish()
+        }
+    }
+
+    private fun saveAndOpen() {
         val person = intent.getStringExtra("person") ?: return
         val json = intent.getStringExtra("video") ?: return
         val video = runCatching { storeJson.decodeFromString(Meta.serializer(), json).video() }.getOrNull() ?: return
         val tag = intent.data?.schemeSpecificPart ?: return
         if (tag != "upload:$person:${video.id}") return
-        val app = context.tube
-        val result = goAsync()
-        CoroutineScope(Dispatchers.IO + Quiet).launch {
-            try {
-                val store = app.state.store
-                val saved = withContext(Dispatchers.Main) {
-                    if (store.people.value.current != person || store.settings.value.kids) return@withContext false
-                    if (!store.inList("wl", video.id)) store.setInList("wl", video, true)
-                    true
-                }
-                if (!saved) return@launch
-                store.lib.flushNow()
-                store.queue.flushNow()
-                app.getSystemService(NotificationManager::class.java)?.cancel(tag, UploadAlerts.NOTIFY_ID)
-            } finally {
-                result.finish()
-            }
+        val state = tube.state
+        val store = state.store
+        if (store.people.value.current != person || store.settings.value.kids) return
+        if (!store.inList("wl", video.id)) store.setInList("wl", video, true)
+        state.scope.launch(Dispatchers.IO) {
+            store.lib.flushNow()
+            store.queue.flushNow()
         }
+        getSystemService(NotificationManager::class.java)?.cancel(tag, UploadAlerts.NOTIFY_ID)
+        if (state.fullscreen) state.setFull(false)
+        state.goUnder(Screen.Library, Screen.Local("wl"))
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        })
     }
 }
 

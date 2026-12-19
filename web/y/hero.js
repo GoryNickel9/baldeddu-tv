@@ -23,7 +23,7 @@ export function hero(before) {
 export async function continueRow(before) {
   if (!before) return;
   let items = [];
-  try { items = (await lib("hist?n=30", { ttl: 30000, quiet: true })).items || []; } catch { return; }
+  try { items = (await lib("hist?n=30", { quiet: true })).items || []; } catch { return; }
   items = items.filter(h => h.id && !h.live && isRegularVideo(h));
   if (!items.length) return;
   let pos = {};
@@ -32,7 +32,7 @@ export async function continueRow(before) {
   if (left.length < 1 || !before.isConnected) return;
   const row = el(`<section class="h2-cont"><div class="shelf-h"><b>${$t("이어서 보기")}</b>
       <button class="h2-cont-clear">${icon("trash")}<span>${$t("지우기")}</span></button></div><div class="h2-cont-row">${left.map(({ h, p }) => `
-    <div class="h2-ci" data-id="${esc(h.id)}"><a class="h2-c" href="/watch?v=${esc(h.id)}&t=${Math.floor(p[0])}" data-nav data-da-thumb="${esc(h.id)}" data-da-length="${+p[1]}" data-da-channel="${esc(h.authorId || "")}">
+    <div class="h2-ci" data-id="${esc(h.id)}"><a class="h2-c" href="/watch?v=${esc(h.id)}&resume=1" data-nav data-da-thumb="${esc(h.id)}" data-da-length="${+p[1]}" data-da-channel="${esc(h.authorId || "")}">
       ${thumbSlot(thumb(h.id, "mqdefault"), `<i style="width:${(p[0] / p[1]) * 100}%"></i>`, "", "h2-c-th")}
       <b dir="auto">${esc(h.title)}</b><small>${$t("{0} 남음", fmtTime(p[1] - p[0]))}</small></a>
       <button class="h2-c-x" title="${$t("삭제")}" aria-label="${$t("삭제")}">${icon("close")}</button></div>`).join("")}</div></section>`);

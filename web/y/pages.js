@@ -8,7 +8,7 @@ import { statsToday } from "./stats-events.js";
 import { setupSettingsNav, setupSubnav } from "./settings-nav.js";
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { ACCOUNT, $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
-import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, fetchPositions, getPos, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
+import { savedLists, queue, state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, fetchPositions, getPos, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
 import { sponsorOptions, applySponsorOption } from "./sponsor-panel.js";
 import { SPEEDS } from "./speed.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
@@ -20,6 +20,7 @@ import { unseenHomeItems } from "./watched.js";
 import { observeHome, mountProfiles, mountPersonal } from "./personal.js";
 import { mountHomeMix } from "./home-mix.js";
 import { watchState } from "./watch.js";
+import { savedListKey, updateSavedList } from "./playlist-edit.js";
 
 const grid = (cls = "") => `<div class="vgrid ${cls}"></div>`;
 const spinner = `<div class="loading"><div class="spinner"></div></div>`;
@@ -586,11 +587,10 @@ export async function loadPlaylist(id, seed) {
     return { id, mine: true, title: id === "WL" ? $t("나중에 볼 동영상") : $t("좋아요 표시한 동영상"), author: $t("나"), videos: remember(items.map(normVideo)) };
   }
   if (id === "QUEUE") {
-    const { queue } = await import("./core.js");
     return { id, mine: true, title: $t("현재 재생목록"), author: $t("나"), videos: remember(queue.get().map(normVideo)) };
   }
   if (/^HP/.test(id)) {
-    const p = await lib("pl?id=" + encodeURIComponent(id), { ttl: 5000 });
+    const p = await lib("pl?id=" + encodeURIComponent(id));
     return { id, mine: true, title: p.title, author: $t("나"), updated: p.updated, videos: remember(p.items.map(normVideo)) };
   }
   if (/^CH:/.test(id)) return channelList(id);
@@ -676,6 +676,28 @@ export async function playlist(page, m, alive, restoring) {
   const k = history.state?.k;
   if (restoring && p.ready && k && JSON.parse(sessionStorage.getItem("yt.scroll") || "{}")[k] > 0) await p.ready;
   if (!alive()) return;
+  drawPlaylist(page, p, alive);
+  const key = savedListKey(p);
+  let root = $(".plpage", page);
+  const apply = change => {
+    if (!alive()) return;
+    if (change.deleted) return navigate("/feed/playlists", { replace: true });
+    if (!updateSavedList(p, change)) return;
+    // refresh() can move the page from a temporary container to #page.
+    const container = root.parentElement;
+    drawPlaylist(container, p, alive);
+    root = $(".plpage", container);
+  };
+  if (key) pageCleanup.push(savedLists.observe(key, apply));
+  if (id === "QUEUE") {
+    const sync = () => apply({ videos: remember(queue.get().map(normVideo)) });
+    addEventListener("queuechange", sync);
+    pageCleanup.push(() => removeEventListener("queuechange", sync));
+  }
+}
+
+function drawPlaylist(page, p, alive) {
+  const id = p.id;
   document.title = (p.title || "") + " - " + siteName();
   const first = p.videos[0];
   const ctxParam = (v, i) => `&list=${encodeURIComponent(id)}&index=${i + 1}`;
@@ -731,14 +753,14 @@ export async function playlist(page, m, alive, restoring) {
     await lib("pl/del", { method: "POST", body: { id } });
     delete state.lib.playlists[id];
     toast($t("재생목록을 삭제했어요"));
-    navigate("/feed/playlists", { replace: true });
+    savedLists.edit(id, { videos: [], deleted: true });
   });
   $(".ren", page)?.addEventListener("click", async () => {
     const t = prompt($t("새 이름"), p.title);
     if (!t || !t.trim()) return;
     const r = await lib("pl/rename", { method: "POST", body: { id, title: t.trim() } });
     state.lib.playlists[id] = r.playlist;
-    $(".pl-hero h1", page).textContent = t.trim();
+    savedLists.edit(id, { title: r.playlist.title, updated: r.playlist.updated });
   });
 }
 

@@ -1,5 +1,14 @@
 import { isShortVideo } from "./media-kind.js";
 
+export function recentSubscriptions(subs, items, lang) {
+  const latest = new Map();
+  for (const { authorId, published } of items) {
+    if (published > (latest.get(authorId) || 0)) latest.set(authorId, Number(published));
+  }
+  return Object.entries(subs).sort(([a, x], [b, y]) =>
+    (latest.get(b) || 0) - (latest.get(a) || 0) || x.name.localeCompare(y.name, lang));
+}
+
 export function words(input) {
   return [...new Set(input.split(/[,\n]/).map(s => s.trim().toLowerCase()).filter(Boolean))];
 }

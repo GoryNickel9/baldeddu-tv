@@ -1,6 +1,14 @@
 // Pure watched-state and position-cache helpers shared by the web UI and browser-local library.
 export const WATCHED_RATIO = 0.93;
 
+// Match Android's resumeSecond. A watched badge and the Home cutoff have separate rules.
+export function resumeSecond(position, fallbackLength = 0) {
+  const [seconds, savedLength] = Array.isArray(position) ? position : [];
+  const duration = Number(savedLength || fallbackLength || 0);
+  return Number.isSafeInteger(seconds) && seconds >= 10 && Number.isFinite(duration) &&
+    (duration === 0 || seconds <= duration - 15) ? seconds : 0;
+}
+
 export const MAX_RELATED_VIDEOS = 50;
 
 // Count distinct videos after visibility filtering, across all pages of one watch view.

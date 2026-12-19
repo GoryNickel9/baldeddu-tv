@@ -76,6 +76,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
+// Zero in the sliding HLS window means its oldest segment, not "join live".
+internal fun playbackStartMs(live: Boolean, startMs: Long): Long =
+    if (live && startMs == 0L) C.TIME_UNSET else startMs
+
+// Keep the viewer's faster rate throughout DVR playback. Leave a few seconds
+// for playlist refreshes when catching up to the newest published segment.
+internal fun caughtUpToLive(durationMs: Long, positionMs: Long, speed: Float): Boolean =
+    speed > 1f && durationMs > 0 && durationMs - positionMs <= 3_000L
+
 /**
  * ExoPlayer playing YouTube's adaptive streams through a DASH manifest built on the device
  * (see [Dash]), so quality follows the connection and can be pinned from the app.
@@ -403,6 +412,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         })
         scope.launch {
             while (true) {
+                if (stream?.live == true && exo.isPlaying &&
+                    caughtUpToLive(exo.duration, exo.currentPosition, exo.playbackParameters.speed)
+                ) setSpeed(1f)
                 if (exo.isPlaying || exo.isLoading) sync()
                 sabr?.playhead(exo.currentPosition)
                 delay(500)
@@ -466,7 +478,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, noPicture || o.audioOnly)
             .build()
-        setSource(s, o.startMs)
+        setSource(s, playbackStartMs(s.live, o.startMs))
         exo.repeatMode = if (o.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         exo.playbackParameters = PlaybackParameters(o.speed, pitchFactor)
         val wantContentType = C.AUDIO_CONTENT_TYPE_MOVIE
