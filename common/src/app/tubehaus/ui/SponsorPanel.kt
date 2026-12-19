@@ -52,7 +52,7 @@ internal class SponsorEditor {
 @Composable
 private fun Boundary(label: String, value: String, change: (String) -> Unit, now: () -> Long) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(value, change, Modifier.weight(1f), singleLine = true,
+        OutlinedTextField(value, change, Modifier.weight(1f).tvField(), singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(label) })
         TextButton(onClick = { change((now() / 1000.0).toString()) }) { Text(daText("Qui", "Now")) }
     }
@@ -70,7 +70,7 @@ internal fun SponsorPanel(
 ) {
     val pb = app.playback
     val edit = pb.sponsorEditor
-    val scope = rememberCoroutineScope()
+    val scope = rememberQuietScope()
     val duration by produceState(0L, video.id) {
         player.state.collect { value = if (it.videoId == video.id) it.durationMs else 0L }
     }

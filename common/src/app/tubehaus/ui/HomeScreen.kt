@@ -38,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -199,7 +198,7 @@ private fun HomeUploads(app: AppState, choice: HomeChoice) {
 @Composable
 private fun RecommendedHome(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     suspend fun load(more: Boolean) {

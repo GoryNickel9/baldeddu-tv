@@ -219,12 +219,12 @@ internal fun DeviceAliasEditor(name: String, save: suspend (String) -> Unit) {
     var value by remember { mutableStateOf(name) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberQuietScope()
     AlertDialog(
         onDismissRequest = { if (!busy) editing = false },
         title = { Text(title) },
         text = {
-            OutlinedTextField(value, { if (it.length <= 48) value = it }, enabled = !busy, singleLine = true,
+            OutlinedTextField(value, { if (it.length <= 48) value = it }, Modifier.tvField(), enabled = !busy, singleLine = true,
                 label = { Text(daText("Nome nelle statistiche", "Name in statistics")) },
                 isError = error,
                 supportingText = {

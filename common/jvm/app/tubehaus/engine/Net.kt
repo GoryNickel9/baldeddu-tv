@@ -117,6 +117,8 @@ object Net {
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .sslSocketFactory(sslSocketFactory, trustManager)
+        // Resolve mirrors before adding headers scoped to the connected server's origin.
+        .addInterceptor(Mirrors)
         // the connected TubeHaus server's login, on requests to the server only (its streams, captions)
         .addInterceptor { chain ->
             val req = chain.request()

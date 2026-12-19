@@ -51,7 +51,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -254,7 +253,7 @@ private fun Home2(app: AppState, items: List<Item>, loading: Boolean, onEnd: sus
     val rest = videos.filter { it.id !in inShelf }
     val phone = LocalCompact.current
     val list = rememberLazyListState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     LaunchedEffect(list, items.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (last >= list.layoutInfo.totalItemsCount - 3) scope.launch { onEnd() }
@@ -308,7 +307,7 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
     val shorts = "shorts" !in prefs.homeHidden
     val compact = prefs.compactList
     val list = rememberLazyListState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     LaunchedEffect(list, items.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (last >= list.layoutInfo.totalItemsCount - 4) scope.launch { onEnd() }
@@ -437,7 +436,7 @@ private fun Heading(text: String, edge: androidx.compose.ui.unit.Dp, trailing: @
 @Composable
 private fun Picks(app: AppState, heroes: List<Video>, pager: PagerState, edge: androidx.compose.ui.unit.Dp) {
     val phone = LocalCompact.current
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     Column {
         HorizontalPager(pager, contentPadding = PaddingValues(horizontal = edge), pageSpacing = 14.dp) { i ->
             Pick(app, heroes[i], i, heroes.size)
@@ -521,7 +520,7 @@ private fun Pick(app: AppState, v: Video, i: Int, count: Int) {
 private fun ShelfRow(app: AppState, title: String, videos: List<Video>, edge: androidx.compose.ui.unit.Dp, offset: Int) {
     val phone = LocalCompact.current
     val state = rememberLazyListState()
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val cardW = if (phone) 250.dp else 300.dp
     val calm = app.store.settings.value.calm
     Heading(title, edge) {

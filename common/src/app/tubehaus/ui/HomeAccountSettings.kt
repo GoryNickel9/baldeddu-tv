@@ -129,7 +129,7 @@ internal fun HomeAccountSettings(app: AppState, s: Settings) {
         var failed by remember { mutableStateOf(false) }
         var confirmOff by remember { mutableStateOf(false) }
         var seed by remember { mutableStateOf(false) }
-        val scope = rememberCoroutineScope()
+        val scope = rememberQuietScope()
         fun exchange(body: JsonObject? = null) {
             if (busy) return
             val (base, headers) = app.sync.endpoint() ?: run { failed = true; return }

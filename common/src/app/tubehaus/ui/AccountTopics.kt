@@ -57,7 +57,7 @@ internal fun TopicEditor(app: AppState, state: AccountTopics) {
     var kind by remember { mutableStateOf("long") }
     var query by remember { mutableStateOf("") }
     var page by remember { mutableStateOf(0) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberQuietScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row {
             for ((id, label) in listOf("long" to "Home", "short" to "Shorts")) {
@@ -68,7 +68,7 @@ internal fun TopicEditor(app: AppState, state: AccountTopics) {
         Text(daText("DeepSeek classifica i video. Il punteggio dipende dalle tue visioni.",
             "DeepSeek classifies videos. Your viewing determines the score."))
         OutlinedTextField(value = query, onValueChange = { query = it; page = 0 },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            modifier = Modifier.fillMaxWidth().tvField(), singleLine = true,
             label = { Text(daText("Cerca categoria o sottocategoria", "Find category or subcategory")) })
         if (state.failed) TextButton(onClick = { scope.launch { state.refresh(app) } }) { Text(tr("Retry")) }
         val rows = state.rows(kind).filter {

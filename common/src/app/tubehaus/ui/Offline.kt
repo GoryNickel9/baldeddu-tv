@@ -1,6 +1,7 @@
 package app.tubehaus.ui
 
-import androidx.compose.runtime.rememberCoroutineScope
+import app.tubehaus.engine.Diag
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -274,7 +275,7 @@ fun OfflineDialog(app: AppState, v: Video) {
 
 @Composable
 private fun DownloadFolder(app: AppState) {
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     var folder by remember { mutableStateOf(app.offline.folder) }
     var note by remember { mutableStateOf("") }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -288,7 +289,14 @@ private fun DownloadFolder(app: AppState) {
             app.platform.pickFolder(folder) { picked ->
                 if (picked != null) scope.launch {
                     note = tr("Moving...")
-                    val ok = app.offline.moveTo(picked)
+                    val ok = try {
+                        app.offline.moveTo(picked)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Diag.note("move downloads", e)
+                        false
+                    }
                     folder = app.offline.folder
                     note = if (ok) "" else if (app.offline.progress.isNotEmpty()) tr("Wait until the downloads finish, then try again.")
                         else tr("TubeHaus can't write to that folder.")

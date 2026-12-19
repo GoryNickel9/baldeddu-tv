@@ -43,7 +43,7 @@ private fun ArrowServer(title: String, current: String, default: String, save: (
     var url by remember(current) { mutableStateOf(current) }
     val valid = ArrowPolicy.server(url)
     Column(Modifier.padding(horizontal = 16.dp)) {
-        OutlinedTextField(url, { url = it.take(300) }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(url, { url = it.take(300) }, Modifier.fillMaxWidth().tvField(), singleLine = true,
             isError = valid == null, label = { Text(title) })
         Row {
             TextButton(onClick = { valid?.let(save) }, enabled = valid != null && current != valid) { Text(tr("Save")) }

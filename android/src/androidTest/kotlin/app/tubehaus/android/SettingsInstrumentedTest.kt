@@ -1,6 +1,15 @@
 package app.tubehaus.android
 
+import android.view.KeyEvent
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,7 +31,10 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import app.tubehaus.ui.DeviceAliasEditor
 import app.tubehaus.ui.L
+import app.tubehaus.ui.LocalPlatform
+import app.tubehaus.ui.Platform
 import app.tubehaus.ui.Screen
+import app.tubehaus.ui.tvField
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -84,6 +96,37 @@ class SettingsInstrumentedTest {
         }
     }
 
+    @Test fun tvKeyboardArrowsMoveBetweenFields() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val tv = object : Platform by activity.applicationContext.tube.platform {
+                    override val tv = true
+                }
+                activity.setContent {
+                    CompositionLocalProvider(LocalPlatform provides tv) {
+                        Column {
+                            for (tag in listOf("top", "middle", "bottom")) {
+                                OutlinedTextField("video", {}, Modifier.tvField().testTag(tag), singleLine = true)
+                            }
+                        }
+                    }
+                }
+            }
+            fun checkMove(code: Int, expected: String) {
+                compose.onNodeWithTag("middle").requestFocus().assertIsFocused()
+                scenario.onActivity { activity ->
+                    for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                        activity.dispatchKeyEvent(KeyEvent(action, code))
+                    }
+                }
+                compose.onNodeWithTag(expected).assertIsFocused()
+            }
+            checkMove(KeyEvent.KEYCODE_DPAD_LEFT, "middle")
+            checkMove(KeyEvent.KEYCODE_DPAD_DOWN, "bottom")
+            checkMove(KeyEvent.KEYCODE_DPAD_UP, "top")
+        }
+    }
+
     @Test fun renameStatsDeviceAndResetName() {
         val saved = mutableListOf<String>()
         val language = L.lang
@@ -91,7 +134,11 @@ class SettingsInstrumentedTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     L.lang = "it"
-                    activity.setContent { DeviceAliasEditor("Android") { saved.add(it) } }
+                    activity.setContent {
+                        CompositionLocalProvider(LocalPlatform provides activity.applicationContext.tube.platform) {
+                            DeviceAliasEditor("Android") { saved.add(it) }
+                        }
+                    }
                 }
                 for (value in listOf("  Tablet di papà  ", "")) {
                     compose.onNodeWithText("Rinomina dispositivo").performClick()

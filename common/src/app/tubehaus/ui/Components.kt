@@ -57,7 +57,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -182,6 +181,28 @@ fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.c
 fun Modifier.notOnTv(): Modifier = if (LocalPlatform.current.tv) focusProperties { canFocus = false } else this
 
 /**
+ * A text field on a TV: Down and Up go on to what is below or above it once the keyboard is closed (#531). Compose
+ * does that by itself only for a remote that says it is a D-pad, and not every TV's does (an IR remote can come as a
+ * keyboard or a virtual device): with those the field kept the keys for its cursor, and the remote couldn't get out.
+ * Phones and computers keep the keys as they were.
+ */
+@Composable
+fun Modifier.tvField(): Modifier {
+    if (!LocalPlatform.current.tv) return this
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    return onPreviewKeyEvent { e ->
+        e.type == KeyEventType.KeyDown && when (e.key) {
+            Key.DirectionDown -> focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+            Key.DirectionUp -> focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+            else -> false
+        }
+    }
+}
+
+/** the keyboard's Next: the field below, also on a TV */
+val NextField = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next)
+
+/**
  * Back closes this first while [enabled] (a panel or dialog), then goes back as usual. Hooks
  * stack: the newest one gets Back first, and one that is off lets it through, so a panel left open
  * on a page that is no longer in front never swallows a press.
@@ -249,7 +270,7 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
 internal fun BoxScope.HoverPreview(v: Video, app: AppState, hovered: Boolean) {
     val pp = app.platform.previewPlayer ?: return
     if (!hovered || v.live || app.platform.touch || app.platform.tv || app.store.settings.value.hideThumbs) return
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     DisposableEffect(v.id) {
         val job = scope.launch {
             delay(HOVER_WAIT_MS)

@@ -79,7 +79,7 @@ internal fun ArrowPanel(app: AppState, v: Video) {
     val a = settings.arrow
     val host = a.host()
     val key = "$host/${v.id}"
-    val scope = rememberCoroutineScope()
+    val scope = rememberQuietScope()
     var data by remember(key) { mutableStateOf(DeArrow.cached(v.id, host)) }
     var vote by remember(key) { mutableStateOf<ArrowVote?>(null) }
     var title by remember(key) { mutableStateOf("") }
@@ -155,10 +155,10 @@ internal fun ArrowPanel(app: AppState, v: Video) {
                         DeArrow.thumbUrl(v.id, sec, ArrowPolicy.server(a.thumbServer) ?: ArrowOptions().thumbServer) else null
                     Candidate(ArrowVote("${t.at("votes").int} · " + (if (orig) original else "$sec s"), seconds = sec, original = orig), true, url) { vote = it }
                 }
-                OutlinedTextField(title, { title = it.take(110) }, label = { Text(daText("Proponi un titolo","Suggest a title")) }, singleLine = true)
+                OutlinedTextField(title, { title = it.take(110) }, Modifier.tvField(), label = { Text(daText("Proponi un titolo","Suggest a title")) }, singleLine = true)
                 val sec = time.replace(',', '.').toDoubleOrNull()
                 val valid = time.isBlank() || (sec != null && sec.isFinite() && sec >= 0 && sec < 1000000 && (v.lengthSec <= 0 || sec < v.lengthSec))
-                OutlinedTextField(time, { time = it.take(14) }, isError = !valid, label = { Text(daText("Fotogramma in secondi","Frame in seconds")) }, singleLine = true)
+                OutlinedTextField(time, { time = it.take(14) }, Modifier.tvField(), isError = !valid, label = { Text(daText("Fotogramma in secondi","Frame in seconds")) }, singleLine = true)
                 if (app.playback.video?.id == v.id) TextButton(onClick = { time = (app.player.state.value.positionMs / 1000.0).toString() }) {
                     Text(daText("Istante corrente","Current time"))
                 }

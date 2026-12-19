@@ -23,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
@@ -52,7 +51,7 @@ fun AiPanel(app: AppState, videoId: String, title: String, lines: List<Vtt.Line>
     val turns = remember(videoId) { mutableStateListOf<AiAssist.Turn>().apply { addAll(talks[videoId].orEmpty()) } }
     var busy by remember(videoId) { mutableStateOf(false) }
     var q by remember(videoId) { mutableStateOf("") }
-    val scope = rememberCoroutineScope { Quiet }
+    val scope = rememberQuietScope()
     val list = rememberLazyListState()
     LaunchedEffect(turns.size, busy) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size - 1 + if (busy) 1 else 0) }
     fun send(text: String) {
@@ -92,7 +91,7 @@ fun AiPanel(app: AppState, videoId: String, title: String, lines: List<Vtt.Line>
             if (busy) item { Busy(Modifier.fillMaxWidth().padding(16.dp)) }
         }
         OutlinedTextField(
-            q, { q = it.take(2000) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            q, { q = it.take(2000) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).tvField(),
             singleLine = true, shape = Round(24.dp), enabled = !busy,
             placeholder = { Text(tr("Ask about this video")) },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),

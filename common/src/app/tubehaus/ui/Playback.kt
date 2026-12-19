@@ -25,7 +25,10 @@ import app.tubehaus.engine.YouTube
 import app.tubehaus.engine.YtError
 import app.tubehaus.rec.Learn
 import app.tubehaus.data.Settings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -303,6 +306,55 @@ class Playback(private val app: AppState) {
     private var boardCache: Pair<String, Storyboard?> = "" to null
 
     private var job: Job? = null
+    private val watchPage = WatchPageRequest(app.scope)
+    val detailsFailed get() = watchPage.failed
+
+    fun reloadDetails() {
+        val current = video ?: return
+        if (detailsFailed) loadDetails(current)
+    }
+
+    private fun loadDetails(v: Video) {
+        watchPage.start(v.id) { d ->
+            if (video?.id != v.id) return@start
+            val pages = Pager({ app.checkRelated(Page(d.related, d.relatedNext)) },
+                { token -> app.checkRelated(YouTube.relatedMore(token)) })
+            related = pages
+            details = d
+            if (!store.settings.value.hideRelated) launch { pages.load() }
+            // its title is in the app's language (#384); a video opened from a link or a notification knows
+            // only its id, and if it then won't play, this is also where its channel comes from
+            video?.let { cur ->
+                val title = shownTitle(d.title, cur.title, "")
+                if (title != cur.title || cur.author.isEmpty()) video = cur.copy(
+                    title = title, author = cur.author.ifEmpty { d.author },
+                    channelId = cur.channelId.ifEmpty { d.channelId },
+                )
+                // the notification and the cast got the title known when it started
+                if (stream?.id == v.id) player.setTitle(title)
+            }
+            if (!v.music) Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
+            // the top comments' moments and chapters: once it has started, as YouTube's page loads its comments
+            val set = store.settings.value
+            if (set.commentMoments && !set.hideComments) d.commentsToken?.let { t ->
+                launch {
+                    delay(2500)
+                    val top = try {
+                        YouTube.comments(t).items
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Diag.note("moments", e)
+                        emptyList()
+                    }
+                    if (video?.id == v.id) {
+                        moments = v.id to Moments.of(top)
+                        commentChapters = v.id to Moments.chapters(top)
+                    }
+                }
+            }
+        }
+    }
     private var watchedMs = 0L          // the furthest point reached, for learning
     private var prefetched = false      // the next video was asked for ahead (Streams)
     private var learned = false
@@ -428,47 +480,12 @@ class Playback(private val app: AppState) {
         loop = false
         segments = emptyList(); skippable = null; justSkipped = null; skipped.clear(); lastSponsorPos = -1L
         job?.cancel()
+        loadDetails(v)
         job = app.scope.launch {
             if (store.settings.value.sponsor) launch {
                 val s = SponsorBlock.segments(v.id, store.settings.value.sponsorCats)
                 val ignore = store.settings.value.sponsorIgnore
                 if (video?.id == v.id) segments = s.filter { it.category !in ignore }
-            }
-            launch {
-                try {
-                    val d = Infos.get(app.scope, v.id)
-                    if (video?.id == v.id) {
-                        val pages = Pager({ app.checkRelated(Page(d.related, d.relatedNext)) },
-                            { token -> app.checkRelated(YouTube.relatedMore(token)) })
-                        related = pages
-                        details = d
-                        if (!store.settings.value.hideRelated) launch { pages.load() }
-                        // its title is in the app's language (#384); a video opened from a link or a notification knows
-                        // only its id, and if it then won't play, this is also where its channel comes from
-                        video?.let { cur ->
-                            val title = shownTitle(d.title, cur.title, "")
-                            if (title != cur.title || cur.author.isEmpty()) video = cur.copy(
-                                title = title, author = cur.author.ifEmpty { d.author },
-                                channelId = cur.channelId.ifEmpty { d.channelId },
-                            )
-                            // the notification and the cast got the title known when it started
-                            if (stream?.id == v.id) player.setTitle(title)
-                        }
-                        if (!v.music) Learn.rememberRelated(store, v.id, d.related.filterIsInstance<Video>())
-                        // the top comments' moments and chapters: once it has started, as YouTube's page loads its comments
-                        val set = store.settings.value
-                        if (set.commentMoments && !set.hideComments) d.commentsToken?.let { t ->
-                            launch {
-                                delay(2500)
-                                val top = runCatching { YouTube.comments(t).items }.getOrElse { Diag.note("moments", it); emptyList() }
-                                if (video?.id == v.id) {
-                                    moments = v.id to Moments.of(top)
-                                    commentChapters = v.id to Moments.chapters(top)
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
             }
             try {
                 // a saved copy plays from the device, also without internet
@@ -673,6 +690,7 @@ class Playback(private val app: AppState) {
         cancelUpNext()
         finishCurrent()
         job?.cancel()
+        watchPage.cancel()
         player.stop()
         video = null; stream = null; details = null; related = null; error = null; errorAge = false; errorWall = false; queue = emptyList(); ownQueue = false
         leaveSavedList()
@@ -901,4 +919,39 @@ fun heightCap(s: Stream, q: Int): Int {
     if (q <= 0) return Int.MAX_VALUE
     val f = s.video.filter { it.width > 0 && it.height > it.width }.maxByOrNull { it.height } ?: return q
     return q * f.height / f.width
+}
+
+/** The watch page can fail and retry independently of the playing stream. Main thread only. */
+internal class WatchPageRequest(
+    private val scope: CoroutineScope,
+    private val fetch: suspend (String) -> Details = { Infos.get(scope, it) },
+) {
+    var failed by mutableStateOf(false)
+        private set
+    private var job: Job? = null
+
+    fun cancel() {
+        job?.cancel()
+        job = null
+        failed = false
+    }
+
+    fun start(id: String, show: CoroutineScope.(Details) -> Unit) {
+        cancel()
+        job = scope.launch {
+            val page = try {
+                fetch(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive()
+                Diag.note("watch page", e)
+                failed = true
+                return@launch
+            }
+            // The same video may have been reopened since this request started.
+            ensureActive()
+            show(page)
+        }
+    }
 }

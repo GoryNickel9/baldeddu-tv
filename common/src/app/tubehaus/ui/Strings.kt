@@ -378,6 +378,7 @@ private val KO by lazy { mapOf(
     "Removed from this list" to "이 목록에서 뺐어요",
     "Ungrouped" to "그룹 없음",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "이 기기에는 파일 선택 화면이 없어요. 같은 TubeHaus 서버에 연결된 휴대폰이나 컴퓨터에서 가져오거나, 파일 관리자 앱을 설치하세요.",
+    "This device has no folder picker, so the download folder can't be changed." to "이 기기에는 폴더 선택 화면이 없어 다운로드 폴더를 바꿀 수 없어요.",
     "TubeHaus closed unexpectedly" to "TubeHaus가 갑자기 닫혔어요",
     "Last time TubeHaus closed on an error. Copy the report and paste it into a bug report on GitHub or Discord, so it can be fixed." to "지난번에 오류로 TubeHaus가 닫혔어요. 보고서를 복사해서 GitHub나 Discord 버그 신고에 붙여 주시면 고칠 수 있어요.",
     "Autoplay" to "자동재생",
@@ -1174,6 +1175,8 @@ private val KO by lazy { mapOf(
 
 // Español. Machine-made, not yet read by a native speaker: corrections welcome
 private val ES by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Este dispositivo no tiene selector de archivos. Importa desde un teléfono u ordenador conectado al mismo servidor de Baldeddu TV, o instala un gestor de archivos.",
+    "This device has no folder picker, so the download folder can't be changed." to "Este dispositivo no tiene selector de carpetas, así que no se puede cambiar la carpeta de descargas.",
     "Select" to "Seleccionar",
     "{n} selected" to "{n} seleccionados",
     "Add to group" to "Añadir a un grupo",
@@ -2174,6 +2177,8 @@ private val ES by lazy { mapOf(
 
 // 日本語. Machine-made, not yet read by a native speaker: corrections welcome
 private val JA by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "この端末にはファイル選択画面がありません。同じ Baldeddu TV サーバーにつながったスマホやパソコンでインポートするか、ファイルマネージャーを入れてください。",
+    "This device has no folder picker, so the download folder can't be changed." to "この端末にはフォルダ選択画面がないため、ダウンロード先フォルダを変更できません。",
     "Select" to "選択",
     "{n} selected" to "{n} 件を選択",
     "Add to group" to "グループに追加",
@@ -3174,6 +3179,8 @@ private val JA by lazy { mapOf(
 
 // Deutsch. Machine-made, not yet read by a native speaker: corrections welcome
 private val DE by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Dieses Gerät hat keine Dateiauswahl. Importiere auf einem Handy oder Computer, der mit demselben Baldeddu TV-Server verbunden ist, oder installiere einen Dateimanager.",
+    "This device has no folder picker, so the download folder can't be changed." to "Dieses Gerät hat keine Ordnerauswahl, daher lässt sich der Download-Ordner nicht ändern.",
     "Select" to "Auswählen",
     "{n} selected" to "{n} ausgewählt",
     "Add to group" to "Zu Gruppe hinzufügen",
@@ -4174,6 +4181,8 @@ private val DE by lazy { mapOf(
 
 // 简体中文 (Simplified Chinese). Machine-made, not yet read by a native speaker: corrections welcome
 private val ZH by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "此设备没有文件选择器。请在连接到同一 Baldeddu TV 服务器的手机或电脑上导入，或安装一个文件管理器。",
+    "This device has no folder picker, so the download folder can't be changed." to "此设备没有文件夹选择器，无法更改下载文件夹。",
     "Select" to "选择",
     "{n} selected" to "已选择 {n} 个",
     "Add to group" to "加入分组",
@@ -5174,6 +5183,8 @@ private val ZH by lazy { mapOf(
 
 // Português (Portuguese). Machine-made, not yet read by a native speaker: corrections welcome
 private val PT by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Este dispositivo não tem seletor de arquivos. Importe num celular ou computador conectado ao mesmo servidor Baldeddu TV, ou instale um gerenciador de arquivos.",
+    "This device has no folder picker, so the download folder can't be changed." to "Este dispositivo não tem seletor de pastas, então não dá para mudar a pasta de downloads.",
     "Select" to "Selecionar",
     "{n} selected" to "{n} selecionados",
     "Add to group" to "Adicionar a um grupo",
@@ -6174,6 +6185,8 @@ private val PT by lazy { mapOf(
 
 // Français (French). Machine-made, not yet read by a native speaker: corrections welcome
 private val FR by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Cet appareil n'a pas de sélecteur de fichiers. Importez depuis un téléphone ou un ordinateur connecté au même serveur Baldeddu TV, ou installez un gestionnaire de fichiers.",
+    "This device has no folder picker, so the download folder can't be changed." to "Cet appareil n'a pas de sélecteur de dossier, le dossier de téléchargement ne peut donc pas être modifié.",
     "Select" to "Sélectionner",
     "{n} selected" to "{n} sélectionnés",
     "Add to group" to "Ajouter à un groupe",
@@ -7174,6 +7187,8 @@ private val FR by lazy { mapOf(
 
 // Русский (Russian). Machine-made, not yet read by a native speaker: corrections welcome
 private val RU by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "На этом устройстве нет окна выбора файлов. Импортируйте на телефоне или компьютере, подключённом к тому же серверу Baldeddu TV, или установите файловый менеджер.",
+    "This device has no folder picker, so the download folder can't be changed." to "На этом устройстве нет окна выбора папки, поэтому папку загрузок изменить нельзя.",
     "Select" to "Выбрать",
     "{n} selected" to "Выбрано: {n}",
     "Add to group" to "Добавить в группу",
@@ -8174,6 +8189,8 @@ private val RU by lazy { mapOf(
 
 // हिन्दी (Hindi). Machine-made, not yet read by a native speaker: corrections welcome
 private val HI by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "इस डिवाइस में फ़ाइल चुनने की सुविधा नहीं है। उसी Baldeddu TV सर्वर से जुड़े फ़ोन या कंप्यूटर पर इंपोर्ट करें, या कोई फ़ाइल मैनेजर इंस्टॉल करें।",
+    "This device has no folder picker, so the download folder can't be changed." to "इस डिवाइस में फ़ोल्डर चुनने की सुविधा नहीं है, इसलिए डाउनलोड फ़ोल्डर बदला नहीं जा सकता.",
     "Select" to "चुनें",
     "{n} selected" to "{n} चुने गए",
     "Add to group" to "समूह में जोड़ें",
@@ -9174,6 +9191,8 @@ private val HI by lazy { mapOf(
 
 // Bahasa Indonesia (Indonesian). Machine-made, not yet read by a native speaker: corrections welcome
 private val ID by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Perangkat ini tidak punya pemilih file. Impor di ponsel atau komputer yang terhubung ke server Baldeddu TV yang sama, atau pasang pengelola file.",
+    "This device has no folder picker, so the download folder can't be changed." to "Perangkat ini tidak punya pemilih folder, jadi folder download tidak bisa diubah.",
     "Select" to "Pilih",
     "{n} selected" to "{n} dipilih",
     "Add to group" to "Tambahkan ke grup",
@@ -10174,6 +10193,8 @@ private val ID by lazy { mapOf(
 
 // Türkçe (Turkish). Machine-made, not yet read by a native speaker: corrections welcome
 private val TR by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Bu cihazda dosya seçici yok. Aynı Baldeddu TV sunucusuna bağlı bir telefonda veya bilgisayarda içe aktarın ya da bir dosya yöneticisi kurun.",
+    "This device has no folder picker, so the download folder can't be changed." to "Bu cihazda klasör seçici yok, bu yüzden indirme klasörü değiştirilemiyor.",
     "Select" to "Seç",
     "{n} selected" to "{n} seçildi",
     "Add to group" to "Gruba ekle",
@@ -11281,6 +11302,8 @@ private val TR by lazy { mapOf(
 
 // বাংলা (Bengali). Machine-made, not yet read by a native speaker: corrections welcome
 private val BN by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "এই ডিভাইসে ফাইল বাছাইয়ের ব্যবস্থা নেই। একই Baldeddu TV সার্ভারে যুক্ত ফোন বা কম্পিউটারে ইমপোর্ট করুন, অথবা একটি ফাইল ম্যানেজার ইনস্টল করুন।",
+    "This device has no folder picker, so the download folder can't be changed." to "এই ডিভাইসে ফোল্ডার বাছাইয়ের ব্যবস্থা নেই, তাই ডাউনলোড ফোল্ডার বদলানো যাবে না।",
     "Select" to "বাছুন",
     "{n} selected" to "{n}টি বাছা হয়েছে",
     "Add to group" to "দলে যোগ করুন",
@@ -12280,6 +12303,8 @@ private val BN by lazy { mapOf(
 ) }
 
 private val UK by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "На цьому пристрої немає вікна вибору файлів. Імпортуйте на телефоні чи комп'ютері, підключеному до того самого сервера Baldeddu TV, або встановіть файловий менеджер.",
+    "This device has no folder picker, so the download folder can't be changed." to "На цьому пристрої немає вікна вибору теки, тож теку завантажень змінити не можна.",
     "AI assistant" to "ШІ-помічник",
     "Ask about a video with your own AI: its transcript and your question go to this address, only when you ask. Any service with OpenAI's chat API works, also Ollama or LM Studio on your computer (http://localhost:11434/v1). Then \"Ask AI\" is in the transcript" to "Питайте про відео у свого ШІ: субтитри й запитання надсилаються на цю адресу лише тоді, коли ви питаєте. Підходить будь-який сервіс із чат-API OpenAI, а також Ollama чи LM Studio на вашому комп'ютері (http://localhost:11434/v1). Тоді в розшифровці з'явиться «Запитати ШІ»",
     "Address" to "Адреса",
@@ -13350,6 +13375,8 @@ private val UK by lazy { mapOf(
 
 // Tiếng Việt (Vietnamese)
 private val VI by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Thiết bị này không có trình chọn tệp. Hãy nhập trên điện thoại hoặc máy tính kết nối cùng máy chủ Baldeddu TV, hoặc cài một trình quản lý tệp.",
+    "This device has no folder picker, so the download folder can't be changed." to "Thiết bị này không có trình chọn thư mục, nên không thể đổi thư mục tải xuống.",
     "Select" to "Chọn",
     "{n} selected" to "Đã chọn {n}",
     "Add to group" to "Thêm vào nhóm",
@@ -14452,6 +14479,8 @@ private val VI by lazy { mapOf(
 ) }
 
 private val PL by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "To urządzenie nie ma okna wyboru plików. Zaimportuj na telefonie lub komputerze połączonym z tym samym serwerem Baldeddu TV albo zainstaluj menedżer plików.",
+    "This device has no folder picker, so the download folder can't be changed." to "To urządzenie nie ma okna wyboru folderu, więc nie można zmienić folderu pobierania.",
     "Select" to "Zaznacz",
     "{n} selected" to "Zaznaczono: {n}",
     "Add to group" to "Dodaj do grupy",
@@ -15577,6 +15606,8 @@ private val PL by lazy { mapOf(
 
 // Arabic (#320); the layout turns right-to-left with it (App.kt)
 private val AR by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "لا يحتوي هذا الجهاز على أداة لاختيار الملفات. استورد من هاتف أو كمبيوتر متصل بخادم Baldeddu TV نفسه، أو ثبّت مدير ملفات.",
+    "This device has no folder picker, so the download folder can't be changed." to "لا يحتوي هذا الجهاز على أداة لاختيار المجلدات، لذا لا يمكن تغيير مجلد التنزيل.",
     "Select" to "تحديد",
     "{n} selected" to "تم تحديد {n}",
     "Add to group" to "إضافة إلى مجموعة",
@@ -16663,6 +16694,8 @@ private val AR by lazy { mapOf(
 
 // Traditional Chinese (Taiwan) (#360): the Simplified table turned with OpenCC (s2twp, Taiwan words)
 private val ZH_TW by lazy { mapOf(
+    "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "這部裝置沒有檔案選擇器。請在連到同一台 Baldeddu TV 伺服器的手機或電腦上匯入，或安裝檔案管理工具。",
+    "This device has no folder picker, so the download folder can't be changed." to "這部裝置沒有資料夾選擇器，無法變更下載資料夾。",
     "Select" to "選擇",
     "{n} selected" to "已選擇 {n} 個",
     "Add to group" to "加入分組",
@@ -18476,6 +18509,7 @@ private val IT by lazy { mapOf(
     "Removed from this list" to "Rimosso da questo elenco",
     "Ungrouped" to "Senza gruppo",
     "This device has no file picker. Import on a phone or computer connected to the same Baldeddu TV server, or install a file manager." to "Questo dispositivo non permette di selezionare file. Importali da un telefono o computer collegato allo stesso server Baldeddu TV oppure installa un gestore di file.",
+    "This device has no folder picker, so the download folder can't be changed." to "Questo dispositivo non ha un selettore di cartelle. Non puoi cambiare la cartella dei download.",
     "Undo" to "Annulla",
     "Skip {n}" to "Salta {n}",
     "Jump to the highlight" to "Vai al momento saliente",
