@@ -156,8 +156,8 @@ Compared fork `main` at `ca64dbdb` with [two main commits](https://github.com/bi
 | [`88f4e824`](https://github.com/biolend83/tubehaus/commit/88f4e824) | **Desktop stability.** The fork closes QuickJS directly. Upstream schedules closure on the engine thread after pending work. Reproduce shutdown with active jobs before adopting the change. No local crash was observed during this review. |
 | [#581](https://github.com/biolend83/tubehaus/pull/581) `ea910509` | **Video audio.** Upstream infers silence from a small Opus track relative to a dub. File size alone cannot prove silence. Keep manual and original audio choices on videos and Shorts until multilingual tests cover false positives. |
 | [Playback engine](https://github.com/biolend83/tubehaus/commit/54cf5a0d) `74432631`, `d0f1610f`, `173472a9`, `7c79a7fb`, `9c86e1a9`, `acb6a31b` | **Recovery and startup.** Evaluate app-side cut-off detection separately from concurrent client requests, new visitor handling and combined media requests. Test expired URLs, live video, selected audio and fallback before changing SABR. |
-| [Android networking](https://github.com/biolend83/tubehaus/commit/d5415288) `d5415288`, `e07946f6`, `40af8a59`, [pagination](https://github.com/biolend83/tubehaus/commit/bab0e06f) `bab0e06f` | **Performance.** Measure startup, wasted traffic, battery and peak heap before enabling Cronet, extra Shorts downloads or a larger heap. The fork already prepares adjacent streams and adapts memory use. Benchmark the four-row pagination trigger separately. Server read-ahead stays disabled. |
-| [TV sign-in](https://github.com/biolend83/tubehaus/commit/6504248e) `6504248e`, `dd79ef03`, `78cecf37`, `67c27f82`, `3a689958`, `d7f7a602` | **Features.** Keep TV sign-in separate until token storage is isolated per profile. Evaluate automatic downloads, live chat, simple mode, TV screens and seek controls individually against the existing library, account and playback controls. |
+| [Android networking](https://github.com/biolend83/tubehaus/commit/d5415288) `d5415288`, `e07946f6`, `40af8a59` | **Performance.** Measure startup, wasted traffic, battery and peak heap before enabling Cronet, extra Shorts downloads or a larger heap. The fork already prepares adjacent streams and adapts memory use. Four-row pagination shipped in 1.0.30. Server read-ahead stays disabled. |
+| [TV sign-in](https://github.com/biolend83/tubehaus/commit/6504248e) `6504248e`, `dd79ef03`, `78cecf37`, `67c27f82`, `3a689958` | **Features.** Keep TV sign-in separate until token storage is isolated per profile. Evaluate channel and charging options for smart downloads, native app chat, simple mode and TV screens individually. The web chat fix and seek controls shipped in 1.0.30. |
 
 ### Evidence and limits
 
@@ -183,7 +183,7 @@ Reviewed [one main commit](https://github.com/biolend83/tubehaus/compare/b090495
 | android-app · [#614](https://github.com/biolend83/tubehaus/pull/614) `ff1d62cc` | **Video playback.** Add a playback method selector under Quality alongside the proposed Auto button on error. Use the player's position only for the same video and keep paused playback paused. Preserve the fork's saved queue and cross-device resume from 1.0.25. |
 | android-app · [#591](https://github.com/biolend83/tubehaus/pull/591) `b85d1959` | **Navigation.** Extend the pending #583 review. A cancelled retry leaves an empty list marked as started in the fork. Propagate cancellation, restart an empty list on return and restore channel headers with cached lists. Check tab errors and Back on a device. |
 | android-app · [#616](https://github.com/biolend83/tubehaus/pull/616) `d9018525` | **Video durations.** Accept dotted Indonesian durations in the common video parser and badge filter. The fork's new web playlist total uses numeric seconds and does not fix app parsing. Keep existing colon and plain-second handling. |
-| android-app · [#592](https://github.com/biolend83/tubehaus/pull/592) `7178fb11` | **Optional navigation.** This depends on the earlier Previous-video feature. The fork currently seeks by chapter or returns to the start. Only consider restoring the previous video's queue and restarting finished videos together with that feature. |
+| android-app · [#592](https://github.com/biolend83/tubehaus/pull/592) `7178fb11` | **Completed in 1.0.30** with #544. Previous restores the playlist and restarts finished videos. |
 
 ### Offline checks
 
@@ -211,8 +211,75 @@ Reviewed [one main commit](https://github.com/biolend83/tubehaus/compare/b090495
 - On Windows, the isolated release passed 247 Android tests and 260 desktop tests. Android skipped one permission test and desktop skipped two. All 32 profile storage and download tests passed under Linux with JRE 21, including both permission cases.
 - The signed Android APK reports version 1.0.26 and code 20. Its signing certificate matches the 1.0.25 APK. Instrumentation tests compiled. Physical device testing and live WARP rotation remain unverified.
 
+## 2026-12-19 — Published in Baldeddu TV 1.0.27
+
+[Release app-v1.0.27](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.27) and both Raspberry Pi images use [`300c40ea`](https://github.com/GoryNickel9/baldeddu-tv/commit/300c40eac6ec6c4d7a5e5c8b447bd74eefcda03a). The signed Android APK has version code 21. The server API remains at 2.9.0. These five changes originated in the fork. Compare future TubeHaus changes by behavior even if their commit IDs differ.
+
+| Area | Shipped behavior | Regression coverage |
+| --- | --- | --- |
+| Web playback and DASH | Skip optional AVC index requests when the browser confirms a supported, indexed VP9 or AV1 track and the server verifies it. Retry the standard manifest on codec rejection. Bound stalled Shorts preloads and show Play after blocked autoplay without muting the video. | DASH compatibility, preload cancellation, startup timeouts and autoplay. |
+| Android TV layout | Keep touch navigation below 600 dp on the shorter side of a touch window, including landscape. Retain the saved TV preference and allow remote-only devices at any resolution. | Layout threshold tests and Home rotation on an Android 16 emulator. |
+| Browser diagnostics | Separate failed starts and timeouts from successful starts. Report observed phases through the first frame only with statistics enabled and server support. | Event validation, deduplication, older servers and playback in Chromium with Shaka. |
+| Interest cache | Keep only the latest catalog and history cache entry per path. Detect atomic replacements even when timestamps and sizes match. | Reused file identifiers and 100 consecutive catalog replacements on Linux. |
+| SponsorBlock | The web image takes its reporting version from `app.version` in `gradle.properties`. Unpackaged sources use `BaldedduTV/dev`. | Packaging tests and the deployed web module reporting 1.0.27. |
+
+See the [release checks and synthetic DASH benchmark](RELEASE-1.0.27.md). [Android](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50491219535), [server and web](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50491219576) and [ARM64](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50491378359) passed. Both deployed containers reported the release revision and passed their health checks.
+
+## 2026-12-19 — Published in Baldeddu TV 1.0.28
+
+[Release app-v1.0.28](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.28) and both Raspberry Pi images use [`eb8db37a`](https://github.com/GoryNickel9/baldeddu-tv/commit/eb8db37a5860765222a4b6f8a1efb6030046fb38). The signed Android APK has version code 22. The server API remains at 2.9.0. These six changes close the corresponding December 18 and 19 proposals, including the navigation items left open after 1.0.27.
+
+| TubeHaus source | Shipped behavior | Regression coverage |
+| --- | --- | --- |
+| android-app · [`1283537a`](https://github.com/biolend83/tubehaus/commit/1283537a) | Android keeps the manually selected resolution when stream URLs refresh for the same video. Auto and a different video restore the configured limit. | Media3 track selection on Android 16, including paused playback. |
+| android-app · [`68dcbcac`](https://github.com/biolend83/tubehaus/commit/68dcbcac) | The full-screen seek bar clears the system gesture area. A drag starting in that area does not seek. | Gesture boundary tests on Android and desktop. |
+| android-app · [#583](https://github.com/biolend83/tubehaus/pull/583) `22e3e31a` and [#591](https://github.com/biolend83/tubehaus/pull/591) `b85d1959` | Returning to a list resumes interrupted loads and retries. The app discards late results and restores the channel header with cached tabs. | Nine pager tests per platform cover cancellation, retry, pagination and binding the restored screen's loader. |
+| android-app · [#586](https://github.com/biolend83/tubehaus/pull/586) `d62e4882` (issue #585) | Each TV destination has its own state. Back restores the previous search and the Search menu reopens the current query. | Two consecutive searches, Back and menu navigation in desktop Compose. |
+| android-app · [#616](https://github.com/biolend83/tubehaus/pull/616) `d9018525` | The shared parser and badge filter accept Indonesian durations such as `15.59` and `1.02.03`. Existing colon and plain-second parsing still work. | Valid durations, unrelated badges, mixed separators and out-of-range dotted fields. |
+| main · [#518](https://github.com/biolend83/tubehaus/pull/518) `845ae9f4` | Only POSIX systems check mode `0600` on the invite file. Windows still checks reservation recovery and invite reuse. | Password and SSO invite tests on Windows and Linux. Server behavior is unchanged. |
+
+See the [local checks and device limits](RELEASE-1.0.28.md). [Android](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50495771834), [server and web](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50495771894), [ARM64](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50495886183) and the [release tag](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50496421169) passed. The published APK matched the signed build and upgraded 1.0.27 in place on an Android 16 emulator. Both containers passed health checks. Local and public endpoints reported the expected web version and revision.
+
+The [main change](https://github.com/biolend83/tubehaus/compare/d7545696...d3407b99) only updates TubeHaus packages and documentation. Of the [three app commits](https://github.com/biolend83/tubehaus/compare/d9018525...1283537a), two shipped in 1.0.28. [#617](https://github.com/biolend83/tubehaus/pull/617) `8169462c` only adjusts timing in `KeyScrollTest`. Review it with desktop keyboard scrolling if that feature is ported.
+
+## 2026-12-19 — Published in Baldeddu TV 1.0.29
+
+[Release app-v1.0.29](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.29) and both Raspberry Pi images use [`8e513e43`](https://github.com/GoryNickel9/baldeddu-tv/commit/8e513e430e0625607917ebb018377dea3f0b007c). The signed Android APK has version code 23. The server API remains at 2.9.0. All five ports below came from TubeHaus `android-app`.
+
+| TubeHaus source | Shipped behavior | Regression coverage |
+| --- | --- | --- |
+| [#523](https://github.com/biolend83/tubehaus/pull/523) `6c97032f` | A failed background task no longer cancels other work or freezes the screen. Leaving the screen cancels its tasks. The profile chooser reports save failures, unreadable cache files are treated as missing and failed screenshots or download moves release the controls. | Compose redraws, sibling tasks, cancellation on disposal, unreadable files and profile switching. |
+| [#542](https://github.com/biolend83/tubehaus/pull/542) `f8ce0e88` | Retry reloads video details without restarting playback. Closing or reopening the video discards stale results. The fork's related-video filters still apply. | Four tests cover retry, closing the player, reopening the same video and a late failure after switching videos. |
+| [#540](https://github.com/biolend83/tubehaus/pull/540) `2b8b6303` | Eligible video requests use only mirrors listed in the Google Video URL. Connection failures and 5xx responses trigger failover. A second request can start after two seconds without a response. Byte ranges are preserved. Requests with credentials, cookies or an explicit Host header stay on the original path. | 22 local network tests cover delays, refusals, cancellation, partial responses and credential handling. |
+| [#549](https://github.com/biolend83/tubehaus/pull/549) `75cda7aa` | On TV, Up and Down leave text fields. Left and Right still move the cursor. This includes the fork's category, statistics and DeArrow fields. | Desktop Compose focus tests and simulated key presses between fields on Android 16. |
+| [#559](https://github.com/biolend83/tubehaus/pull/559) `6de24aaa` | When Android cannot open a folder picker, the app explains why the download destination cannot change and keeps the existing folder. | File and folder picker messages checked in every supported language. The emulator had a folder picker. |
+
+See the [local checks and limits](RELEASE-1.0.29.md). [Android](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50499907974), [ARM64](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50500050904) and the [release tag](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50500764644) passed. The published APK matched the signed build and upgraded 1.0.28 in place on an Android 16 emulator. Both containers passed their health checks. The local and public endpoints served the release revision.
+
+### TubeHaus changes reviewed after app-v3.0.0
+
+On [main](https://github.com/biolend83/tubehaus/compare/d3407b99...41edb3dc), #620 (`69f19113`) reorganizes documentation and updates the proxy tests to read the new files. #623 (`41edb3dc`) removes a duplicate warning. Neither changes runtime behavior. On [android-app](https://github.com/biolend83/tubehaus/compare/1283537a...ab535258), #618 (`ab535258`) replaces the Hindi language name `हिन्दी` with the greeting `नमस्ते`. Keep the fork's language name.
+
+## 2026-12-19 — Published in Baldeddu TV 1.0.30
+
+[Release app-v1.0.30](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.30) and both Raspberry Pi images use [`8ce1bf4e`](https://github.com/GoryNickel9/baldeddu-tv/commit/8ce1bf4ee359fc6e2c3fd0f20ab1dcf2021b5216). The signed Android APK has version code 24. The server API remains at 2.9.0.
+
+| TubeHaus source | Shipped behavior | Regression coverage |
+| --- | --- | --- |
+| main · [#530](https://github.com/biolend83/tubehaus/pull/530) `b89463bd` | For an audio seek past the start, SABR requests the lowest-bitrate video-only track alongside the selected audio and discards the picture. Startup stays audio-only. If the first read stalls for eight seconds, the server retries with audio alone. | Track selection, missing video, timeout and concurrent requests. On the Pi, both final seeks returned the expected bytes. First-byte times varied from 2.20 to 52.16 seconds. Monitor stalls separately from the completed port. |
+| main · [#554](https://github.com/biolend83/tubehaus/pull/554) `c3f63e0c` | Calm mode keeps the web chat control visible. A late live response clears the unavailable message, including after returning from the mini player. Closing chat stops polling. Hiding comments still hides chat. | Live and replay requests, delayed metadata, stale responses, navigation and calm-mode layout rules. Native app chat is a separate feature. |
+| android-app · [#546](https://github.com/biolend83/tubehaus/pull/546) `bab0e06f` | Grids request the next page four rows from the end. Another request waits until the new page enters view. The loading indicator does not count as a page. | Single and multiple columns, rotation, short pages and repeated requests. |
+| android-app · [#544](https://github.com/biolend83/tubehaus/issues/544) `d7f7a602` and [#592](https://github.com/biolend83/tubehaus/pull/592) `7178fb11` | With the option enabled, Previous in the first three seconds returns to the prior video and restores its playlist and repeat setting. Finished or nearly finished videos restart. A manual queue takes precedence. The option defaults to off. | Ten playback tests cover the time boundary, resume, restart, queue order, saved lists and closing the player. |
+| android-app · [#545](https://github.com/biolend83/tubehaus/issues/545) `d7f7a602` | Double-tap seek on touch screens supports 10, 15, 20 or 30 seconds. The default is 10 seconds. Remote-control arrows keep their existing interval. | Repeated taps, direction, playback bounds, invalid settings and translated labels. |
+
+See the [local tests and Raspberry Pi measurements](RELEASE-1.0.30.md). GitHub checks passed for [server and web](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50505904640), [Android](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50505904618), [ARM64](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50506013575) and the [tag](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50506490010). The published APK matched the signed build and upgraded 1.0.29 in place on an Android 16 emulator. Both containers passed their health checks. Local and public endpoints served the release revision.
+
 ## Next comparison
 
-Review commits **after** [`d7545696`](https://github.com/biolend83/tubehaus/commit/d754569621f2603f6f01ab04b8464c948d7a87e2) on TubeHaus `main` and **after** [`d9018525`](https://github.com/biolend83/tubehaus/commit/d90185259fde17d24e7906cc20608fff540b7670) on `android-app`. The last history-only merge remains `c7777d78`.
+Review commits **after** [`41edb3dc`](https://github.com/biolend83/tubehaus/commit/41edb3dcc8723c8ebaa6ec9a082024735a9e9be3) on TubeHaus `main` and **after** [`ab535258`](https://github.com/biolend83/tubehaus/commit/ab53525879758e4423f0e887cc43a9294110851d) on `android-app`. These are review boundaries. The last history-only merge remains `c7777d78`.
 
-Do not propose completed ports again, including #485, #504, the four fixes shipped in 1.0.24 (#572, #557, #535 and #564) and the six changes shipped in 1.0.26 above. If a later upstream release repeats a fix, review only new behavior or regressions.
+The 1.0.30 review is closed. Remove all 144 remaining TubeHaus commits through the two boundaries above from the candidate list, regardless of priority. This decision does not change which features shipped. For future comparisons, skip any commit that mentions "desktop" anywhere in its Git message, title, area or review note, regardless of case, even if it also affects other platforms.
+
+Do not propose completed work again. This includes #485, #504, the four fixes in 1.0.24 (#572, #557, #535 and #564), the six changes in 1.0.26, the five in 1.0.27, the six in 1.0.28 (`1283537a`, `68dcbcac`, #583 with #591, #586, #616 and #518), the five in 1.0.29 (#523, #542, #540, #549 and #559) and the five in 1.0.30 (#530, #554, #546, #544 with #592, and #545).
+
+Published entries supersede earlier proposals. Match by behavior across release notes, merges and different commit IDs. Revisit only new behavior or regressions. Keep server read-ahead (#529) disabled and continue to exclude Music. Keep offline search separate.
