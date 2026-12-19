@@ -432,8 +432,10 @@ export function syncWatchedMenuItem(seq, watched) {
   it.innerHTML = `${icon(watched ? "replay" : "check")}<span>${watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시")}</span>`;
   return true;
 }
-export function popup(anchor, html, onClick, { align = "right" } = {}) {
+let popupCleanup = null;
+export function popup(anchor, html, onClick, { align = "right", onClose = null } = {}) {
   closePopup();
+  popupCleanup = onClose;
   popupAnchor = anchor;
   const seq = ++popupSeq;
   const p = $("#popup");
@@ -494,6 +496,8 @@ export function popup(anchor, html, onClick, { align = "right" } = {}) {
   return seq;
 }
 export function closePopup(restoreFocus = false) {
+  popupCleanup?.();
+  popupCleanup = null;
   const p = $("#popup");
   const prev = popupAnchor;
   popupAnchor = null;

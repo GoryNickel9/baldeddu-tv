@@ -511,15 +511,27 @@ html.public .w-actions .cast { display: none !important; }
 .acct-h .ic { width: 40px; height: 40px; color: #3949ab; }
 .acct-h b { display: block; font-weight: 500; }
 .acct-h span { font-size: 13px; color: var(--fg2); }
-.notif { width: min(480px, calc(100vw - 16px)); }
+.notif { width: min(480px, calc(100vw - 16px)); max-width: 100%; }
 .nt-h { display: flex; justify-content: space-between; align-items: center; padding: 4px 16px 12px; border-bottom: 1px solid var(--line); font-size: 16px; }
-.nt { display: flex; gap: 16px; padding: 12px 16px; align-items: flex-start; }
+.nt { position: relative; display: flex; gap: 14px; padding: 12px 16px 8px; align-items: flex-start; }
 .nt:hover { background: var(--hover); }
-.nt.new { position: relative; }
 .nt.new::before { content: ""; position: absolute; left: 4px; top: 30px; width: 4px; height: 4px; border-radius: 50%; background: var(--blue); }
 .nt-av img { width: 48px; height: 48px; border-radius: 50%; background: var(--chip); object-fit: cover; }
 .nt-tx { flex: 1; font-size: 14px; line-height: 20px; min-width: 0; }
-.nt-tx span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nt-open { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.nt-open::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+.nt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.nt-later { position: relative; z-index: 2; display: inline-flex; gap: 5px; align-items: center; min-height: 34px; padding: 0 6px; border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--fg); }
+.nt-later .ic { width: 16px; height: 16px; flex: none; }
+.nt-later:hover, .nt-later:focus-visible { background: var(--hover); }
+.nt-later[aria-pressed="true"] { color: var(--blue); }
+.nt-later:disabled { opacity: .6; cursor: progress; }
+@media (max-width: 480px) {
+  .nt { gap: 10px; padding-inline: 12px; }
+  .nt-av img { max-width: 32px; max-height: 32px; }
+  .nt .nt-th { width: 68px; }
+  .nt-later { min-height: 40px; }
+}
 .nt-tx em { font-style: normal; font-size: 12px; color: var(--fg2); }
 .nt-th { width: 86px; aspect-ratio: 16/9; object-fit: cover; flex: none; }
 #modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 700; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; padding: 16px; }

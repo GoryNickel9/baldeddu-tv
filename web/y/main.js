@@ -1,6 +1,6 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
 import { ACCOUNT, $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
-import { dialog } from "./core.js";
+import { dialog, inList, savedLists, setList } from "./core.js";
 import { initAccountStats, statsToday, trackMedia } from "./stats-events.js";
 import { startViewingClock } from "./content-options.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
@@ -335,16 +335,41 @@ async function bell() {
 }
 $("#bell").onclick = async (e) => {
   const anchor = e.currentTarget;
-  const items = await bell();
+  const [items] = await Promise.all([bell(), state.libReady]);
   const seen = local.get("bellSeen", 0);
   local.set("bellSeen", Math.floor(Date.now() / 1000));
   $("#bell .badge").hidden = true;
+  let stopWatching;
   popup(anchor, `<div class="notif"><div class="nt-h"><b>${$t("알림")}</b><a href="/settings" data-nav>${icon("gear")}</a></div>` +
-    (items.length ? items.map((x) => `<a class="nt ${x.published > seen ? "new" : ""}" href="/watch?v=${esc(x.id)}" data-nav data-da-thumb="${esc(x.id)}" data-da-channel="${esc(x.authorId || "")}" data-da-length="${+x.len || 0}">
+    (items.length ? items.map((x) => `<div class="nt ${x.published > seen ? "new" : ""}" data-da-thumb="${esc(x.id)}" data-da-channel="${esc(x.authorId || "")}" data-da-length="${+x.len || 0}">
       <span class="nt-av"><img src="${esc(state.lib.subs[x.authorId]?.thumb || "")}" alt=""></span>
-      <span class="nt-tx"><span>${$t("{0}에서 업로드한 동영상: {1}", `<bdi>${esc(x.author)}</bdi>`, `<bdi>${esc(x.title)}</bdi>`)}</span><em>${ago(x.published)}</em></span>
-      ${thumbSlot(thumb(x.id, "mqdefault"), "", "", "nt-th")}</a>`).join("") : `<div class="sub" style="padding:24px">${$t("새 소식이 없어요")}</div>`) + "</div>",
-    () => { });
+      <div class="nt-tx"><a class="nt-open" href="/watch?v=${esc(x.id)}" data-nav>${$t("{0}에서 업로드한 동영상: {1}", `<bdi>${esc(x.author)}</bdi>`, `<bdi>${esc(x.title)}</bdi>`)}</a>
+        <div class="nt-meta"><em>${ago(x.published)}</em><button type="button" class="nt-later" data-tvfocus>${icon("later")}${esc($t("나중에 볼 동영상"))}</button></div>
+      </div>
+      ${thumbSlot(thumb(x.id, "mqdefault"), "", "", "nt-th")}</div>`).join("") : `<div class="sub" style="padding:24px">${$t("새 소식이 없어요")}</div>`) + "</div>",
+    () => {}, { onClose: () => stopWatching?.() });
+  if (!items.length) return;
+  const buttons = $$("#popup .nt-later");
+  function paint() {
+    buttons.forEach((button, i) => {
+      const saved = inList("wl", items[i].id);
+      if (button.getAttribute("aria-pressed") === String(saved)) return;
+      button.setAttribute("aria-pressed", String(saved));
+      button.title = saved ? $t("나중에 볼 동영상에서 삭제") : $t("나중에 볼 동영상에 저장");
+      button.setAttribute("aria-label", button.title + " · " + items[i].title);
+      button.querySelector(".ic").outerHTML = icon(saved ? "check" : "later");
+    });
+  }
+  paint();
+  stopWatching = savedLists.observe("wl", paint);
+  buttons.forEach((button, i) => {
+    button.onclick = async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      try { await setList("wl", normVideo(items[i]), button.getAttribute("aria-pressed") !== "true"); }
+      finally { button.disabled = false; }
+    };
+  });
 };
 setInterval(bell, 10 * 60000);
 

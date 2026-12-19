@@ -2,7 +2,7 @@
 
 1. Su Android il pulsante **Guarda più tardi** nella notifica salva il video e apre la playlist.
 2. Le playlist aperte sul web e su Android mostrano le aggiunte dai correlati appena confermate. Mentre la pagina è visibile, i client controllano ogni 3 secondi se un altro dispositivo ha modificato la lista.
-3. La barra laterale del web mostra per primi i canali con le pubblicazioni più recenti nel feed delle iscrizioni.
+3. Sul web puoi salvare un video in **Guarda più tardi** dalla campanella. La spunta indica che il video è già in lista. Premila di nuovo per rimuoverlo. Nella barra laterale trovi prima i canali con le pubblicazioni più recenti.
 4. Per le dirette in differita il server precarica fino a tre segmenti. A 1,5× il player torna a velocità normale negli ultimi 3 secondi prima del limite della diretta.
 5. Quando apri un video, il player cerca sul server la posizione salvata dall’altro dispositivo. Chiudere un video già in pausa non sovrascrive i progressi fatti altrove.
 
