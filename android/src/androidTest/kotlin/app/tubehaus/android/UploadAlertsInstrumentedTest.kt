@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
 import app.tubehaus.engine.Video
-import app.tubehaus.ui.Screen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -92,10 +91,15 @@ class UploadAlertsInstrumentedTest {
             assertEquals("Live", b.extras.getString(Notification.EXTRA_TEXT))
             val save = b.actions.single().actionIntent
             assertNotEquals(a.actions.single().actionIntent, save)
+            if (Build.VERSION.SDK_INT >= 31) {
+                assertEquals(true, save.isBroadcast)
+                assertEquals(true, b.contentIntent.isActivity)
+            }
+            val screen = ctx.tube.state.current
             save.send()
             expectCount(1)
             assertEquals(ids.first(), alerts().single().tag)
-            instrumentation.runOnMainSync { assertEquals(Screen.Local("wl"), ctx.tube.state.current) }
+            instrumentation.runOnMainSync { assertEquals(screen, ctx.tube.state.current) }
             assertEquals(listOf(live.id), store.lib.value.wl.filter { it.id == first.id || it.id == live.id }.map { it.id })
         } finally {
             ids.forEach { nm.cancel(it, UploadAlerts.NOTIFY_ID) }
