@@ -136,6 +136,8 @@ object UploadAlerts {
         val save = Intent(ctx, WatchLaterReceiver::class.java).apply {
             // PendingIntent identity includes the URI, but ignores the extras.
             action = "cc.baldeddu.tv.WATCH_LATER"
+            // Prioritize the tap over queued background broadcasts without starting an activity.
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             data = Uri.fromParts("watchlater", tag, null)
             putExtra("person", person)
             putExtra("video", storeJson.encodeToString(Meta.serializer(), video.meta()))
