@@ -1,7 +1,7 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
 import { bellItems } from "./bells.js";
 import { ACCOUNT, $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
-import { channelBells, dialog, inList, savedLists, setList } from "./core.js";
+import { subscriptionMenu, dialog, inList, savedLists, setList } from "./core.js";
 import { initAccountStats, statsToday, trackMedia } from "./stats-events.js";
 import { startViewingClock } from "./content-options.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
@@ -137,11 +137,7 @@ document.addEventListener("click", (e) => {
     import("./core.js").then(({ setSub, isSub }) => {
       const cid = sb.dataset.subbtn;
       if (isSub(cid)) {
-        popup(sb, mi("alerts", "bell", LANG.startsWith("it") ? "Notifiche" : "Notifications") +
-          mi("unsub", "close", $t("구독 취소")), (a) => {
-          if (a === "alerts") channelBells(cid);
-          if (a === "unsub") setSub(cid, sb.dataset.name, sb.dataset.thumb, false);
-        }, { align: "left" });
+        subscriptionMenu(sb);
       } else setSub(cid, sb.dataset.name, sb.dataset.thumb, true);
     });
     return;

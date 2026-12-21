@@ -562,6 +562,10 @@ html.public .w-actions .cast { display: none !important; }
 .bell-form label { display: grid; gap: 6px; margin-top: 12px; }
 .bell-form p { line-height: 1.5; }
 .bell-form footer { display: flex; justify-content: flex-end; gap: 8px; }
+#popup .bell-choice span { display: flex; align-items: center; gap: 12px; flex: 1; }
+#popup .bell-choice span .ic { margin-inline-start: auto; color: var(--fg); }
+#popup .bell-form { width: min(320px, calc(100vw - 16px)); padding: 8px 16px; font-size: 14px; }
+#popup .bell-form p { margin: 0; color: var(--fg2); }
 .savelist { max-height: 300px; overflow-y: auto; }
 .newpl { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 .newpl .ghost { display: flex; align-items: center; gap: 12px; padding: 8px 0; }

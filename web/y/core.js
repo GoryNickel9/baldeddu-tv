@@ -66,7 +66,62 @@ export async function setSub(cid, name, thumbUrl, on) {
   } catch (e) { toast(e.message); }
 }
 const bellText = (it, en) => LANG.startsWith("it") ? it : en;
-export function channelBells(initial) {
+function bellFields() {
+  const l = bellText;
+  return `<div>
+        <p>${l("Lascia vuoto il primo campo per usare i temi ricorrenti nella cronologia. Separa con virgole le frasi da cercare nei titoli. Le esclusioni hanno la precedenza.",
+          "Leave includes blank for recurring topics in your history. Separate title phrases with commas. Exclusions win.")}</p>
+        <label>${l("Includi solo","Include only")}<input class="sx-in" maxlength="120" pattern="[^|]*" placeholder="poker, short deck"></label>
+        <label>${l("Escludi","Exclude")}<input class="sx-in" maxlength="120" pattern="[^|]*" placeholder="live"></label>
+      </div>`;
+}
+
+function readFilters(rule, include, exclude) {
+  [include.value, exclude.value] = rule.startsWith("auto:") ? rule.slice(5).split("|") : ["", ""];
+}
+
+function saveBell(id, mode, include, exclude) {
+  const rule = mode === "auto" ? `auto:${include.value.trim()}|${exclude.value.trim()}` : mode;
+  settings.bellRules = { ...settings.bellRules, [id]: rule };
+  toast(bellText("Preferenze salvate", "Preferences saved"));
+}
+
+export function subscriptionMenu(anchor) {
+  const { subbtn: id, name, thumb } = anchor.dataset;
+  const rule = settings.bellRules[id] || "all";
+  const active = rule.split(":")[0];
+  const l = bellText;
+  const choice = (mode, symbol, label) => mi(mode, symbol, label +
+    (active === mode ? icon("check") : ""));
+  popup(anchor, choice("all", "bell", l("Tutte", "All")) +
+    choice("auto", "tune", l("Personalizzate", "Personalized")) +
+    choice("none", "mute", l("Nessuna", "None")) +
+    "<hr>" + mi("unsub", "close", $t("구독 취소")), action => {
+    if (action === "unsub") return setSub(id, name, thumb, false);
+    if (action !== "auto") return saveBell(id, action);
+    popup(anchor, `<form class="bell-form">
+      <strong>${l("Personalizzate", "Personalized")}</strong>${bellFields()}
+      <footer><button type="button" class="pill ghost">${l("Chiudi","Close")}</button>
+      <button class="pill" type="submit">${l("Salva","Save")}</button></footer></form>`, () => {}, { align: "left" });
+    const form = $("#popup .bell-form");
+    const [include, exclude, cancel] = form.elements;
+    readFilters(rule, include, exclude);
+    cancel.onclick = () => subscriptionMenu(anchor);
+    form.onsubmit = e => {
+      e.preventDefault();
+      saveBell(id, "auto", include, exclude);
+      closePopup(true);
+    };
+    include.focus({ preventScroll: true });
+  }, { align: "left" });
+  for (const item of $$("#popup .mi[data-a]:not([data-a=unsub])")) {
+    item.classList.add("bell-choice");
+    item.setAttribute("role", "menuitemradio");
+    item.setAttribute("aria-checked", String(item.dataset.a === active));
+  }
+}
+
+export function channelBells() {
   const subs = Object.entries(state.lib.subs).sort((a, b) => (a[1].name || a[0]).localeCompare(b[1].name || b[0]));
   const l = bellText;
   const { box, close } = dialog(`<h2>${l("Notifiche per canale", "Channel notifications")}</h2>
@@ -78,18 +133,12 @@ export function channelBells(initial) {
         <option value="auto">${l("Personalizzate","Personalized")}</option>
         <option value="none">${l("Nessuna","None")}</option>
       </select>
-      <div>
-        <p>${l("Lascia vuoto il primo campo per usare i temi ricorrenti nella cronologia. Separa con virgole le frasi da cercare nei titoli. Le esclusioni hanno la precedenza.",
-          "Leave includes blank for recurring topics in your history. Separate title phrases with commas. Exclusions win.")}</p>
-        <label>${l("Includi solo","Include only")}<input class="sx-in" maxlength="120" pattern="[^|]*" placeholder="poker, short deck"></label>
-        <label>${l("Escludi","Exclude")}<input class="sx-in" maxlength="120" pattern="[^|]*" placeholder="live"></label>
-      </div>
+      ${bellFields()}
       <footer><button type="button" class="pill ghost" data-close>${l("Chiudi","Close")}</button>
       <button class="pill" type="submit">${l("Salva","Save")}</button></footer>
     </form>`);
   const form = box.querySelector("form");
   const [channel, mode, include, exclude] = form.elements;
-  if (initial) channel.value = initial;
   mode.onchange = () => {
     include.disabled = exclude.disabled = mode.value !== "auto";
     include.parentElement.parentElement.hidden = include.disabled;
@@ -97,17 +146,15 @@ export function channelBells(initial) {
   channel.onchange = () => {
     const rule = settings.bellRules[channel.value] || "all";
     mode.value = rule.split(":")[0];
-    [include.value, exclude.value] = mode.value === "auto" ? rule.slice(5).split("|") : ["", ""];
+    readFilters(rule, include, exclude);
     mode.onchange();
   };
   channel.onchange();
   form.onsubmit = e => {
     e.preventDefault();
     if (!channel.value) return;
-    const value = mode.value === "auto" ? `auto:${include.value.trim()}|${exclude.value.trim()}` : mode.value;
-    settings.bellRules = { ...settings.bellRules, [channel.value]: value };
+    saveBell(channel.value, mode.value, include, exclude);
     close();
-    toast(l("Preferenze salvate", "Preferences saved"));
   };
 }
 export function subBtn(cid, name, thumbUrl, big = false) {

@@ -1,6 +1,6 @@
 # Notifiche per canale
 
-Apri **Iscritto** nella pagina di un canale oppure **Notifiche per canale** nelle impostazioni. Sul web scegli il canale dal menu e premi **Salva** prima di passare al successivo.
+Apri **Iscritto** nella pagina di un canale oppure **Notifiche per canale** nelle impostazioni. Sul web il menu **Iscritto** modifica solo il canale aperto. **Tutte** e **Nessuna** si applicano subito. Per **Personalizzate**, imposta i filtri nel menu e premi **Salva**. Nelle impostazioni puoi scegliere fra tutti i canali.
 
 1. **Tutte** mantiene gli avvisi ordinari. Gli Shorts restano esclusi.
 2. **Personalizzate** cerca nei titoli le frasi indicate in **Includi solo**. Basta una corrispondenza, senza distinguere maiuscole e minuscole. Separa le frasi con virgole. Per esempio, con `poker, short deck` e `live` in **Escludi**, «Short Deck live» viene scartato.

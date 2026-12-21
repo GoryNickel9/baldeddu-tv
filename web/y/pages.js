@@ -502,11 +502,16 @@ export async function channel(page, m, alive) {
   const body = $(".ch-body", page);
 
   if (tab === "") {
-    const lv = norm(c.latestVideos || []);
+    // The channel overview mixes featured and popular shelves. Use the Videos tab's upload order.
+    body.innerHTML = spinner;
+    const uploads = await channelUploads(ucid, "videos", "newest").catch(() => null);
+    if (!alive()) return;
+    const lv = norm(uploads?.videos || []);
     body.innerHTML = (lv.length ? `<h3 class="sec">${$t("최신 동영상")}</h3><div class="vgrid">${lv.slice(0, 12).map((v) => card(v, "grid")).join("")}</div>` : "") +
       (c.relatedChannels?.length ? `<h3 class="sec">${$t("추천 채널")}</h3><div class="chan-row">${c.relatedChannels.map((r) => `<a href="/channel/${esc(r.authorId)}" data-nav class="chan-mini">${avatar(pickThumb(r.authorThumbnails, 176), "xl")}<span>${esc(r.author)}</span></a>`).join("")}</div>` : "");
     fillProgress(body);
-    if (!lv.length) body.innerHTML = empty("info", $t("아직 동영상이 없는 채널이에요"));
+    if (!lv.length) body.insertAdjacentHTML("afterbegin", empty("info", uploads
+      ? $t("아직 동영상이 없는 채널이에요") : $t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.")));
     return;
   }
   if (tab === "playlists") {
@@ -564,7 +569,7 @@ export async function channel(page, m, alive) {
   const g = $(".vgrid", body);
   let cont = "";
   const load = async () => {
-    const r = await api(`/api/v1/channels/${ucid}/${tab}?sort_by=${sort}${cont ? "&continuation=" + encodeURIComponent(cont) : ""}`, { ttl: 300000 });
+    const r = await channelUploads(ucid, tab, sort, cont);
     let list = norm(r.videos || []);
     if (tab === "shorts") list = list.map((v) => ({ ...v, short: true }));
     remember(list);
@@ -575,6 +580,11 @@ export async function channel(page, m, alive) {
   };
   if (await load()) infinite(g, load);
   if (!g.children.length) body.innerHTML = empty("info", $t("동영상이 없어요"));
+}
+function channelUploads(ucid, tab, sort, continuation) {
+  const query = new URLSearchParams({ sort_by: sort });
+  if (continuation) query.set("continuation", continuation);
+  return api(`/api/v1/channels/${ucid}/${tab}?${query}`, { ttl: 300000 });
 }
 const fmtSubCount = (n) => (n == null ? "?" : fmtShort(+n));
 
