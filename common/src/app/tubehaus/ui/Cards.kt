@@ -1,6 +1,7 @@
 package app.tubehaus.ui
 
 import app.tubehaus.data.Library
+import app.tubehaus.data.withBell
 import app.tubehaus.data.Settings
 
 import app.tubehaus.engine.YouTube
@@ -169,8 +170,11 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     // subscribed, with the bell in use: the pill carries the channel's bell and opens YouTube's menu (all, none, unsubscribe)
     val set by app.store.settings.state.collectAsState()
-    val withBell = subbed && app.bellShown()
-    val muted = cid in set.bellMuted
+    val withBell = subbed
+    val rule = set.bellRules[cid] ?: if (cid in set.bellMuted) "none" else "all"
+    val muted = rule == "none"
+    var editBell by remember(cid) { mutableStateOf(false) }
+    if (editBell) BellEditor(app, cid, name, rule) { editBell = false }
     var menu by remember { mutableStateOf(false) }
     fun unsubscribe() {
         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff)
@@ -197,14 +201,20 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(tr("All notifications")) },
                 leadingIcon = { Icon(Sym.Notifications.fill, null) },
-                trailingIcon = { if (!muted) Icon(Sym.Check.outline, null) },
-                onClick = { menu = false; app.store.settings.update { it.copy(bellMuted = it.bellMuted - cid) } },
+                trailingIcon = { if (rule == "all") Icon(Sym.Check.outline, null) },
+                onClick = { menu = false; app.store.settings.update { it.withBell(cid, "all") } },
+            )
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(tr("Personalized alerts")) },
+                leadingIcon = { Icon(Sym.Notifications.outline, null) },
+                trailingIcon = { if (rule.startsWith("auto:")) Icon(Sym.Check.outline, null) },
+                onClick = { menu = false; editBell = true },
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(tr("None")) },
                 leadingIcon = { Icon(Sym.Notifications.outline, null) },
                 trailingIcon = { if (muted) Icon(Sym.Check.outline, null) },
-                onClick = { menu = false; app.store.settings.update { it.copy(bellMuted = (it.bellMuted - cid) + cid) } },
+                onClick = { menu = false; app.store.settings.update { it.withBell(cid, "none") } },
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(tr("Unsubscribe")) },
@@ -212,7 +222,6 @@ fun SubscribeButton(cid: String, name: String, thumb: String, app: AppState) {
                 onClick = {
                     menu = false
                     unsubscribe()
-                    app.store.settings.update { it.copy(bellMuted = it.bellMuted - cid) }
                     app.toast(tr("Unsubscribed"), tr("Undo")) { app.store.subscribe(cid, name, thumb, true) }
                 },
             )

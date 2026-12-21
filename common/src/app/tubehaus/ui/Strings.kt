@@ -18657,6 +18657,13 @@ private val IT by lazy { mapOf(
     "Best picture" to "Qualità video migliore",
     "Up to 4K, as sharp as the video and your screen allow" to "Fino a 4K, alla risoluzione più alta consentita dal video e dallo schermo",
     "All notifications" to "Tutte le notifiche",
+    "Channel notifications" to "Notifiche per canale",
+    "Personalized alerts" to "Personalizzate",
+    "Save personalized alerts" to "Salva personalizzate",
+    "Include only" to "Includi solo",
+    "Exclude" to "Escludi",
+    "Leave includes blank for recurring topics in your history. Separate title phrases with commas. Exclusions win." to
+        "Lascia vuoto il primo campo per usare i temi ricorrenti nella cronologia. Separa con virgole le frasi da cercare nei titoli. Le esclusioni hanno la precedenza.",
     "None" to "Nessuna",
     "Unsubscribed" to "Iscrizione annullata",
     "Save as playlist" to "Salva come playlist",

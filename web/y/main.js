@@ -1,6 +1,7 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
+import { bellItems } from "./bells.js";
 import { ACCOUNT, $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
-import { dialog, inList, savedLists, setList } from "./core.js";
+import { channelBells, dialog, inList, savedLists, setList } from "./core.js";
 import { initAccountStats, statsToday, trackMedia } from "./stats-events.js";
 import { startViewingClock } from "./content-options.js";
 import { player, routes, state, loadLib, navigate, render, renderGuideSubs, popup, mi, keysDialog, initCardHover, markRestore, saveScroll, known, videoMenu, pageCleanup } from "./core.js";
@@ -136,7 +137,11 @@ document.addEventListener("click", (e) => {
     import("./core.js").then(({ setSub, isSub }) => {
       const cid = sb.dataset.subbtn;
       if (isSub(cid)) {
-        popup(sb, mi("unsub", "close", $t("구독 취소")), (a) => { if (a === "unsub") setSub(cid, sb.dataset.name, sb.dataset.thumb, false); }, { align: "left" });
+        popup(sb, mi("alerts", "bell", LANG.startsWith("it") ? "Notifiche" : "Notifications") +
+          mi("unsub", "close", $t("구독 취소")), (a) => {
+          if (a === "alerts") channelBells(cid);
+          if (a === "unsub") setSub(cid, sb.dataset.name, sb.dataset.thumb, false);
+        }, { align: "left" });
       } else setSub(cid, sb.dataset.name, sb.dataset.thumb, true);
     });
     return;
@@ -315,22 +320,30 @@ function applyBell() {
 }
 applyBell();
 addEventListener("settings", e => {
+  if (e.detail === "bellRules") { if (!settings.bellOff) bell(); return; }
   if (e.detail !== "bellOff") return;
   applyBell();
   if (!settings.bellOff) bell();
 });
+let bellRequest = 0;
 async function bell() {
+  const request = ++bellRequest;
   if (settings.bellOff && !Object.keys(state.lib.subs).length) return [];
   try {
     const f = await lib("feed", { ttl: 120000, quiet: true });
     renderGuideSubs(f.items);
     if (settings.bellOff) return [];
     const seen = local.get("bellSeen", 0);
-    const fresh = f.items.filter((x) => x.published > seen && !x.short);
+    const rules = settings.bellRules;
+    const auto = Object.values(rules).some(rule => rule.startsWith("auto:|"));
+    const history = auto ? await lib("hist?n=100", { ttl: 60000, quiet: true }).catch(() => null) : null;
+    const items = bellItems(f.items, rules, history?.items || []);
+    if (request !== bellRequest) return items.slice(0, 25);
+    const fresh = items.filter(x => x.published > seen);
     const b = $("#bell .badge");
     b.textContent = fresh.length > 9 ? "9+" : fresh.length;
     b.hidden = !fresh.length;
-    return f.items.filter((x) => !x.short).slice(0, 25);
+    return items.slice(0, 25);
   } catch { return []; }
 }
 $("#bell").onclick = async (e) => {

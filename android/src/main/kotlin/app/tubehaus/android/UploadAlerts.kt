@@ -1,5 +1,7 @@
 package app.tubehaus.android
 
+import app.tubehaus.data.BellFilter
+
 import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -77,7 +79,10 @@ object UploadAlerts {
         val first = !file.exists()
         val seen = if (first) emptyList() else file.readLines().filter { it.isNotBlank() }
         val (fresh, keep) = step(seen, all, set.bellMuted.toSet(), Sys.nowMs() / 1000 - MAX_AGE_SEC)
-        if (!first && fresh.isNotEmpty() && !onScreen()) notify(ctx, fresh, person)
+        if (!first && fresh.isNotEmpty() && !onScreen()) {
+            val alerts = BellFilter(state.store.settings.value, state.store.lib.value.hist)
+            notify(ctx, fresh.filter(alerts::accepts), person)
+        }
         file.writeText(keep.joinToString("\n"))
         return true
     }
@@ -119,7 +124,7 @@ object UploadAlerts {
                 val picture = pictures.load(video, before)
                 val now = store.settings.value
                 if (store.people.value.current != person || now.kids || !now.uploadAlerts || now.subsFeedOff) return
-                if (video.channelId in now.bellMuted) continue
+                if (!BellFilter(now, store.lib.value.hist).accepts(video)) continue
                 val tag = "upload:$person:${video.id}"
                 nm.notify(tag, NOTIFY_ID, notification(ctx, video, person, tag, index > 0, picture.takeIf { before == now }))
             }

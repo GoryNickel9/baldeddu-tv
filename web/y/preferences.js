@@ -1,7 +1,7 @@
 // Only account preferences belong here. In particular, never copy endpoints, votes,
 // private browsing choices, credentials or hardware settings from yt.settings.
 const keys = `
-  autoplay calm captions sponsor dislikes heatmap dearrow dearrowThumbs
+  bellRules autoplay calm captions sponsor dislikes heatmap dearrow dearrowThumbs
   hideShorts homeShorts homeContinue homeRelated soundNorm soundVideo
   homeTrending homeFocused homeOff subsHideAll homeStart homeGreeting hideComments hideRelated hideThumbs
   resume autoTranslate breakMinutes dailyMinutes
@@ -40,6 +40,10 @@ export function preferenceRequest(account, snapshot, baseline) {
   for (const k of Object.keys(changes)) {
     if (!Object.hasOwn(baseline, k)) { seed[k] = changes[k]; delete changes[k]; }
   }
+  if (changes.bellRules) {
+    changes.bellRules = Object.fromEntries(Object.entries(changes.bellRules)
+      .filter(([id, rule]) => baseline.bellRules[id] !== rule));
+  }
   return Object.keys(seed).length ? { account, seed, changes } : { account, changes };
 }
 
@@ -51,6 +55,15 @@ export function mergePreferences(settings, sent, received) {
   for (const key of Object.keys(sent)) {
     if (!Object.hasOwn(received, key)) continue;
     baseline[key] = received[key];
+    if (key === "bellRules") {
+      const pending = Object.entries(now.bellRules).filter(([id, rule]) => sent.bellRules[id] !== rule);
+      const merged = { ...received.bellRules, ...Object.fromEntries(pending) };
+      if (!same(merged, now.bellRules)) {
+        settings.bellRules = merged;
+        changed.push(key);
+      }
+      continue;
+    }
     if (editedPair && (key === "dearrow" || key === "hideThumbs")) continue;
     // dearrow is merged before hideThumbs. Preserve the actual server baseline
     // so that a legacy inconsistent pair is corrected on the next exchange.
@@ -80,6 +93,11 @@ export function accountReminders(account, settings, local) {
 }
 
 export function startPreferenceSync(account, settings, local, api) {
+  const bellKey = account ? "bells.account." + account : "bells.guest";
+  settings.bellRules = local.get(bellKey, {});
+  addEventListener("settings", ({ detail }) => {
+    if (detail === "bellRules") local.set(bellKey, settings.bellRules);
+  });
   if (!account) return;
   const saveReminders = accountReminders(account, settings, local);
   const key = "sharedSettings." + account;

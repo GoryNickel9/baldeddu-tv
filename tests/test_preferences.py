@@ -22,6 +22,16 @@ class SharedPreferences(unittest.TestCase):
         self.assertEqual(status, 200)
         return response["values"]
 
+    def test_channel_bells(self):
+        self.exchange(seed={"bellRules": {"A": "none"}})
+        self.exchange(seed={"bellRules": {"A": "all", "B": "none"}})
+        self.exchange(changes={"bellRules": {"B": "auto:poker|live"}})
+        self.assertEqual(self.exchange()["bellRules"], {"A": "none", "B": "auto:poker|live"})
+        for value in ["invalid", "auto:abc", "auto:" + "x" * 121 + "|", 5]:
+            self.assertEqual(ts.sync_preferences({"account": "alice", "changes": {"bellRules": {"A": value}}})[0], 400)
+        with patch.object(ts._req, "user", "bob"):
+            self.assertNotIn("bellRules", self.exchange())
+
     def test_home_and_subscription_layout(self):
         layout = {"homeOff": True, "subsHideAll": True}
         self.assertEqual(self.exchange(changes=layout), layout)

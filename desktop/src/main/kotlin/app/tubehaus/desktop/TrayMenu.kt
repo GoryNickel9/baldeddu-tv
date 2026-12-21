@@ -1,5 +1,7 @@
 package app.tubehaus.desktop
 
+import app.tubehaus.data.BellFilter
+
 import app.tubehaus.data.AppTheme
 
 import androidx.compose.foundation.background
@@ -88,9 +90,9 @@ private suspend fun uploadAlerts(state: AppState, icon: TrayIcon, onAlert: (Vide
         if (set.uploadAlerts && !set.subsFeedOff && state.store.lib.value.subs.isNotEmpty()) {
             val all = runCatching { state.feed.all(force = true) }.getOrNull().orEmpty()
             if (all.isNotEmpty()) {
-                val muted = set.bellMuted.toSet()
+                val alerts = BellFilter(state.store.settings.value, state.store.lib.value.hist)
                 val from = Sys.nowMs() / 1000 - ALERT_MAX_AGE_SEC
-                val fresh = all.filter { it.id !in known && !it.short && it.channelId !in muted && it.publishedAt > from }
+                val fresh = all.filter { it.id !in known && !it.short && alerts.accepts(it) && it.publishedAt > from }
                 known += all.map { it.id }
                 val inFront = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow != null
                 if (ready && fresh.isNotEmpty() && !inFront) {

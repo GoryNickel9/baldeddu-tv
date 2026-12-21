@@ -1,0 +1,15 @@
+# Notifiche per canale
+
+Apri **Iscritto** nella pagina di un canale oppure **Notifiche per canale** nelle impostazioni. Sul web scegli il canale dal menu e premi **Salva** prima di passare al successivo.
+
+1. **Tutte** mantiene gli avvisi ordinari. Gli Shorts restano esclusi.
+2. **Personalizzate** cerca nei titoli le frasi indicate in **Includi solo**. Basta una corrispondenza, senza distinguere maiuscole e minuscole. Separa le frasi con virgole. Per esempio, con `poker, short deck` e `live` in **Escludi**, «Short Deck live» viene scartato.
+3. **Nessuna** silenzia il canale. I video rimangono nelle iscrizioni.
+
+Se lasci vuoto **Includi solo**, il filtro cerca parole di almeno quattro caratteri presenti nei titoli di almeno due video diversi tra gli ultimi 100 della cronologia disponibile. Ignora alcune parole comuni e applica sempre le esclusioni. Senza corrispondenze non invia avvisi. Ogni campo accetta fino a 120 caratteri e non ammette la barra verticale.
+
+## Sincronizzazione
+
+Aggiorna prima il server, poi i client. Accedi con lo stesso account e abilita la sincronizzazione delle preferenze. I profili locali e la modalità bambini restano esclusi. Le preferenze si aggiornano al successivo scambio con il server. Due modifiche su canali diversi si sommano. Sullo stesso canale vale l'ultima modifica ricevuta.
+
+Il server conserva le regole in `preferences.json` sotto `bellRules`, indicizzate per ID canale. I valori sono `all`, `none` o `auto:inclusioni|esclusioni`. Il client importa i silenziamenti precedenti come `none`. Lo stato di lettura, i permessi di sistema e la visibilità della campanella rimangono locali. Cronologie diverse possono produrre selezioni automatiche diverse.

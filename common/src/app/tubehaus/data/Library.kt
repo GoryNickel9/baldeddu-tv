@@ -255,6 +255,7 @@ data class Settings(
     /** when the bell's page was last opened, epoch seconds; uploads after it count as new */
     val notifSeen: Long = 0,
     /** channels whose uploads the bell leaves out (their "None" in the Subscribed menu) */
+    val bellRules: Map<String, String> = emptyMap(),
     val bellMuted: List<String> = emptyList(),
     /** after a double tap forward, a button to the most replayed part ahead */
     val jumpAhead: Boolean = true,

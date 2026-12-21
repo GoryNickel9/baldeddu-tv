@@ -557,6 +557,11 @@ html.public .w-actions .cast { display: none !important; }
 .share-link { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); background: var(--bg); padding: 8px 8px 8px 12px; }
 .share-link input { flex: 1; border: 0; background: none; outline: 0; min-width: 0; }
 .dlg .chk { margin-top: 12px; }
+.bell-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.bell-form .sx-in { width: 100%; min-height: 44px; }
+.bell-form label { display: grid; gap: 6px; margin-top: 12px; }
+.bell-form p { line-height: 1.5; }
+.bell-form footer { display: flex; justify-content: flex-end; gap: 8px; }
 .savelist { max-height: 300px; overflow-y: auto; }
 .newpl { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 .newpl .ghost { display: flex; align-items: center; gap: 12px; padding: 8px 0; }

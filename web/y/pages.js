@@ -8,7 +8,7 @@ import { statsToday } from "./stats-events.js";
 import { setupSettingsNav, setupSubnav } from "./settings-nav.js";
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { ACCOUNT, $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
-import { savedLists, queue, state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, fetchPositions, getPos, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
+import { channelBells, savedLists, queue, state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, fetchPositions, getPos, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
 import { sponsorOptions, applySponsorOption } from "./sponsor-panel.js";
 import { SPEEDS } from "./speed.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
@@ -1273,6 +1273,7 @@ export async function settingsPage(page, _match, alive = () => true) {
       ${tog("aiSlop",l("Filtra i canali generati con IA","Filter AI-generated channels"),
           l("Scarica gli elenchi AiSList da GitHub. I canali a cui sei iscritto restano visibili.","Download AiSList from GitHub. Subscriptions remain visible."))}
       <small class="sx-note" data-ai-status></small>
+      ${row(l("Notifiche per canale","Channel notifications"), `<button type="button" class="pill ghost" data-bells>${l("Gestisci","Manage")}</button>`)}
       ${tog("bellOff", l("Nascondi la campanella","Hide notification bell"), l("Solo in questo browser.","Only in this browser."))}
       ${tog("subsFeedOff", l("Mostra solo i canali in Iscrizioni","Show only channels in Subscriptions"), l("Nasconde il feed dei video in questo browser. Le notifiche restano disponibili.","Hide the video feed in this browser. Notifications remain available."))}
       ${tog("subsHideAll", l("Solo i miei gruppi in Iscrizioni","Only my groups in Subscriptions"), l("Se hai creato gruppi, nasconde la scheda Tutti.","Hide the All tab when you have groups."))}
@@ -1385,6 +1386,12 @@ export async function settingsPage(page, _match, alive = () => true) {
     <aside class="sx-nav"><h2>${$t("설정")}</h2><nav>${sections.map(([id, ic, t]) => `<button data-go="${id}" aria-controls="sx-${id}">${icon(ic)}<span>${t}</span></button>`).join("")}</nav></aside>
     <div class="sx-main">${sections.map(([id, ic, t, body]) => card(id, ic, t, body)).join("")}</div>
   </div>`;
+  const bells = $("[data-bells]", page);
+  if (bells) bells.onclick = async () => {
+    await state.libReady;
+    if (Object.keys(state.lib.subs).length) channelBells();
+    else toast(l("Nessuna iscrizione", "No subscriptions"));
+  };
   const dft = $(".sx-defaults", page);
   if (dft) dft.onclick = async () => {
     const own = ["tv", "nativeIphone", "fx", "syncPreferences"];

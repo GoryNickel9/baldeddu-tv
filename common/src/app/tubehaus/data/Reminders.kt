@@ -17,6 +17,7 @@ data class ReminderOptions(
     val daily: Int = 0,
     val bedtime: Int = -1,
     val morning: Int = 6,
+    val bells: Map<String, String> = emptyMap(),
 )
 
 internal fun Settings.reminderOwner(): String? {
@@ -34,10 +35,10 @@ internal fun Settings.switchReminders(previous: Settings): Settings {
     if (previous.recAccount == null && to != null && to !in saved &&
         previous.server == server && previous.serverUser == serverUser && previous.serverToken == serverToken) return this
     if (from != null) {
-        saved[from] = ReminderOptions(previous.breakMinutes, previous.dailyMinutes, previous.bedStart, previous.bedEnd)
+        saved[from] = ReminderOptions(previous.breakMinutes, previous.dailyMinutes, previous.bedStart, previous.bedEnd, previous.channelRules())
     }
     val next = to?.let { saved.remove(it) } ?: ReminderOptions()
-    return copy(breakMinutes = next.pause, dailyMinutes = next.daily, bedStart = next.bedtime,
+    return copy(bellRules = next.bells, bellMuted = emptyList(), breakMinutes = next.pause, dailyMinutes = next.daily, bedStart = next.bedtime,
         bedEnd = next.morning, savedReminders = saved)
 }
 

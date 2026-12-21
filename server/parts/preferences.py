@@ -23,6 +23,11 @@ _pref_lock = threading.Lock()
 
 
 def _pref_valid(key, v):
+    if key == "bellRules":
+        return (isinstance(v, dict) and len(v) <= 5000 and
+                all(re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", cid) and isinstance(rule, str)
+                    and (rule in ("all", "none") or re.fullmatch(r"auto:[^|\x00-\x1f]{0,120}\|[^|\x00-\x1f]{0,120}", rule))
+                    for cid, rule in v.items()))
     if key in PREF_SWITCHES:
         return type(v) is bool
     if key in PREF_CHOICES:
@@ -80,6 +85,12 @@ def sync_preferences(body):
         # A new device fills missing options only. Subsequent writes replace just the edited keys.
         retained = {k: v for k, v in previous.items() if _pref_valid(k, v)}
         current = {**seed, **retained, **changes}
+        # Devices send only edited channels. Keep explicit "all" to override legacy mutes.
+        if "bellRules" in current:
+            rules = {**seed.get("bellRules", {}), **retained.get("bellRules", {}), **changes.get("bellRules", {})}
+            if len(rules) > 5000:
+                return 400, {"error": "Too many channel preferences"}
+            current["bellRules"] = rules
         # An explicit request to show originals switches DeArrow off. Older
         # devices can seed inconsistent values, which must not reveal originals.
         if current.get("dearrow"):

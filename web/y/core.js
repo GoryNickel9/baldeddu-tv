@@ -65,6 +65,51 @@ export async function setSub(cid, name, thumbUrl, on) {
     $$(`[data-subbtn="${cid}"]`).forEach((b) => subBtnPaint(b, on));
   } catch (e) { toast(e.message); }
 }
+const bellText = (it, en) => LANG.startsWith("it") ? it : en;
+export function channelBells(initial) {
+  const subs = Object.entries(state.lib.subs).sort((a, b) => (a[1].name || a[0]).localeCompare(b[1].name || b[0]));
+  const l = bellText;
+  const { box, close } = dialog(`<h2>${l("Notifiche per canale", "Channel notifications")}</h2>
+    <form class="bell-form">
+      <select class="sx-in" aria-label="${l("Canale","Channel")}">${subs.map(([id, s]) =>
+        `<option value="${esc(id)}">${esc(s.name || id)}</option>`).join("")}</select>
+      <select class="sx-in" aria-label="${l("Notifiche","Notifications")}">
+        <option value="all">${l("Tutte","All")}</option>
+        <option value="auto">${l("Personalizzate","Personalized")}</option>
+        <option value="none">${l("Nessuna","None")}</option>
+      </select>
+      <div>
+        <p>${l("Lascia vuoto il primo campo per usare i temi ricorrenti nella cronologia. Separa con virgole le frasi da cercare nei titoli. Le esclusioni hanno la precedenza.",
+          "Leave includes blank for recurring topics in your history. Separate title phrases with commas. Exclusions win.")}</p>
+        <label>${l("Includi solo","Include only")}<input class="sx-in" maxlength="120" pattern="[^|]*" placeholder="poker, short deck"></label>
+        <label>${l("Escludi","Exclude")}<input class="sx-in" maxlength="120" pattern="[^|]*" placeholder="live"></label>
+      </div>
+      <footer><button type="button" class="pill ghost" data-close>${l("Chiudi","Close")}</button>
+      <button class="pill" type="submit">${l("Salva","Save")}</button></footer>
+    </form>`);
+  const form = box.querySelector("form");
+  const [channel, mode, include, exclude] = form.elements;
+  if (initial) channel.value = initial;
+  mode.onchange = () => {
+    include.disabled = exclude.disabled = mode.value !== "auto";
+    include.parentElement.parentElement.hidden = include.disabled;
+  };
+  channel.onchange = () => {
+    const rule = settings.bellRules[channel.value] || "all";
+    mode.value = rule.split(":")[0];
+    [include.value, exclude.value] = mode.value === "auto" ? rule.slice(5).split("|") : ["", ""];
+    mode.onchange();
+  };
+  channel.onchange();
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (!channel.value) return;
+    const value = mode.value === "auto" ? `auto:${include.value.trim()}|${exclude.value.trim()}` : mode.value;
+    settings.bellRules = { ...settings.bellRules, [channel.value]: value };
+    close();
+    toast(l("Preferenze salvate", "Preferences saved"));
+  };
+}
 export function subBtn(cid, name, thumbUrl, big = false) {
   const on = isSub(cid);
   return `<button class="subbtn ${on ? "on" : ""} ${big ? "big" : ""}" data-subbtn="${esc(cid)}" data-name="${esc(name)}" data-thumb="${esc(thumbUrl || "")}">${on ? icon("bell") + $t("구독중") : $t("구독")}</button>`;

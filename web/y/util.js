@@ -106,6 +106,7 @@ const DEFAULTS = {
   homeOff: false,
   subsHideAll: false,
   subsFeedOff: false,
+  bellRules: {},
   bellOff: false,
   homeGreeting: true,
   aiSlop: false,
@@ -137,11 +138,14 @@ const initialSettings = enforceHiddenOriginals({ ...DEFAULTS, ...SET });
 if (!FIRST && initialSettings.hideThumbs !== SET.hideThumbs) {
   try { localStorage.setItem("yt.settings", JSON.stringify({ ...SET, hideThumbs: initialSettings.hideThumbs })); } catch { }
 }
+// Channel filters use account-scoped storage, never the previous login's settings.
+initialSettings.bellRules = {};
 export const settings = new Proxy(initialSettings, {
   set(o, k, v) {
     o[k] = v;
     enforceHiddenOriginals(o, k);
-    try { localStorage.setItem("yt.settings", JSON.stringify(o)); } catch { }
+    const { bellRules, ...deviceSettings } = o;
+    try { localStorage.setItem("yt.settings", JSON.stringify(deviceSettings)); } catch { }
     dispatchEvent(new CustomEvent("settings", { detail: k }));
     return true;
   },
@@ -265,8 +269,8 @@ export const modeReady = fetch("/api/p/health", { credentials: "same-origin" })
       SERVER_SETTINGS = m.settings === "ok" || m.settings === "password" ? m.settings : null;
       if (m.accounts && m.user && !PUBLIC) {
         ACCOUNT = m.user;
-        startPreferenceSync(ACCOUNT, settings, local, api);
       }
+      startPreferenceSync(ACCOUNT, settings, local, api);
     }, () => { });
   })
   .then(() => {

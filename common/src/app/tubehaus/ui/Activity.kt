@@ -212,9 +212,9 @@ private fun AppState.notifSeen(): Long = store.settings.value.notifSeen.takeIf {
 /** the uploads the bell is about: the subscriptions' videos of the last two weeks, newest first */
 private fun AppState.notifItems(all: List<Video>): List<Video> {
     val subs = store.lib.value.subs
-    val muted = store.settings.value.bellMuted.toSet()
+    val alerts = app.tubehaus.data.BellFilter(store.settings.value, store.lib.value.hist)
     val from = nowSec() - NOTIF_DAYS * 86400
-    return all.filter { !it.short && it.channelId in subs && it.channelId !in muted && it.publishedAt > from && it.id !in store.taste.value.hiddenVideos }.distinctBy { it.id }.take(150)
+    return all.filter { !it.short && it.channelId in subs && alerts.accepts(it) && it.publishedAt > from && it.id !in store.taste.value.hiddenVideos }.distinctBy { it.id }.take(150)
 }
 
 /** the bell shows at all: there are channels, their feed is on, it isn't switched off, and it isn't a TV */
@@ -239,7 +239,7 @@ fun NotifBell(app: AppState) {
         while (true) { tick++; delay(180_000) }
     }
     val seen = remember(set.notifSeen) { app.notifSeen() }
-    val n = remember(tick, seen, person) { app.notifItems(app.feed.cached()).count { it.publishedAt > seen } }
+    val n = remember(tick, seen, person, set.bellRules, set.bellMuted) { app.notifItems(app.feed.cached()).count { it.publishedAt > seen } }
     Box {
         IconButton(onClick = { app.go(Screen.Notifications) }) {
             Icon(if (n > 0) Sym.Notifications.fill else Sym.Notifications.outline, tr("Notifications"))
@@ -266,12 +266,13 @@ fun NotifBell(app: AppState) {
 /** The bell's page: new uploads first (with a blue dot), then the rest of the last two weeks. Leaving it marks them read. */
 @Composable
 fun NotificationsScreen(app: AppState) {
+    val preferences by app.store.settings.state.collectAsState()
     val seen = remember { app.notifSeen() }
     var items by remember { mutableStateOf(app.notifItems(app.feed.cached())) }
     var loading by remember { mutableStateOf(items.isEmpty()) }
     var failed by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload) {
+    LaunchedEffect(reload, preferences.bellRules, preferences.bellMuted) {
         loading = items.isEmpty()
         failed = false
         runCatching { app.feed.all(force = reload > 0) }

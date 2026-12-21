@@ -21,6 +21,7 @@ internal object AccountPreferences {
     private val language = Regex("[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,2}")
 
     fun snapshot(s: Settings) = buildJsonObject {
+        put("bellRules", JsonObject(s.channelRules().mapValues { JsonPrimitive(it.value) }))
         if (s.lang in languages) put("lang", s.lang)
         AppTheme.fromId(s.dark)?.let { put("theme", it.wire) }
         put("hideShorts", s.hideShorts)
@@ -100,7 +101,12 @@ internal object AccountPreferences {
             // New options on an upgraded device are defaults, not user edits.
             val seed = sent.filterKeys { it !in baseline }
             if (seed.isNotEmpty()) put("seed", JsonObject(seed))
-            put("changes", JsonObject(sent.filter { (k, v) -> k in baseline && baseline[k] != v }))
+            val changes = sent.filter { (k, v) -> k in baseline && baseline[k] != v }.toMutableMap()
+            val old = baseline["bellRules"] as? JsonObject
+            if (old != null && "bellRules" in changes) {
+                changes["bellRules"] = JsonObject((sent.getValue("bellRules") as JsonObject).filter { (id, v) -> old[id] != v })
+            }
+            put("changes", JsonObject(changes))
         }
     }
 
@@ -113,7 +119,7 @@ internal object AccountPreferences {
         fun sponsorSwitch(k: String) = k == "sponsorCats" || k == "sponsorIgnore"
         val sponsorEdited = now["sponsorCats"] != sent["sponsorCats"] || now["sponsorIgnore"] != sent["sponsorIgnore"]
         val changed = received.filter { (k, value) ->
-            k in sent && value != sent[k] && now[k] == sent[k] && !(pairEdited && arrowSwitch(k)) &&
+            k != "bellRules" && k in sent && value != sent[k] && now[k] == sent[k] && !(pairEdited && arrowSwitch(k)) &&
                 !(sponsorEdited && sponsorSwitch(k))
         }
         val result = if (changed.isEmpty()) current else apply(current, JsonObject(changed))
@@ -121,9 +127,13 @@ internal object AccountPreferences {
         // Use the device's representation (e.g. 1.0 instead of 1) to avoid echoing the same change.
         val baseline = JsonObject(sent.mapValues { (k, v) ->
             // Keep the server's actual pair so the next request also corrects legacy contradictions.
-            if (arrowSwitch(k) || sponsorSwitch(k) || now[k] != v) received[k] ?: v else after[k] ?: v
+            if (k == "bellRules" || arrowSwitch(k) || sponsorSwitch(k) || now[k] != v) received[k] ?: v else after[k] ?: v
         })
-        return result.copy(preferenceBaseline = baseline)
+        val remote = received["bellRules"] as? JsonObject ?: return result.copy(preferenceBaseline = baseline)
+        val before = sent["bellRules"] as? JsonObject
+        val pending = current.channelRules().filter { (id, rule) -> before?.get(id) != JsonPrimitive(rule) }
+        val rules = remote.mapNotNull { (id, v) -> (v as? JsonPrimitive)?.content?.let { id to it } }.toMap()
+        return result.copy(preferenceBaseline = baseline, bellRules = rules + pending, bellMuted = emptyList())
     }
 
     private fun apply(s: Settings, d: JsonObject): Settings {
