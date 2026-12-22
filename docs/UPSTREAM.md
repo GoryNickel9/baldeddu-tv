@@ -274,11 +274,145 @@ On [main](https://github.com/biolend83/tubehaus/compare/d3407b99...41edb3dc), #6
 
 See the [local tests and Raspberry Pi measurements](RELEASE-1.0.30.md). GitHub checks passed for [server and web](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50505904640), [Android](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50505904618), [ARM64](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50506013575) and the [tag](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/50506490010). The published APK matched the signed build and upgraded 1.0.29 in place on an Android 16 emulator. Both containers passed their health checks. Local and public endpoints served the release revision.
 
+## 2026-12-20 — TubeHaus app 3.0.1 and server development
+
+The fork's [history-only merge](https://github.com/GoryNickel9/baldeddu-tv/commit/9a2c4943) kept the tree of `8a7f1813`. The table covers [10 main commits](https://github.com/biolend83/tubehaus/compare/41edb3dc...96fcd1fa) and [9 android-app commits](https://github.com/biolend83/tubehaus/compare/ab535258...8fda389d). [App 3.0.1](https://github.com/biolend83/tubehaus/releases/tag/app-v3.0.1) ends at `f752e839`. The stable [server 2.10.0](https://github.com/biolend83/tubehaus/releases/tag/v2.10.0) is unchanged. All new server and web changes are development work. No port or merge approved.
+
+| Branch and SHA | Status | Impact and checks before adoption |
+| --- | --- | --- |
+| android-app `836029bb` | Published in 1.0.33 | Android media controls (#631, #633). Media3 now grants playback commands and Like. |
+| android-app `6044c70b` | Published in 1.0.33 | Library startup (#626, #629). Background processing and a single automatic pull preserve manual sync. |
+| main `095af10c` | Published in 1.0.33 | Streaming connections (#642). An unreachable host now triggers a bounded retry on alternate hosts. |
+| main `cfe540f2` | Medium · pending · input validation | [Cast and watch parties](https://github.com/biolend83/tubehaus/pull/625). Check invalid playback times and expire absent members before counting room capacity. Test rejoining a full room and account isolation. |
+| main `96fcd1fa` | Medium · partial · recommendations | [Shorts variety](https://github.com/biolend83/tubehaus/issues/576). The fork already filters skipped channels in discovery and has a separate personal ranking path. Evaluate topic diversity and negative keywords against both paths, including duplicate IDs, sparse lists and Takeout filters. |
+| android-app `d30264b3` | Medium · pending · functionality | [Hidden channels](https://github.com/biolend83/tubehaus/pull/630). The fork keeps separate preferences for videos and Shorts. Test undo, profile isolation and cross-device changes before sharing a single block list. |
+| main `050e4db8` | Low · pending · web | Show the full Shorts title on hover. |
+| android-app `f372381b` | Low · pending · usability | Keep the Shorts subscription button on one line (#638). Test long translations and TV focus. |
+| android-app `8fda389d` | Development · no direct port | [Shorts preload](https://github.com/biolend83/tubehaus/pull/641) follows 3.0.1. The fork prefetches stream information and lacks the player preload method this patch forwards. Keep its current behavior. |
+| android-app `83f75636`, `abd2fc90`, `f752e839` and main `6f368f98` | No action | Simple mode is absent. The fork already reads app.version and maintains independent release metadata. |
+| main `1db78099`, `381c7cea`, `32598860`, `93f940ec` | Excluded | Public multi-server workers and the x86 Whisper fallback do not apply to the ARM64 Pi. Music stays excluded. |
+
+[TubeHaus advisories](https://github.com/biolend83/tubehaus/security/advisories) remain unchanged. No match among the reviewed GitHub advisories updated since December 19 and the direct dependencies checked. Dependabot alerts are disabled. Running container versions and transitive dependencies were not verified. The maintainer repeats the warning about unofficial downloads in the release notes.
+
+Baseline on `9a2c4943` passed 20 Python tests for streaming, Shorts and account boundaries and five Node test files for safe links, audio, Home, Shorts and Takeout. These checks cover the fork before any port. No Android device or Raspberry Pi tests ran.
+
+## 2026-12-21 — Development changes since the December 20 review
+
+Compared Baldeddu TV [`1ff8ebba`](https://github.com/GoryNickel9/baldeddu-tv/commit/1ff8ebba) with [13 main commits](https://github.com/biolend83/tubehaus/compare/96fcd1fa...07f8e138) and [6 android-app commits](https://github.com/biolend83/tubehaus/compare/8fda389d...3a153995). The stable [server 2.10.0](https://github.com/biolend83/tubehaus/releases/tag/v2.10.0) and [app 3.0.1](https://github.com/biolend83/tubehaus/releases/tag/app-v3.0.1) are unchanged. All new changes below are in development. No port or merge approved.
+
+| Branch and SHA | Status | Impact and checks before adoption |
+| --- | --- | --- |
+| android-app `3e38494b` | Published in 1.0.33 | Post-live playback (#454, #659). The device retries unplayable replays after checking for a saved copy. |
+| android-app `086b12d5` | Published in 1.0.33 | Subscription feeds (#626, #658). Matching requests share a read. Weak devices limit parallel reads and defer live tabs. |
+| main `0930e47d` | Medium · pending · compatibility | [#643](https://github.com/biolend83/tubehaus/issues/643) and [#647](https://github.com/biolend83/tubehaus/issues/647) move login and signup routes outside the auto-auth block and retry an unavailable backend for up to 10 seconds. The home stack defaults to auto, which already serves those routes. Check each auth mode, access controls, restart recovery and duplicate writes before changing Caddy. |
+| main `924880a7` and android-app `3a153995` | Review with #667 · recommendations | [#662](https://github.com/biolend83/tubehaus/pull/662) and [#663](https://github.com/biolend83/tubehaus/pull/663) share individual hidden videos across devices. The fork keeps browser state locally and separates video and Shorts preferences in the app. [#667](https://github.com/biolend83/tubehaus/pull/667) has since merged upstream and covers failed writes, reloads and import counts. Test undo, profiles, Takeout round trips and older servers separately from hidden channels. |
+| main `24f56610` | Conditional · TV compatibility | [#578](https://github.com/biolend83/tubehaus/issues/578#issuecomment-7907567945) targets webOS 5/6. If needed, generate older-browser scripts from the fork's own web sources. Check login, playback, remote navigation and notifications on a TV. Exclude upstream generated assets and Music. |
+| main `a730e4ff` | Low · pending · web | [Fullscreen pinch zoom](https://github.com/biolend83/tubehaus/commit/a730e4ff) would add a two-finger gesture. Verify it leaves single-finger seek, Shorts and the mini player alone. |
+| main `fb4fdb56`, `625a7087`, `5100e74f`, `24122a00`, `3ec3ea64`, `07f8e138` | No action · deployment | Worker limits, public signup, usage reporting, account storage and deletion, and public proxy reloads target a different deployment. Keep the home server's account and library boundaries. |
+| main `7bfc85a3`, `d04030f1`, `72bd8697` | No action | Keep the fork's server selection and documentation. These changes promote the upstream hosted service. |
+| android-app `30cf1d7e`, `63b26963`, `06b679d5` | Excluded | The desktop filter matched changed paths, including tests. None enters the candidate list. |
+
+The [#642 reporter](https://github.com/biolend83/tubehaus/issues/642#issuecomment-7886047173) saw 17 of 39 successful starts without WARP before the patch and 30 of 39 after it. The original build with WARP reached 39 of 39. These external results leave the Pi impact open. Baldeddu TV shipped `095af10c` in 1.0.33. The external figures are not measurements of this installation.
+
+[TubeHaus advisories](https://github.com/biolend83/tubehaus/security/advisories) were unchanged. The GitHub advisory updates since December 20 showed no match to the direct runtime dependencies checked. [GHSA-9239-v992-p74f](https://github.com/advisories/GHSA-9239-v992-p74f) lists npm tar 8.0.0 as the first patched version. The TV packaging workflow installs the webOS CLI. Check its resolved dependencies before packaging. Dependabot alerts are disabled and no installed transitive version was verified.
+
+Baseline on `1ff8ebba` passed 48 Python and 21 Node tests covering live feeds, streaming, Shorts, account access, Takeout, notifications, preferences, playback history and web startup. No proposed changes were applied. No Android, TV or Raspberry Pi tests ran.
+
+## 2026-12-22 — Web Shorts, server memory and playback
+
+Compared Baldeddu TV [`1ff8ebba`](https://github.com/GoryNickel9/baldeddu-tv/commit/1ff8ebba) with [12 main commits](https://github.com/biolend83/tubehaus/compare/07f8e138...c331ce13) and [8 android-app commits](https://github.com/biolend83/tubehaus/compare/3a153995...1e5e9f4e). The [stable releases](https://github.com/biolend83/tubehaus/releases) remain server 2.10.0 and app 3.0.1. All changes below are in development. No port or merge approved.
+
+| Branch and SHA | Status | Impact and checks before adoption |
+| --- | --- | --- |
+| main `4bad2d5a` | Local only · Shorts | [#679](https://github.com/biolend83/tubehaus/pull/679). The fork filters channel cards, but a queued ID can reach the player after its channel was hidden. A simulation of the fork's related filter and slide activation called player.load for the second Short with and without a channel block. Recheck the channel before playback and cancel stale loads after a block. Keep explicit links, channel pages, volume, audio tracks, preloading and Takeout filters. Test rapid swipes and delayed metadata. |
+| main `f889041d` | Local only · server memory | [Cache changes](https://github.com/biolend83/tubehaus/commit/f889041d). The fork retains up to 300 decoded channel pages and 400 video responses. Upstream keeps 40 serialized pages and adds a 96 MiB video eviction threshold. Measure peak RSS, CPU, cache hits and latency on the Pi before adopting limits for video, channel, feed or topic data. No local memory failure confirmed. |
+| main `f889041d` | Conditional · TV compatibility | [#684](https://github.com/biolend83/tubehaus/issues/684#issuecomment-7946420571). Consider native HLS on LG webOS with Shaka fallback after 25 seconds. Verify 4K, audio languages and live playback on hardware. Exclude the unrelated radio change. |
+| main `17093003` | Medium · ready for review · sync | [#667](https://github.com/biolend83/tubehaus/pull/667) merged upstream. This clears the December 21 hold on #662 and #663. Evaluate all three together. The fork lacks the shared hidden-video list. Test failed restores, pending writes during library reload, the 5,000-item limit, profile separation and Takeout counts. |
+| main `c331ce13` | Medium · pending · saved videos | [#555](https://github.com/biolend83/tubehaus/issues/555#issuecomment-7946894371). The fork can play a saved file once metadata arrives. Save local details and thumbnails so its page also opens when YouTube is unavailable. Test deletion, account boundaries and storage quotas. Keep offline search separate. |
+| main `c331ce13` | Optional · web and accounts | Evaluate [mini player continuity](https://github.com/biolend83/tubehaus/issues/688), [screen-based quality limits](https://github.com/biolend83/tubehaus/issues/561) and [shared playlists](https://github.com/biolend83/tubehaus/issues/668) separately. Preserve manual quality, Shorts resolution and queue state. Review invitations, revocation and account isolation before enabling collaboration. |
+| main `4c081341` | Low · pending · mobile web | [#693](https://github.com/biolend83/tubehaus/pull/693). The fork still scales the glow horizontally and uses a fixed header group. Check long server names and account access on narrow screens. |
+| main `28796963`, `5df0ee97`, `014dddde`, `98a48df1`, `064b0bf6` | No action | Worker deployments, issue triage and upstream documentation do not change home playback. |
+| main `03bced4a`, `cc1d206f` | Excluded | Music only. |
+| android-app `b85bf665`, `711ea122`, `e4c9ea27`, `d3fe7a09`, `a60fcebf`, `d6fafd86`, `62d3151b`, `1e5e9f4e` | Excluded | All eight matched the desktop rule, including commits touching only tests for that platform. |
+
+The [upstream engine check #691](https://github.com/biolend83/tubehaus/issues/691) reported failures for streams, Shorts, alternate audio and offline retrieval. The check found no better client configuration. Verify on the home network before changing playback. These failures have not been reproduced on the fork.
+
+[TubeHaus advisories](https://github.com/biolend83/tubehaus/security/advisories) remain unchanged. The [Docker Engine advisory](https://github.com/moby/moby/security/advisories/GHSA-7cfq-22r6-qp73) covers registry trust during image pulls. Check the Pi's daemon version before the next deployment. Upstream fixed this in 29.8.2. The installed version and any distribution backport are unknown. No direct application dependency match surfaced in the reviewed GitHub updates. Dependabot alerts remain disabled and transitive dependencies were not verified.
+
+On the unchanged fork, 85 Python tests passed and one glibc-only test was skipped on Windows. All 45 Node tests passed. Coverage included caches, feeds, playback, SABR, audio, Shorts, Takeout, notifications, playlists and access controls. The separate Shorts simulation used a mock player. No device, live network playback or Raspberry Pi tests ran.
+
+## 2026-12-22 — Local changes after the review
+
+The user approved the two high-priority items from the December 22 review. Both were developed on `1ff8ebba` and remain local. Neither change is in the 1.0.33 tag or in the deployed images. Keep them out of new implementation proposals and track their publication separately.
+
+The full path and PR note check also supersedes earlier classifications for main `7f42cade` and android-app `83f75636`, `da1e8b5e`, `8fda389d`. The desktop exclusion applies to all four. Keep them out of future proposals.
+
+| Branch and SHA | Status | Scope |
+| --- | --- | --- |
+| main `4bad2d5a` | Adapted locally | Web Shorts check queued and resolved authors against the library. Blocking a channel removes its slides and stops stale playback. Explicit links and the channel's own list remain available. Seven tests cover delayed metadata, cancellation, blocked queues, personal recommendations and fallback pages. |
+| main `f889041d` | Cache changes adapted locally | The server keeps 40 serialized channel pages and at most 400 video bodies within 96 MiB. Oversized responses bypass storage. Public feed timestamps and topic results prune at 2,000 and 60 entries. Four regression tests cover eviction, replacement and data isolation. LG playback is still conditional. Music remains excluded. |
+
+### Raspberry Pi 5 cache measurements
+
+Three isolated processes per version ran on ARM64 with Python 3.13.5. Each used the fork's channel lookup and video insertion functions with synthetic responses. Each loaded 64 different 649,904-byte pages, revisited the last 16 four times then the oldest eight once, and inserted 192 video responses of about 700 KiB. No production cache, network requests or user data were involved.
+
+| Median per run | Before | Local changes |
+| --- | ---: | ---: |
+| Peak process RSS | 311.5 MiB | 136.9 MiB |
+| CPU time | 0.705 s | 1.576 s |
+| Cached channel lookup | 0.0011 ms | 5.4101 ms |
+| Repeat channel hits | 72/72 | 64/72 |
+| Video entries retained | 192 | 140 |
+
+The synthetic workload used 56% less peak memory. Decoding JSON on hits costs CPU and older pages may require another request. These figures do not predict production latency or total server memory. Feed and topic eviction were unit-tested separately.
+
+The Raspberry runs Docker Engine 29.10.1, above the [29.8.2 fix](https://github.com/moby/moby/security/advisories/GHSA-7cfq-22r6-qp73). For [#691](https://github.com/biolend83/tubehaus/issues/691), the last 24 hours of server logs showed no matching bot challenge or SABR failure. One 403 was outside the identified engine lines. No live playback or device reproduction was attempted.
+
+Validation on Windows passed 655 Python tests and 94 Node tests, with five Python skips and one Node skip. Strict translations, JavaScript syntax and Git whitespace checks passed. The Python suite also reported existing file-handle warnings in the translation module.
+
+## 2026-12-22 — Published in Baldeddu TV 1.0.33
+
+[Release 1.0.33](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.33) ships the five ports below in [`a6e08c4a`](https://github.com/GoryNickel9/baldeddu-tv/commit/a6e08c4a22d00e6a6c4cdd14e6250b9762aa2d2f). The signed Android APK has version code 27 and the same signing certificate as 1.0.32. See the [release notes](RELEASE-1.0.33.md). The tag also includes [`1ff8ebba`](https://github.com/GoryNickel9/baldeddu-tv/commit/1ff8ebba), which orders channel uploads newest first and puts notification settings in the web subscription menu.
+
+| TubeHaus commit | Behavior in Baldeddu TV |
+| --- | --- |
+| Android `836029bb` (#631, #633) | Media3 uses the connected controller's default commands and retains Like. |
+| Android `6044c70b` (#626, #629) | Decode and merge the library off the UI thread. Combine startup pulls, allow manual sync and recheck the account, profile and local edits before applying a result. Honor remote playlist and saved-list deletions. |
+| Android `086b12d5` (#658) | Share concurrent feed reads for matching subscriptions and filters. Weak devices read three channels at a time and postpone live tabs until after the first full refresh. Other devices keep the limit of eight. |
+| Android `3e38494b` (#454, #659) | For a recently ended stream without a DASH index, HLS or a saved copy, retry playback on the device. Keep ongoing broadcasts and playable replays on the server. |
+| Server `095af10c` (#642) | Limit each new connection to eight seconds or the caller's shorter timeout. On connection failure try up to two distinct Googlevideo alternatives from `mn`, preserving the query and byte range. HTTP errors and slow reads do not trigger this switch. |
+
+The [deployment fix](https://github.com/GoryNickel9/baldeddu-tv/commit/1b31cfcd94a0d322c8f2d83537c40939f3224fec) changed only the publication workflow and its script. The [ARM64 run](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/51070569851) recovered from a GHCR upload failure. Both containers on the Pi serve 1.0.33 from `latest` with matching registry digests. WUD monitors both. The API remains 2.9.0. Server read-ahead (#529) stays disabled.
+
+The release build passed 316 JVM tests with one skip. Three Android 36 emulator tests passed on the debug build. The isolated release checkout passed 87 web tests with one skip. ARM64 passed 649 Python tests with three skips. The earlier Windows totals of 658 Python and 94 Node passes included local work outside the tag. The existing cold-cache concurrency test is timing-sensitive. Some runs started the last caller after the 300 ms mock request ended. Five runs with a synchronized start each fetched the video once. The original test remains unchanged.
+
+In the emulator, four concurrent callers shared 500 synthetic feeds of 15 uploads each. With a 5 ms delay per feed and the weak-device setting, the first load took 2.08 s. Process PSS rose from 135,964 KiB to a sampled peak of 143,091 KiB. This measures the feed alone. Physical Fire TV startup, Android Auto, lock-screen controls and live playback through WARP on the Raspberry Pi still need device tests.
+
+## 2026-12-22 — Review after 1.0.33
+
+[Six more main commits](https://github.com/biolend83/tubehaus/compare/c331ce13...fb5f5c77) and no new Android commits. None adds a high-priority change for the current single-server installation.
+
+| TubeHaus main | Decision for this fork |
+| --- | --- |
+| `20dfd11c` | Conditional. Revisit WARP startup and player errors only if the home deployment uses WARP. The running Pi has `HT_WARP=0` and no proxy configured. This is separate from the connection timeout fix in #642. |
+| `44d91f03`, `37317405`, `e72af99a`, `fb5f5c77` | No action on the single Pi. These cover shared stream workers, host limits, load distribution and selection between multiple stream servers. |
+| `42868cd5` (#697) | No action. The fork already directs Android users to the latest stable app release. |
+
+## 2026-12-22 - Baldeddu TV 1.0.34 and review closure
+
+[Release 1.0.34](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.34) shipped hidden video sync, undo and backup handling (#662, #667, #663), hidden channel sync (#630), invite routes (#643) and backend retries (#647). See the [release notes](RELEASE-1.0.34.md).
+
+[History-only merge 4cd24dae](https://github.com/GoryNickel9/baldeddu-tv/commit/4cd24daee92b60ee4ec87dafa30300b680bd4ec1) recorded the 41 TubeHaus main commits through `fb5f5c77` as ancestors. Its tree matches `68f21a9d` exactly. The review also covers the 23 commits on `android-app` since `ab535258`.
+
 ## Next comparison
 
-Review commits **after** [`41edb3dc`](https://github.com/biolend83/tubehaus/commit/41edb3dcc8723c8ebaa6ec9a082024735a9e9be3) on TubeHaus `main` and **after** [`ab535258`](https://github.com/biolend83/tubehaus/commit/ab53525879758e4423f0e887cc43a9294110851d) on `android-app`. These are review boundaries. The last history-only merge remains `c7777d78`.
+**No outstanding proposals.** Close every earlier candidate on both branches, including pending, conditional and optional items. This overrides earlier tables and priority lists. Keep the distinction between released changes, local work and excluded proposals. Do not propose #679 or `f889041d` again.
 
-The 1.0.30 review is closed. Remove all 144 remaining TubeHaus commits through the two boundaries above from the candidate list, regardless of priority. This decision does not change which features shipped. For future comparisons, skip any commit that mentions "desktop" anywhere in its Git message, title, area or review note, regardless of case, even if it also affects other platforms.
+Review only commits after [`fb5f5c77`](https://github.com/biolend83/tubehaus/commit/fb5f5c77fc169259deed488634e334353c898375) on `main` and after [`1e5e9f4e`](https://github.com/biolend83/tubehaus/commit/1e5e9f4e84302e0434ebe7fd5d089ddc04f72976) on `android-app`. Skip duplicates of closed proposals, including changes republished under new hashes.
+
+The 1.0.30 review is closed. Keep all 144 remaining TubeHaus commits through `41edb3dc` on main and `ab535258` on android-app off the candidate list, regardless of priority. This decision does not change which features shipped. For future comparisons, skip any commit that mentions "desktop" anywhere in its Git message, title, area or review note, regardless of case, even if it also affects other platforms.
+
+Do not propose the five published 1.0.33 ports again — `836029bb` (#631, #633), `6044c70b` (#626, #629), `086b12d5` (#658), `3e38494b` (#454, #659) and `095af10c` (#642). Revisit only new behavior or a reproduced regression.
 
 Do not propose completed work again. This includes #485, #504, the four fixes in 1.0.24 (#572, #557, #535 and #564), the six changes in 1.0.26, the five in 1.0.27, the six in 1.0.28 (`1283537a`, `68dcbcac`, #583 with #591, #586, #616 and #518), the five in 1.0.29 (#523, #542, #540, #549 and #559) and the five in 1.0.30 (#530, #554, #546, #544 with #592, and #545).
 
