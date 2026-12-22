@@ -324,8 +324,8 @@ Compared Baldeddu TV [`1ff8ebba`](https://github.com/GoryNickel9/baldeddu-tv/com
 
 | Branch and SHA | Status | Impact and checks before adoption |
 | --- | --- | --- |
-| main `4bad2d5a` | Local only · Shorts | [#679](https://github.com/biolend83/tubehaus/pull/679). The fork filters channel cards, but a queued ID can reach the player after its channel was hidden. A simulation of the fork's related filter and slide activation called player.load for the second Short with and without a channel block. Recheck the channel before playback and cancel stale loads after a block. Keep explicit links, channel pages, volume, audio tracks, preloading and Takeout filters. Test rapid swipes and delayed metadata. |
-| main `f889041d` | Local only · server memory | [Cache changes](https://github.com/biolend83/tubehaus/commit/f889041d). The fork retains up to 300 decoded channel pages and 400 video responses. Upstream keeps 40 serialized pages and adds a 96 MiB video eviction threshold. Measure peak RSS, CPU, cache hits and latency on the Pi before adopting limits for video, channel, feed or topic data. No local memory failure confirmed. |
+| main `4bad2d5a` | Published in 1.0.35 · Shorts | [#679](https://github.com/biolend83/tubehaus/pull/679). The web player checks the channel before playing queued Shorts and when delayed author data arrives. |
+| main `f889041d` | Published in 1.0.35 · server memory | [Cache changes](https://github.com/biolend83/tubehaus/commit/f889041d8887268a96bf66af8ab6fd16b0aa8e3a). The fork adopted the channel, video, public feed and topic cache limits only. |
 | main `f889041d` | Conditional · TV compatibility | [#684](https://github.com/biolend83/tubehaus/issues/684#issuecomment-7946420571). Consider native HLS on LG webOS with Shaka fallback after 25 seconds. Verify 4K, audio languages and live playback on hardware. Exclude the unrelated radio change. |
 | main `17093003` | Medium · ready for review · sync | [#667](https://github.com/biolend83/tubehaus/pull/667) merged upstream. This clears the December 21 hold on #662 and #663. Evaluate all three together. The fork lacks the shared hidden-video list. Test failed restores, pending writes during library reload, the 5,000-item limit, profile separation and Takeout counts. |
 | main `c331ce13` | Medium · pending · saved videos | [#555](https://github.com/biolend83/tubehaus/issues/555#issuecomment-7946894371). The fork can play a saved file once metadata arrives. Save local details and thumbnails so its page also opens when YouTube is unavailable. Test deletion, account boundaries and storage quotas. Keep offline search separate. |
@@ -341,22 +341,22 @@ The [upstream engine check #691](https://github.com/biolend83/tubehaus/issues/69
 
 On the unchanged fork, 85 Python tests passed and one glibc-only test was skipped on Windows. All 45 Node tests passed. Coverage included caches, feeds, playback, SABR, audio, Shorts, Takeout, notifications, playlists and access controls. The separate Shorts simulation used a mock player. No device, live network playback or Raspberry Pi tests ran.
 
-## 2026-12-22 — Local changes after the review
+## 2026-12-22 — Initial validation before 1.0.35
 
-The user approved the two high-priority items from the December 22 review. Both were developed on `1ff8ebba` and remain local. Neither change is in the 1.0.33 tag or in the deployed images. Keep them out of new implementation proposals and track their publication separately.
+Both changes were first tested against `1ff8ebba` and shipped in [1.0.35](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/server-v1.0.35). The measurements below describe the initial trials.
 
 The full path and PR note check also supersedes earlier classifications for main `7f42cade` and android-app `83f75636`, `da1e8b5e`, `8fda389d`. The desktop exclusion applies to all four. Keep them out of future proposals.
 
 | Branch and SHA | Status | Scope |
 | --- | --- | --- |
-| main `4bad2d5a` | Adapted locally | Web Shorts check queued and resolved authors against the library. Blocking a channel removes its slides and stops stale playback. Explicit links and the channel's own list remain available. Seven tests cover delayed metadata, cancellation, blocked queues, personal recommendations and fallback pages. |
-| main `f889041d` | Cache changes adapted locally | The server keeps 40 serialized channel pages and at most 400 video bodies within 96 MiB. Oversized responses bypass storage. Public feed timestamps and topic results prune at 2,000 and 60 entries. Four regression tests cover eviction, replacement and data isolation. LG playback is still conditional. Music remains excluded. |
+| main `4bad2d5a` | Published in 1.0.35 | Web Shorts check queued and resolved authors against the library. Blocking a channel removes its slides and stops stale playback. Explicit links and the channel's own list remain available. Seven tests cover delayed metadata, cancellation, blocked queues, personal recommendations and fallback pages. |
+| main `f889041d` | Cache changes published in 1.0.35 | The server keeps 40 serialized channel pages and at most 400 video bodies within 96 MiB. Oversized responses bypass storage. Public feed timestamps and topic results prune at 2,000 and 60 entries. Four regression tests cover eviction, replacement and data isolation. The release excludes LG playback (#684) and radio (#687). |
 
 ### Raspberry Pi 5 cache measurements
 
 Three isolated processes per version ran on ARM64 with Python 3.13.5. Each used the fork's channel lookup and video insertion functions with synthetic responses. Each loaded 64 different 649,904-byte pages, revisited the last 16 four times then the oldest eight once, and inserted 192 video responses of about 700 KiB. No production cache, network requests or user data were involved.
 
-| Median per run | Before | Local changes |
+| Median per run | Before | Initial cache changes |
 | --- | ---: | ---: |
 | Peak process RSS | 311.5 MiB | 136.9 MiB |
 | CPU time | 0.705 s | 1.576 s |
@@ -404,9 +404,19 @@ In the emulator, four concurrent callers shared 500 synthetic feeds of 15 upload
 
 [History-only merge 4cd24dae](https://github.com/GoryNickel9/baldeddu-tv/commit/4cd24daee92b60ee4ec87dafa30300b680bd4ec1) recorded the 41 TubeHaus main commits through `fb5f5c77` as ancestors. Its tree matches `68f21a9d` exactly. The review also covers the 23 commits on `android-app` since `ab535258`.
 
+## 2026-12-22 — Published in Baldeddu TV 1.0.35
+
+[Server and web 1.0.35](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/server-v1.0.35) shipped the Shorts channel filter (#679, `4bad2d5a`) and the server cache limits from `f889041d` in [`88a4006c`](https://github.com/GoryNickel9/baldeddu-tv/commit/88a4006c6d75345d5e50b91e87ad5a7f11b0c44c). Android and Android TV stayed on 1.0.34. The server API stayed on 2.9.0.
+
+The [ARM64 build](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/51089169383) passed 656 Python tests with three skips. All 99 web tests passed locally. On the Raspberry Pi, all eight deployed source files matched the release commit.
+
+Three synthetic runs per version on the Pi 5 compared 1.0.34 with 1.0.35. Median peak RSS fell from 311.5 to 137.6 MiB. Median CPU time rose from 0.704 to 1.600 seconds and repeat channel cache hits fell from 72 to 64 out of 72.
+
 ## Next comparison
 
-**No outstanding proposals.** Close every earlier candidate on both branches, including pending, conditional and optional items. This overrides earlier tables and priority lists. Keep the distinction between released changes, local work and excluded proposals. Do not propose #679 or `f889041d` again.
+**No outstanding proposals.** Close every earlier candidate on both branches, including pending, conditional and optional items. This overrides earlier tables and priority lists. Keep the distinction between released changes, local work and excluded proposals.
+
+Do not propose the 1.0.35 Shorts channel filter (#679, `4bad2d5a`) or the cache limits from `f889041d` again, even under new commit IDs. Revisit them only for new behavior or a reproduced regression.
 
 Review only commits after [`fb5f5c77`](https://github.com/biolend83/tubehaus/commit/fb5f5c77fc169259deed488634e334353c898375) on `main` and after [`1e5e9f4e`](https://github.com/biolend83/tubehaus/commit/1e5e9f4e84302e0434ebe7fd5d089ddc04f72976) on `android-app`. Skip duplicates of closed proposals, including changes republished under new hashes.
 
