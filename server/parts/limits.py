@@ -142,6 +142,7 @@ def public_blocked(method, path):
 
 
 yt_feed_at = {}              # cid -> last RSS fetch (public mode: feeds for any visitor's channels)
+PUBLIC_FEED_KEEP = 2000
 feed_busy = set()
 
 
@@ -165,8 +166,8 @@ def feed_for(chs):
                 feed_busy.difference_update(stale)
     with ThreadPoolExecutor(6) as ex:     # by when each was last read, not with the RSS batch: each gets its turn
         yt_feed_lives(chs, ex, gens)
-    if len(yt_feed_at) > 5000:
-        for c in sorted(yt_feed_at, key=yt_feed_at.get)[:1000]:
+    if len(yt_feed_at) > PUBLIC_FEED_KEEP:
+        for c in sorted(yt_feed_at, key=yt_feed_at.get)[:PUBLIC_FEED_KEEP // 5]:
             yt_feed_at.pop(c, None)
             yt_feed["items"].pop(c, None)
             live_forget(c)

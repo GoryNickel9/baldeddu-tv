@@ -11,6 +11,7 @@ TOPICS = {
     "fashion": "UCrpQ4p1Ql_hG8rKXIKM1MOQ",
 }
 TOPIC_TTL = 1800          # YouTube refreshes these pages a few times a day
+TOPIC_KEEP = 60
 topic_cache = {}          # (key, region, hl) -> (time, answer)
 topic_lock = threading.Lock()
 WEB_CLIENT = {"clientName": "WEB", "clientVersion": "2.20251101.00.00"}
@@ -261,7 +262,7 @@ def topic_page(qs):
     out = {"key": key, "region": region, "shelves": shelves}
     with topic_lock:
         topic_cache[ck] = (time.time(), out)
-        if len(topic_cache) > 200:            # many regions x languages: keep the newest
-            for k in sorted(topic_cache, key=lambda k: topic_cache[k][0])[:50]:
+        if len(topic_cache) > TOPIC_KEEP:            # many regions x languages: keep the newest
+            for k in sorted(topic_cache, key=lambda k: topic_cache[k][0])[:TOPIC_KEEP // 4]:
                 topic_cache.pop(k, None)
     return out

@@ -6347,6 +6347,53 @@ class MemoryCaches(unittest.TestCase):
             c.update(before)
         ts.api_cache.clear()
 
+    def test_channel_pages_keep_only_recent_serialized_answers(self):
+        ids = ["UC" + str(i).zfill(22) for i in range(3)]
+        with patch.object(ts, "CH_KEEP", 2):
+            for cid in ids:
+                page = ts._ch_browse(cid, "it", "IT")
+                page["contents"].clear()
+            self.assertEqual(len(ts.eng_ch_cache), 2)
+            self.assertTrue(all(isinstance(blob, bytes) for _, blob in ts.eng_ch_cache.values()))
+            self.assertEqual(ts._ch_browse(ids[-1], "it", "IT")["contents"]["page"], ids[-1])
+            self.assertEqual(self.calls, 3)
+            ts._ch_browse(ids[0], "it", "IT")
+            self.assertEqual(self.calls, 4)
+
+    def test_video_cache_counts_replacements_and_ignores_oversize_responses(self):
+        body = b'{"videoId":"video"}'
+        a, b, c = ("?fast=1&id=" + x for x in "abc")
+        with patch.object(ts, "VID_KEEP_BYTES", 2 * len(body)):
+            for key in (a, b, a):
+                ts.vid_store(key, 200, body)
+            self.assertEqual(set(ts.vid_cache), {a, b})
+            ts.vid_store(c, 200, body)
+            self.assertEqual(set(ts.vid_cache), {a, c})
+            self.assertEqual(ts.vid_store(c, 200, body + b" " * 80)["videoId"], "video")
+            self.assertEqual(set(ts.vid_cache), {a})
+        with patch.object(ts, "VID_KEEP", 1):
+            ts.vid_store(b, 200, body)
+            self.assertEqual(set(ts.vid_cache), {b})
+
+    def test_public_feed_evicts_oldest_with_live_state(self):
+        ages = {str(i): i for i in range(6)}
+        feed = {"items": dict(ages)}
+        with patch.multiple(ts, PUBLIC_FEED_KEEP=5, yt_feed_at=ages, yt_feed=feed), \
+                patch.object(ts, "yt_feed_lives"), patch.object(ts, "live_forget") as forget:
+            ts.feed_for([])
+            self.assertNotIn("0", ages)
+            self.assertEqual(ages, feed["items"])
+            forget.assert_called_once_with("0")
+
+    def test_topic_cache_keeps_recent_regions(self):
+        name = next(iter(ts.TOPICS))
+        with patch.multiple(ts, TOPIC_KEEP=4, topic_cache={}), \
+                patch.object(ts, "yt_browse", return_value={}), patch.object(ts, "topic_shelves", return_value=[]):
+            for region in ("IT", "FR", "DE", "GB", "US"):
+                ts.topic_page({"key": name, "region": region})
+            self.assertEqual(len(ts.topic_cache), 4)
+            self.assertNotIn((name, "IT", "en"), ts.topic_cache)
+
     def test_feed_reads_dont_keep_channel_pages(self):
         quiet = ts.ch_unkept(lambda: ts._ch_browse(self.UCID, "en", "US"))
         self.assertEqual(quiet(), {"contents": {"page": self.UCID}})

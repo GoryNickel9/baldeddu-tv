@@ -1179,6 +1179,13 @@ export async function shorts(page, m, alive) {
   let ids = [];
   try { ids = JSON.parse(sessionStorage.getItem("yt.shortsCtx") || "[]"); } catch { }
   let i0 = ids.indexOf(first);
+  const openedId = i0 < 0 ? first : null;
+  const channelIds = new Set(ids);
+  let channel = i0 < 0 ? null : sessionStorage.getItem("yt.shortsCh");
+  const skipped = new Set();
+  const authors = new Map();
+  const blocked = (id, author) => author && state.blockedCh[author] && id !== openedId &&
+    !(channel === author && channelIds.has(id));
   if (i0 < 0) { ids = [first, ...ids.filter((x) => x !== first)]; i0 = 0; }
   // Keep the explicitly opened Short. Recheck the remaining suggestions from the saved list.
   const filterShorts = unseenFilter("related");
@@ -1228,8 +1235,10 @@ export async function shorts(page, m, alive) {
       watched: Math.round(watched * 10) / 10, len: info.lengthSeconds || 0, liked: inList("likes", id), disliked: inList("dislikes", id),
     } }).catch(() => { });
   };
-  const addSlide = (id) => {
-    if (slides.has(id)) return;
+  const addSlide = (id, author = known.get(id)?.authorId) => {
+    if (!alive() || skipped.has(id) || slides.has(id)) return;
+    if (blocked(id, author)) { skipped.add(id); return; }
+    if (author) authors.set(id, author);
     const s = el(`<section class="short-slide" data-id="${esc(id)}"><div class="ss-media"${settings.hideThumbs ? "" : ` style="background-image:url('${thumb(id)}')"`}>
         <div class="ss-volume"><button class="ss-mute" title="${$t("음소거 (m)")}">${icon("vol")}</button><div class="ss-volbar"><input class="ss-volrange" type="range" min="0" max="1" step="0.01" aria-label="${$t("볼륨")}"></div></div>
       </div>
@@ -1254,29 +1263,41 @@ export async function shorts(page, m, alive) {
     sc.append(s);
     io.observe(s);
   };
-  let loadingMore = false, active = null, removeAudio = null, loadSeq = 0;
+  let loadingMore = false, active = null, removeAudio = null, loadSeq = 0, fallbackPage = 1;
   const moreShorts = async () => {
-    if (loadingMore) return;
+    if (!alive() || loadingMore) return;
     loadingMore = true;
     try {
       // learned on this server from what you watch; popular Shorts if it has nothing yet
-      const r = await lib(`shorts/next?n=10&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${[...slides.keys()].slice(-200).join(",")}`, { quiet: true });
+      const skip = [...slides.keys(), ...skipped].slice(-200).join(",");
+      const r = await lib(`shorts/next?n=10&region=${REGION}&seq=1&seed=${[...slides.keys()][0] || ""}&skip=${skip}`, { quiet: true });
       const fresh = await filterShorts(r.items);
       if (!alive()) return;
+      const before = slides.size;
       fresh.forEach((v) => {
         if(v.recReason) reasons.set(v.id,{recReason:v.recReason,mixSource:v.mixSource});
-        addSlide(v.id);
+        addSlide(v.id, v.authorId);
       });
-      if (!fresh.length && !r.personal) throw 0;
+      if (slides.size <= before && !r.personal) throw 0;
     } catch {
       try {
-        const pg = 1 + Math.floor(slides.size / 15);
-        const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${pg}`, { ttl: 600000 }));
-        const fresh = await filterShorts(r.filter(isShortVideo));
-        if (alive()) fresh.forEach((v) => addSlide(v.id));
+        // Filtered pages still advance. Bound retries when search keeps returning hidden channels.
+        const before = slides.size;
+        for (let tries = 0; tries < 3 && alive() && slides.size <= before; tries++) {
+          const r = norm(await api(`/api/v1/search?q=%23shorts&type=video&duration=short&region=${REGION}&sort=views&date=week&page=${fallbackPage}`, { ttl: 600000 }));
+          if (!r.length) break;
+          fallbackPage++;
+          const fresh = await filterShorts(r.filter(isShortVideo));
+          fresh.forEach(v => addSlide(v.id, v.authorId));
+        }
       } catch { }
     }
     loadingMore = false;
+    if (!alive()) return;
+    if (!slides.size) {
+      page.innerHTML = `<div class="empty"><p>${esc($t("Shorts 를 찾지 못했어요"))}</p></div>`;
+      return;
+    }
     // the first Short was the only one when it started: the next ones are prefetched now that they are here
     // (once its own answer is in, as below, so they don't hold it up)
     if (active && W.id === active.dataset.id) prefetchNext(W.id);
@@ -1341,9 +1362,45 @@ export async function shorts(page, m, alive) {
   const io = new IntersectionObserver((es) => {
     for (const e of es) if (e.isIntersecting && e.intersectionRatio > 0.6) activate(e.target);
   }, { root: sc, threshold: [0.6] });
+  function skipBlocked(s) {
+    const id = s.dataset.id;
+    if (!slides.delete(id)) return;
+    skipped.add(id);
+    io.unobserve(s);
+    authors.delete(id);
+    reasons.delete(id);
+    if (s === active) {
+      ++loadSeq;
+      active = cur = null;
+      started = W.shortReady = false;
+      removeAudio?.();
+      removeAudio = null;
+      preloads.clear();
+      stopPlayer();
+    } else if (W.id === id) {
+      // The next slide owns the player element but is still waiting for its metadata.
+      player.stop();
+      W.id = W.info = W.v = null;
+    } else if (player.info?.videoId === id) {
+      player.video.pause();
+    }
+    s.remove();
+    if (slides.size < 4) moreShorts();
+  }
+  const onBlock = author => {
+    if (!alive()) return;
+    if (channel === author) channel = null;
+    for (const [id, slide] of slides) {
+      if ((authors.get(id) || known.get(id)?.authorId) === author) skipBlocked(slide);
+    }
+    warm();
+  };
   async function activate(s) {
     const requestedAt = performance.now();
-    if (active === s) return;
+    if (!alive() || active === s || !slides.has(s.dataset.id)) return;
+    const id = s.dataset.id;
+    const queuedAuthor = authors.get(id) || known.get(id)?.authorId;
+    if (blocked(id, queuedAuthor)) return skipBlocked(s);
     const seq = ++loadSeq;
     player.cancelStartup();
     removeAudio?.();
@@ -1352,7 +1409,6 @@ export async function shorts(page, m, alive) {
     W.shortReady = false;
     report();
     active = s;
-    const id = s.dataset.id;
     started = false;
     clearTimeout(stallTimer);
     const all = [...slides.keys()];
@@ -1379,7 +1435,9 @@ export async function shorts(page, m, alive) {
       // Short starts about half a second sooner; the channel's picture and the title in the app's language follow
       const began = performance.now();
       full = videoInfo(id);
-      info = await firstVideoInfo(full, id);
+      [info] = await Promise.all([firstVideoInfo(full, id), state.libReady]);
+      if (!alive() || seq !== loadSeq) return;
+      if (info.partial && !info.authorId && id !== openedId && Object.keys(state.blockedCh).length) info = await full;
       metadataMs = performance.now() - began;
     } catch (e) {
       if (!alive() || seq !== loadSeq) return;
@@ -1389,6 +1447,10 @@ export async function shorts(page, m, alive) {
       return;
     }
     if (!alive() || seq !== loadSeq) return;
+    if (blocked(id, info.authorId) || blocked(id, queuedAuthor)) return skipBlocked(s);
+    if (!info.authorId && queuedAuthor) info = { ...info, authorId: queuedAuthor };
+    if (!info.authorId && id !== openedId && Object.keys(state.blockedCh).length) return skipBlocked(s);
+    if (info.authorId) authors.set(id, info.authorId);
     prefetchNext(id);
     flushRecSig();   // a regular video that played until now
     W.sigId = null;
@@ -1411,7 +1473,14 @@ export async function shorts(page, m, alive) {
     fill(info);
     // started on the quick answer: the rest when the full one comes (still on this Short)
     if (info.partial) full.then((f) => {
-      if (active !== s || W.id !== id || !f || f.error) return;
+      if (active !== s || seq !== loadSeq || W.id !== id || !f || f.error) return;
+      if (blocked(id, f.authorId)) return skipBlocked(s);
+      if (!f.authorId && info.authorId) f = { ...f, authorId: info.authorId };
+      if (f.authorId) {
+        W.v.authorId = f.authorId;
+        authors.set(id, f.authorId);
+      }
+      if (f.author) W.v.author = f.author;
       info = W.info = f;
       if (cur?.id === id) cur.info = f;
       if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
@@ -1430,7 +1499,8 @@ export async function shorts(page, m, alive) {
     s.querySelector(".like").onclick = (e) => { const on = !e.currentTarget.classList.contains("on"); e.currentTarget.classList.toggle("on", on); setList("likes", W.v, on); };
     s.querySelector(".dis").onclick = (e) => { const on = !e.currentTarget.classList.contains("on"); e.currentTarget.classList.toggle("on", on); setList("dislikes", W.v, on, true); };
     s.querySelector(".shr").onclick = () => shareDialog(W.v);
-    s.querySelector(".more").onclick = (e) => videoMenu(e.currentTarget, W.v);
+    const menuVideo = W.v;
+    s.querySelector(".more").onclick = (e) => videoMenu(e.currentTarget, menuVideo, { onBlock });
     s.querySelector(".cmt").onclick = () => {
       const sheet = el(`<div class="sheet"><div class="sheet-in"><div class="sheet-h"><b>${$t("댓글")}</b><button>${icon("close")}</button></div><div class="sheet-body"></div></div></div>`);
       document.body.append(sheet);
@@ -1439,8 +1509,8 @@ export async function shorts(page, m, alive) {
       renderComments(null, info, "top", sheet.querySelector(".sheet-body"));
     };
   }
-  ids.forEach(addSlide);
-  if (ids.length < 5) moreShorts();
+  ids.forEach(id => addSlide(id));
+  if (slides.size < 5) moreShorts();
   const go = (d) => { const all = [...sc.children]; const i = all.indexOf(active); const t = all[Math.max(0, Math.min(all.length - 1, i + d))]; t?.scrollIntoView({ behavior: "smooth" }); };
   $(".up", page).onclick = () => go(-1);
   $(".down", page).onclick = () => go(1);

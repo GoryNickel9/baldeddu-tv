@@ -57,6 +57,9 @@ jobs:
       - name: Home recommendation tests
         run: node tests/test_home_rec.mjs
 
+      - name: Shorts channel filters and preloading
+        run: node --test tests/test_shorts_blocked.mjs tests/test_shorts_preload.mjs
+
       - name: Link filter tests
         run: node tests/test_safe_href.mjs
 

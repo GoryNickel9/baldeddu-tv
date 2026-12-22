@@ -69,7 +69,9 @@ routes.push(
     // Shorts tab: recommendations learned on this server -> Shorts from the subscription feed -> popular Shorts
     await state.libReady;
     const filter = P.unseenFilter("related");
-    const unseen = async items => (await filter(items.map(normVideo))).map(v => v.id);
+    const unseen = async items => (await filter(items.map(normVideo)))
+      .filter(v => !state.blockedCh[v.authorId]).map(v => v.id);
+    sessionStorage.removeItem("yt.shortsCh");
     let id = null;
     try {
       const r = await lib(`shorts/next?n=10&region=${REGION}`, { quiet: true });
