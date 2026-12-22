@@ -297,6 +297,9 @@ data class Settings(
     val recMerged: Boolean = false,
     /** whose these are: the account as the server names it ("" on one without accounts); null while not known */
     val recAccount: String? = null,
+    /** Server that accepted the initial local lists. Reset when the account changes. */
+    val blockedSentTo: String = "",
+    val hiddenSentTo: String = "",
     /** Device switch and last acknowledged account values. Neither belongs in a library export. */
     val syncPreferences: Boolean = true,
     val preferenceBaseline: kotlinx.serialization.json.JsonObject? = null,

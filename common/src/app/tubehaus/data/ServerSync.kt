@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -444,8 +445,9 @@ class ServerSync(
         val text = PersonNet.get("$base/api/p/yt/export?format=tubehaus", auth)
         fun sameAccount() = person == store.people.value.current && (base to auth) == endpoint()
         if (!sameAccount()) return
-        val (lib, shorts) = withContext(work) {
-            storeJson.decodeFromString(Library.serializer(), text) to RecSync.shorts(text)
+        val (lib, shorts, lists) = withContext(work) {
+            Triple(storeJson.decodeFromString(Library.serializer(), text), RecSync.shorts(text),
+                storeJson.decodeFromString(Hidden.serializer(), text))
         }
         // Recompute if a profile change or a concurrent edit invalidated the snapshot.
         // Queued edits go to the server first and a later pull picks up the result.
@@ -463,6 +465,9 @@ class ServerSync(
             if (kept && store.queue.value.isEmpty()) {
                 try { pushAll(base, store.settings.value) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             }
+            if (!sameAccount()) return
+            takeBlocked(base, lists.blocked as? JsonObject, lib)
+            takeHidden(base, lists.hidden as? JsonArray, lib)
             break
         }
         if (!sameAccount()) return
@@ -478,6 +483,77 @@ class ServerSync(
             }
         }
         syncedAt.value = Sys.nowMs()
+    }
+
+    /**
+     * What an export hides on every device, which the Library leaves out: channels (id -> name; none from a server before 2.6)
+     * and videos marked "Not interested" (ids, oldest first; none from a server before its /yt/hide)
+     */
+    @Serializable
+    private class Hidden(val blocked: JsonElement? = null, val hidden: JsonElement? = null)
+
+    /** nothing at all in the account's library: with an empty list too, a server set up again (#311) */
+    private fun bare(lib: Library) = lib.subs.isEmpty() && lib.playlists.isEmpty() && lib.wl.isEmpty() && lib.likes.isEmpty() && lib.hist.isEmpty()
+
+    /**
+     * The channels hidden on every device (#622), as the web takes them: the server's list wins, and what was hidden here
+     * goes up once to each server (again to one set up again, with nothing at all, as with the library, #311). A server
+     * without the list leaves this device's alone.
+     */
+    private fun takeBlocked(base: String, theirs: JsonObject?, lib: Library) {
+        if (theirs == null) return
+        // one hidden or shown again here while the library went up goes first; the next sync brings the list
+        if (store.queue.value.any { it.path == "/yt/block" }) return
+        val server = LinkedHashMap<String, String>()
+        for ((cid, name) in theirs) if (Store.blockable(cid))
+            server[cid] = ((name as? JsonPrimitive)?.takeIf { it.isString }?.content ?: cid).take(100)
+        val mine = store.taste.value
+        // an empty list alone is the last ones shown again elsewhere; with the whole library empty too, the server was set up again
+        val fresh = server.isEmpty() && bare(lib)
+        val up = if (store.settings.value.blockedSentTo == base && !fresh) emptyList()
+            else mine.hiddenChannels.filter { it !in server && Store.blockable(it) }.takeLast((Store.MAX_BLOCKED - server.size).coerceAtLeast(0))
+        for (cid in up) store.pushBlock(cid, mine.names[cid] ?: cid, true)
+        val keep = server.keys + up
+        // shown again on another device: as "Show again" here; one the server can't take (not a channel id) stays here,
+        // and so does one hidden here just now (not in what was read above)
+        val gone = mine.hiddenChannels.filter { it !in keep && Store.blockable(it) }.toSet()
+        store.taste.update { t ->
+            val here = t.hiddenChannels.toSet()
+            val hidden = t.hiddenChannels.filter { it !in gone } + server.keys.filter { it !in here }
+            t.copy(hiddenChannels = hidden.takeLast(Store.MAX_BLOCKED), ch = t.ch - gone,
+                formats = if (gone.isEmpty()) t.formats else t.formats?.let { it.copy(shorts = it.shorts.copy(ch = it.shorts.ch - gone)) },
+                names = t.names + server.filter { (cid, name) -> name != cid && cid !in t.names })
+        }
+        // (nothing here nor there: nothing to note yet)
+        if (store.settings.value.blockedSentTo != base && (server.isNotEmpty() || mine.hiddenChannels.isNotEmpty()))
+            store.settings.update { it.copy(blockedSentTo = base) }
+    }
+
+    /**
+     * The videos marked "Not interested" on every device (#622), as the hidden channels: the server's list wins, and what
+     * was hidden here goes up once to each server, in one go. A server without the list leaves this device's alone.
+     */
+    private fun takeHidden(base: String, theirs: JsonArray?, lib: Library) {
+        if (theirs == null) return
+        // one hidden or brought back here while the library went up goes first; the next sync brings the list
+        if (store.queue.value.any { it.path == "/yt/hide" }) return
+        val server = LinkedHashSet<String>()
+        for (x in theirs) (x as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { if (Watched.isValidVideoId(it)) server += it }
+        val sent = store.settings.value.hiddenSentTo
+        // noted first: one hidden here from now on goes up by itself (Store.pushHide), and isn't missed by what is read below
+        if (sent != base) store.settings.update { it.copy(hiddenSentTo = base) }
+        val mine = store.taste.value.hiddenVideos
+        val up = if (sent == base && !(server.isEmpty() && bare(lib))) emptyList()
+            else mine.filter { it !in server && Watched.isValidVideoId(it) }.takeLast((Store.MAX_HIDDEN - server.size).coerceAtLeast(0))
+        store.pushHidden(up)
+        val keep = server + up
+        // brought back on another device: as an Undo here; one hidden here just now (not in what was read above) stays
+        val gone = mine.filter { it !in keep && Watched.isValidVideoId(it) }.toSet()
+        store.taste.update { t ->
+            val here = t.hiddenVideos.toSet()
+            val hidden = t.hiddenVideos.filter { it !in gone } + server.filter { it !in here }
+            if (hidden == t.hiddenVideos) t else t.copy(hiddenVideos = hidden.takeLast(Store.MAX_HIDDEN))
+        }
     }
 
     /** the whole library to the server, which merges it with its own (adds, never removes) */
@@ -588,10 +664,10 @@ class ServerSync(
                 val same = who != null && who == store.settings.value.recAccount && normalize(store.settings.value.server) == base
                 pushAll(base, s)
                 currentCoroutineContext().ensureActive()
-                store.queue.update { q -> if (same) q.filter { it.path.startsWith("/yt/rec") } else emptyList() }
+                store.queue.update { q -> if (same) q.filter { it.path.startsWith("/yt/rec") || it.path == "/yt/block" || it.path == "/yt/hide" } else emptyList() }
                 store.settings.update { previous ->
                     val next = if (same) s else s.copy(recHome = false, recLearn = true, recMerged = false,
-                        recAccount = who, preferenceBaseline = null)
+                        recAccount = who, blockedSentTo = "", hiddenSentTo = "", preferenceBaseline = null)
                     next.switchReminders(previous)
                 }
                 if (!same) RecSync.restore(store)
@@ -623,7 +699,7 @@ class ServerSync(
     /** this device keeps its copy of the library and goes back to being on its own */
     fun disconnect() {
         store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "",
-            serverHeaders = "", recHome = false, recLearn = true, recMerged = false, recAccount = null,
+            serverHeaders = "", recHome = false, recLearn = true, recMerged = false, recAccount = null, blockedSentTo = "", hiddenSentTo = "",
             preferenceBaseline = null).switchReminders(it) }
         RecSync.restore(store)
         store.queue.update { emptyList() }

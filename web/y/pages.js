@@ -8,7 +8,7 @@ import { statsToday } from "./stats-events.js";
 import { setupSettingsNav, setupSubnav } from "./settings-nav.js";
 // List pages: home, search, channel, playlist, subscriptions, history, you, trending, settings
 import { ACCOUNT, $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, GUEST, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS } from "./util.js";
-import { channelBells, savedLists, queue, state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, fetchPositions, getPos, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, confirmDialog, refresh } from "./core.js";
+import { channelBells, savedLists, queue, state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, fetchPositions, getPos, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, hideVideos, hideImported, hiddenSettled, confirmDialog, refresh } from "./core.js";
 import { sponsorOptions, applySponsorOption } from "./sponsor-panel.js";
 import { SPEEDS } from "./speed.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
@@ -917,7 +917,8 @@ export function exportDialog() {
     </div>`);
   box.querySelectorAll("button.exp-row").forEach((b) => (b.onclick = async () => {
     const r = await fetch("/api/p/yt/export", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ format: b.dataset.fmt, lib: localLibrary() }) });
+      // with its "Not interested" videos, kept apart from the library in this browser (#622)
+      body: JSON.stringify({ format: b.dataset.fmt, lib: { ...localLibrary(), hidden: [...state.hidden] } }) });
     const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "tubehaus-export";
     const a = el(`<a href="${URL.createObjectURL(await r.blob())}" download="${esc(name)}" hidden></a>`);
     document.body.append(a); a.click(); a.remove();
@@ -929,11 +930,16 @@ export async function importFiles(files) {
   files = [...(files || [])];
   if (!files.length) return false;
   toast($t("가져오는 중..."));
-  const sum = { subs: 0, playlists: 0, hist: 0, likes: 0, wl: 0, merged: 0 };
-  let ok = 0, err = null;
+  const sum = { subs: 0, playlists: 0, hist: 0, likes: 0, wl: 0, hidden: 0, merged: 0 };
+  let ok = 0, err = null, lost = "";
   for (const file of files) {
     try {
-      const res = await lib("import", { method: "POST", body: { name: file.name, ...takeoutPayload(await file.text(), !PUBLIC) } });
+      const payload = takeoutPayload(await file.text(), !PUBLIC);
+      await hiddenSettled();      // "Not interested" and Undo made before reach the server first (#622)
+      const res = await lib("import", { method: "POST", body: { name: file.name, ...payload } });
+      // "Not interested" (#622): the server says how many it took; a backup merged in this browser brings the list
+      if (Array.isArray(res.hidden)) res.hidden = hideImported(res.hidden);
+      if (res.hidden < 0) throw new Error(lost = $t("저장 실패: ") + $t("다시 시도"));
       for (const k in sum) sum[k] += res[k] || 0;
       ok++;
     } catch (e) { err = e; }
@@ -941,8 +947,10 @@ export async function importFiles(files) {
   if (!ok) { toast(err ? err.message : ""); return false; }
   await loadLib();
   dropCache("/yt/");
-  toast($t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개",
-    sum.subs, sum.playlists, sum.hist, sum.likes, sum.wl) + (sum.merged ? l(` · Video aggiunti alle playlist: ${sum.merged}`, ` · Videos added to playlists: ${sum.merged}`) : ""));
+  const n = [sum.subs, sum.playlists, sum.hist, sum.likes, sum.wl];
+  toast((sum.hidden ? $t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개, '관심 없음' {5}개", ...n, sum.hidden)
+    : $t("가져왔어요: 구독 {0}개, 재생목록 {1}개, 시청 기록 {2}개, 좋아요 표시한 동영상 {3}개, 나중에 볼 동영상 {4}개", ...n))
+    + (lost && " · " + lost) + (sum.merged ? l(` · Video aggiunti alle playlist: ${sum.merged}`, ` · Videos added to playlists: ${sum.merged}`) : ""));
   return true;
 }
 // ---------------------------------------------------------------- history
@@ -1513,12 +1521,13 @@ export async function settingsPage(page, _match, alive = () => true) {
     if (k === "lang" || k === "calm") return location.reload();     // the whole interface changes
     toast($t("저장됨"));
   }, { signal: events.signal });
-  $(".unhide", page).onclick = () => {
-    state.hidden.clear();
-    local.set("hidden", []);
-    $(".unhide b", page).textContent = $t("'관심 없음' {0}개 되돌리기", 0);
-    toast($t("되돌렸어요"));
+  $(".unhide", page).onclick = async () => {
+    const ok = await hideVideos([...state.hidden], false);      // on every device (#622), said once the server has it
+    $(".unhide b", page).textContent = $t("'관심 없음' {0}개 되돌리기", state.hidden.size);   // a failed one put them back
+    toast(ok ? $t("되돌렸어요") : $t("저장 실패: ") + $t("다시 시도"));
   };
+  // the count before the library arrived is this browser's alone (a new device has none yet)
+  state.libReady.then(() => { $(".unhide b", page).textContent = $t("'관심 없음' {0}개 되돌리기", state.hidden.size); });
   $(".unblock", page).onclick = () => {
     const names = Object.values(state.blockedCh);
     if (!names.length) return;

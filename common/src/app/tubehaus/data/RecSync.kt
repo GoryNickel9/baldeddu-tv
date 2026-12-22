@@ -171,7 +171,7 @@ object RecSync {
         // what was seen stays joined, and what is only kept here (related videos, hidden ones, times of day) as it is;
         // it fades from now on: put away, it didn't age, and the times of day already did against the account's;
         // the searches made meanwhile went with the account's words, so they go with them
-        fun back(t: Taste) = t.copy(ch = own.ch, kw = own.kw, names = own.names, searched = emptyMap(),
+        fun back(t: Taste) = t.copy(ch = own.ch, kw = own.kw, names = own.names + t.names.filterKeys(t.hiddenChannels.toSet()::contains), searched = emptyMap(),
             manualTopics = own.manualTopics, shortSkips = own.shortSkips, archivedTerms = own.archivedTerms, decayed = now, resetAt = -1, formats = null).filterItalianWords()
         // the main profile is in use, or waits while another one is
         if (store.settings.value.profile.isEmpty()) store.taste.update(::back)
@@ -363,7 +363,7 @@ object RecSync {
                 if (ids.isEmpty()) null else w to ids
             }.take(500).toMap()
         val changedFormat = (formats == null) != (t.formats == null)
-        return t.copy(ch = ch, kw = kw, names = names(main["names"], ch.keys), seen = seen(t.seen, sh["seen"]),
+        return t.copy(ch = ch, kw = kw, names = t.names.filterKeys(t.hiddenChannels.toSet()::contains) + names(main["names"], ch.keys), seen = seen(t.seen, sh["seen"]),
             shortSkips = shortSkips, formats = formats, kwTime = if (over || changedFormat) emptyMap() else t.kwTime.mapValues { if (split == null) aged(it.value.withoutItalianStops()) else videoBonus(it.value) },
             searched = searched, decayed = at, manualTopics = manual,
             resetAt = maxOf(resetAt, t.resetAt))

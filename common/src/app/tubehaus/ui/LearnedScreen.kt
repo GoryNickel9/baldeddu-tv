@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.tubehaus.data.RecSync
+import app.tubehaus.data.ServerSync
 import app.tubehaus.rec.Learn
 import app.tubehaus.rec.Profiles
 import kotlin.math.abs
@@ -134,6 +135,11 @@ fun LearnedScreen(app: AppState) {
             }
             if (t.hiddenChannels.isNotEmpty()) {
                 item { SectionTitle(tr("Channels you hid")) }
+                if (st.blockedSentTo.isNotEmpty() && st.blockedSentTo == ServerSync.normalize(st.server)) item {
+                    Text(daText("I canali nascosti si sincronizzano su tutti i dispositivi di questo account.",
+                        "Hidden channels sync across all devices on this account."),
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+                }
                 items(t.hiddenChannels, key = { "h$it" }) { cid ->
                     HiddenChannel(app, cid, t.names[cid] ?: cid)
                 }
@@ -176,7 +182,9 @@ internal fun HiddenChannel(app: AppState, id: String, name: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.weight(1f))
         TextButton(onClick = {
-            app.store.taste.update { it.copy(hiddenChannels = it.hiddenChannels - id, ch = it.ch - id) }
+            app.store.taste.update { t -> t.copy(hiddenChannels = t.hiddenChannels - id, ch = t.ch - id,
+                formats = t.formats?.let { it.copy(shorts = it.shorts.copy(ch = it.shorts.ch - id)) }) }
+            app.store.pushBlock(id, name, false)
             app.rec.clearCache()
             clearHome()
         }) { Text(tr("Show again")) }

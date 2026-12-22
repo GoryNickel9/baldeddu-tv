@@ -214,7 +214,8 @@ private fun AppState.notifItems(all: List<Video>): List<Video> {
     val subs = store.lib.value.subs
     val alerts = app.tubehaus.data.BellFilter(store.settings.value, store.lib.value.hist)
     val from = nowSec() - NOTIF_DAYS * 86400
-    return all.filter { !it.short && it.channelId in subs && alerts.accepts(it) && it.publishedAt > from && it.id !in store.taste.value.hiddenVideos }.distinctBy { it.id }.take(150)
+    val hidden = store.taste.value.hiddenVideos.toSet()
+    return all.filter { !it.short && it.channelId in subs && alerts.accepts(it) && it.publishedAt > from && it.id !in hidden }.distinctBy { it.id }.take(150)
 }
 
 /** the bell shows at all: there are channels, their feed is on, it isn't switched off, and it isn't a TV */

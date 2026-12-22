@@ -46,7 +46,8 @@ import app.tubehaus.rec.Learn
  */
 @Composable
 fun AppState.dismissed(v: Video): Boolean {
-    val hidden = store.taste.state.collectAsState().value.hiddenVideos
+    val list = store.taste.state.collectAsState().value.hiddenVideos
+    val hidden = remember(list) { list.toSet() }
     val always = current == Screen.Home || current == Screen.Recommended || current is Screen.Topic || v.section.isNotEmpty() && current is Screen.Search
     val watched = always && Watched.isWatched(store.lib.state.collectAsState().value, v.id)
     val words = store.settings.state.collectAsState().value.blockWords

@@ -28,6 +28,15 @@
 	}
 }
 
+(backend-retry) {
+	# a server that was restarting comes back without Caddy holding on to refused connections (#647)
+	lb_try_duration 10s
+	lb_try_interval 500ms
+	transport http {
+		dial_timeout 5s
+	}
+}
+
 (auth-none) {
 }
 
@@ -37,6 +46,7 @@
 	# and every password basic_auth refuses is reported to it.
 	@tried header Authorization *
 	forward_auth @tried {$TUBEHAUS_SERVER:tubehaus:3010} {
+		import backend-retry
 		uri /api/p/auth/basic-gate
 	}
 	basic_auth {
@@ -57,6 +67,7 @@
 	# in when the server has no accounts (or takes guests) and wants an account when it has them
 	@member not path /signup /login /y/* /api/p/auth/* /api/p/health /robots.txt
 	forward_auth @member {$TUBEHAUS_SERVER:tubehaus:3010} {
+		import backend-retry
 		uri /api/p/auth/check
 		@unauth status 401
 		handle_response @unauth {
@@ -64,18 +75,6 @@
 			redir @htmlreq /login?r={uri} 302
 			respond 401
 		}
-	}
-	handle /signup {
-		root * /srv/web
-		header Cache-Control "no-cache"
-		rewrite * /y/auth.html
-		file_server
-	}
-	handle /login {
-		root * /srv/web
-		header Cache-Control "no-cache"
-		rewrite * /y/auth.html
-		file_server
 	}
 }
 
@@ -140,6 +139,15 @@
 			TXT 200
 	}
 
+	# the sign-up and sign-in pages, whatever TUBEHAUS_AUTH says: invite links (/signup#invite=...) need them (#643)
+	@authpage path /signup /login
+	handle @authpage {
+		root * /srv/web
+		header Cache-Control "no-cache"
+		rewrite * /y/auth.html
+		file_server
+	}
+
 	handle /y/* {
 		root * /srv/web
 		header Cache-Control "no-cache"
@@ -164,6 +172,7 @@
 	handle {
 		reverse_proxy {$TUBEHAUS_SERVER:tubehaus:3010} {
 			flush_interval -1
+			import backend-retry
 		}
 	}
 }

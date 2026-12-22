@@ -98,7 +98,7 @@ def _home_view(lib, seen=()):
             else:
                 other.add(h.get("id"))
     return {"subs": set(lib.get("subs") or ()), "blocked": set(lib.get("blocked") or ()),
-            "skip": set(lib.get("dislikes") or ()) | {k for k, v in pos.items() if v[0] >= 0.9 * v[1]} | set(hist[:6]) | other | known,
+            "skip": set(lib.get("dislikes") or ()) | set(lib.get("hidden") or ()) | {k for k, v in pos.items() if v[0] >= 0.9 * v[1]} | set(hist[:6]) | other | known,
             "started": {k for k, v in pos.items() if 0.15 <= v[0] / v[1] <= 0.8} - other - known, "recent": hist[:2]}
 
 

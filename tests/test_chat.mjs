@@ -36,7 +36,7 @@ function fixture(replay, hideComments = false) {
   const page = { querySelector: s => s === ".w-chat" ? box : null };
   const player = { info: { videoId: "video" }, video: { currentTime: 12 } };
   const render = runInNewContext(source, {
-    AbortController, player, pageCleanup, settings: { hideComments }, LANG: "it",
+    AbortController, player, pageCleanup, dropped: 0, settings: { hideComments }, LANG: "it",
     icon: () => "", $t: key => key,
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
     clearTimeout(fn) { timers.delete(fn); },

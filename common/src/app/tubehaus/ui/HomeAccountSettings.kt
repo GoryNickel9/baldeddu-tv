@@ -1,5 +1,7 @@
 package app.tubehaus.ui
 
+import app.tubehaus.data.ServerSync
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
@@ -71,7 +73,10 @@ private fun ResetHiddenItems(app: AppState) {
     var choose by remember { mutableStateOf(false) }
     val resetVideos = daText("Ripristina «Non mi interessa» ($videos)", "Reset “Not interested” ($videos)")
     val showChannels = daText("Ripristina canali nascosti ($channels)", "Restore hidden channels ($channels)")
-    SItem(resetVideos, daText("Solo su questo dispositivo.", "On this device only.")) {
+    val settings by app.store.settings.state.collectAsState()
+    val synced = settings.hiddenSentTo.isNotEmpty() && settings.hiddenSentTo == ServerSync.normalize(settings.server)
+    SItem(resetVideos, if (synced) daText("Su tutti i dispositivi dello stesso account.", "On all devices using this account.")
+        else daText("Solo su questo dispositivo.", "On this device only.")) {
         if (videos > 0) confirm = true
     }
     SItem(showChannels, daText("Scegli quali canali mostrare di nuovo.", "Choose which channels to show again.")) {
@@ -83,7 +88,7 @@ private fun ResetHiddenItems(app: AppState) {
         text = { Text(daText("I video potranno riapparire nei suggerimenti. I punteggi degli interessi resteranno invariati.",
             "These videos may appear again in recommendations. Interest scores will stay the same.")) },
         confirmButton = { TextButton(onClick = {
-            app.store.taste.update { it.copy(hiddenVideos = emptyList()) }
+            app.store.restoreHiddenVideos()
             app.rec.clearCache()
             clearHome()
             confirm = false

@@ -568,7 +568,7 @@ def shorts_next(qs):
     else:   # guests and public visitors: nothing of the server's library, theirs is in the browser
         d, lib = {"ch": {}, "kw": {}, "seen": {}, "names": {}}, {}
     d = _format_for(d, "short")
-    subs, skip = list(lib.get("subs", ())), skip + lib.get("dislikes", [])
+    subs, skip = list(lib.get("subs", ())), skip + lib.get("dislikes", []) + lib.get("hidden", [])
     if "live_ch" in d and lib.get("blocked"):
         d = dict(d, ch={k: v for k, v in d["ch"].items() if k not in lib["blocked"]})
     # seq=1: the Shorts player, which only needs ids (YouTube's next Shorts come without titles, so not
