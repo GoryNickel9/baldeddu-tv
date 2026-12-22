@@ -7,14 +7,21 @@ import app.tubehaus.data.Meta
 import app.tubehaus.data.Watched
 import app.tubehaus.data.RecSync
 import app.tubehaus.data.Store
+import app.tubehaus.data.Sub
 import app.tubehaus.data.Taste
 import app.tubehaus.data.storeJson
 import kotlinx.serialization.Serializable
 import app.tubehaus.data.meta
 import app.tubehaus.engine.Diag
+import app.tubehaus.engine.ChannelPage
+import app.tubehaus.engine.SysLock
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -455,21 +462,30 @@ internal fun newestUploads(items: List<Video>): List<Video> {
     return result
 }
 
-class Feed(private val store: Store) {
+class Feed(
+    private val store: Store,
+    private val weak: Boolean = false,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Sys.IO),
+    private val readFeed: suspend (String, Long) -> List<Video> = { cid, time -> YouTube.feed(cid, time) },
+    private val readLiveTab: suspend (String) -> ChannelPage = { YouTube.channel(it, YouTube.Tab.LIVE) },
+) {
     private val cache = Sys.concurrentMap<String, Pair<Long, List<Video>>>()
     // The bell, Home and Subscriptions may refresh together. Share the request limit.
-    private val gate = Semaphore(8)
+    private val gate = Semaphore(if (weak) 3 else 8)
+    private data class Key(val generation: Int, val ids: Set<String>, val partial: Boolean, val force: Boolean)
+    private val lock = SysLock()
+    private val pending = mutableMapOf<Key, Deferred<List<Video>>>()
     @Volatile var updated = 0L
         private set
     @Volatile private var run = 0
 
     /** another person's subscriptions from now on: the last full read isn't of theirs, nor is one still on its way */
-    fun startOver() { run++; updated = 0L }
+    fun startOver() = lock.run { run++; updated = 0L }
 
     suspend fun channel(cid: String, maxAge: Long = 900, referenceTime: Long = now()): List<Video> {
         cache[cid]?.let { (t, v) -> if (now() - t < maxAge) return v }
         return try {
-            YouTube.feed(cid, referenceTime).also { cache[cid] = now() to it }
+            readFeed(cid, referenceTime).also { cache[cid] = now() to it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -478,14 +494,29 @@ class Feed(private val store: Store) {
         }
     }
 
-    suspend fun all(force: Boolean = false, channels: Set<String>? = null): List<Video> = withContext(Sys.IO) {
-        val mine = run
-        val all = store.lib.value.subs
-        val subs = if (channels == null) all else all.filterKeys { it in channels }
+    // Screens share work even if one of them leaves. A manual refresh cannot use an older
+    // automatic read, and a filtered alert check cannot mark the whole library up to date.
+    suspend fun all(force: Boolean = false, channels: Set<String>? = null): List<Video> {
+        val job = lock.run {
+            val all = store.lib.value.subs
+            val subs = if (channels == null) all else all.filterKeys { it in channels }
+            val key = Key(run, subs.keys, channels != null, force)
+            (pending[key.copy(force = true)] ?: pending[key])?.takeUnless { it.isCompleted }
+                ?: scope.async(Sys.IO, start = CoroutineStart.LAZY) { read(subs, key) }.also { next ->
+                    pending[key] = next
+                    next.invokeOnCompletion {
+                        lock.run { if (pending[key] === next) pending.remove(key) }
+                    }
+                }
+        }
+        return job.await()
+    }
+
+    private suspend fun read(subs: Map<String, Sub>, key: Key): List<Video> {
         // Two "1 day ago" labels are tied even if the second request finishes later.
         val referenceTime = now()
         val lists = coroutineScope {
-            subs.keys.map { cid -> async { gate.withPermit { channel(cid, if (force) 60 else 900, referenceTime) } } }.awaitAll()
+            subs.keys.map { cid -> async { gate.withPermit { channel(cid, if (key.force) 60 else 900, referenceTime) } } }.awaitAll()
         }
         val uploads = newestUploads(lists.flatten())
         val undated = uploads.count { it.publishedAt == 0L }
@@ -493,9 +524,11 @@ class Feed(private val store: Store) {
         if (undated > 0 || empty > 0 || uploads.any { it.publishedText.isNotEmpty() }) {
             Diag.note("feed", "channels=${subs.size}, empty=$empty, uploads=${uploads.size}, undated=$undated")
         }
-        lives(subs.keys.toList())
-        if (channels == null && run == mine) updated = now()
-        withLive(uploads, subs.keys).map { v ->
+        if (run == key.generation && (!weak || updated != 0L)) lives(subs.keys.toList())
+        lock.run {
+            if (!key.partial && run == key.generation && store.lib.value.subs.keys == key.ids) updated = now()
+        }
+        return withLive(uploads, subs.keys).map { v ->
             // the feed has no avatar; the subscription remembers one
             if (v.avatar.isEmpty()) v.copy(avatar = subs[v.channelId]?.thumb ?: "") else v
         }
@@ -523,7 +556,7 @@ class Feed(private val store: Store) {
     private suspend fun readLive(cid: String) {
         val t = now()
         liveTried[cid] = t
-        val page = try { YouTube.channel(cid, YouTube.Tab.LIVE) }
+        val page = try { readLiveTab(cid) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { return }
         val vs = page.items.items.filterIsInstance<Video>()

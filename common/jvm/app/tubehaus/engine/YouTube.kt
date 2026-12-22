@@ -87,12 +87,18 @@ object YouTube {
             if (e.kind != YtError.Kind.LOGIN || !ServerVideo.on) throw e
             try { liveOr(id, ServerVideo.stream(id)) } catch (x: Exception) { if (x is kotlinx.coroutines.CancellationException) throw x; throw e }
         }
-        return try {
-            liveOr(id, ServerVideo.stream(id))
-        } catch (e: YtError) {
-            // the server is down or YouTube refused it: this device may still get through,
-            // and when it can't either, the server's reason is the one worth showing
-            try { liveOr(id, device(id)) } catch (x: Exception) { if (x is kotlinx.coroutines.CancellationException) throw x; throw e }
+        return serverFirst({ liveOr(id, ServerVideo.stream(id)) }, { liveOr(id, device(id)) })
+    }
+
+    internal suspend fun serverFirst(server: suspend () -> Stream, device: suspend () -> Stream): Stream = try {
+        server()
+    } catch (serverError: YtError) {
+        try {
+            device()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            throw serverError
         }
     }
 

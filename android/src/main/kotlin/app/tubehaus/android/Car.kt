@@ -95,10 +95,11 @@ class CarLibrary(private val ctx: Context) : MediaLibrarySession.Callback {
 
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         if (isCar(session, controller)) ctx.tube.platform.androidPlayer.audioOnly(true)
-        val r = super.onConnect(session, controller)
-        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-            .setAvailableSessionCommands(r.availableSessionCommands.buildUpon().add(LIKE).build())
-            .setAvailablePlayerCommands(r.availablePlayerCommands)
+        // Media3 1.11's default callback returns a placeholder with empty commands.
+        // Keep this controller's player permissions and extend only its session commands.
+        val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+        val commands = result.build().availableSessionCommands
+        return result.setAvailableSessionCommands(commands.buildUpon().add(LIKE).build())
             .setMediaButtonPreferences(mediaButtons())
             .build()
     }

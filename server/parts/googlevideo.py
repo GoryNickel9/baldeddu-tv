@@ -139,32 +139,72 @@ class _GvResp:
         self.close()
 
 
+GV_CONNECT_S = 8              # a googlevideo server that doesn't answer is given up on after this, not after the read timeout
+
+
+def gv_mirrors(url):
+    """other servers that hold the same stream: YouTube names them in the address (mn=, the first being its own
+    host's), and a player that can't reach its server goes to one of these (#642: some of YouTube's servers
+    unreachable from one home connection, every stream sent there hanging for a minute and then failing)"""
+    u = urllib.parse.urlsplit(url)
+    m = re.fullmatch(r"(rr[0-9]+)---(sn-[a-z0-9_-]+)\.googlevideo\.com", u.hostname or "")
+    if not m:
+        return []
+    mirrors = []
+    for name in (_qarg(url, "mn") or "").lower().split(","):
+        if not re.fullmatch(r"sn-[a-z0-9_-]+", name) or name == m.group(2):
+            continue
+        label = "%s---%s" % (m.group(1), name)
+        host = label + ".googlevideo.com"
+        if len(label) <= 63 and host not in mirrors:
+            mirrors.append(host)
+            if len(mirrors) == 2:
+                break
+    return mirrors
+
+
 def gv_fetch(url, headers, timeout=60):
     """GET a googlevideo.com stream on a kept-open tunnel (a new one costs ~150 ms of CONNECT + TLS through WARP,
-    a kept one ~35 ms); redirects and anything odd go the old way. HTTPError like urllib for 4xx/5xx."""
+    a kept one ~35 ms); redirects and anything odd go the old way. HTTPError like urllib for 4xx/5xx. A server that
+    can't be reached within GV_CONNECT_S: the same stream from another of its servers (gv_mirrors)."""
     u = urllib.parse.urlsplit(url)
     host = u.hostname or ""
     if u.scheme != "https" or not host.endswith(".googlevideo.com"):
         return YT.open(urllib.request.Request(url, headers=headers), timeout=timeout)
     path = u.path + ("?" + u.query if u.query else "")
-    for attempt in range(2):
-        c, reused = _gv_conn(host, timeout)
-        try:
-            c.request("GET", path, headers=headers)
-            r = c.getresponse()
-        except (http.client.HTTPException, OSError):
-            c.close()
-            if reused and attempt == 0:
-                continue
-            raise
-        if 300 <= r.status < 400:
-            c.close()
-            return YT.open(urllib.request.Request(url, headers=headers), timeout=timeout)
-        resp = _GvResp(url, host, c, r)
-        if r.status >= 400:
-            body = resp.read()
-            raise urllib.error.HTTPError(url, r.status, r.reason, r.headers, __import__("io").BytesIO(body))
-        return resp
+    hosts = [host] + gv_mirrors(url)
+    for i, hst in enumerate(hosts):
+        for attempt in range(2):
+            c, reused = _gv_conn(hst, timeout)
+            try:
+                if not reused:
+                    # connecting gets a short time of its own; the stream then the whole read timeout
+                    c.timeout = min(timeout, GV_CONNECT_S)
+                    c.connect()
+                    c.sock.settimeout(timeout)
+                    c.timeout = timeout
+            except (http.client.HTTPException, OSError) as ex:
+                c.close()
+                if i + 1 < len(hosts):
+                    log("stream", "%s unreachable (%s), trying %s" % (hst, type(ex).__name__, hosts[i + 1]), every=60)
+                    break
+                raise
+            try:
+                c.request("GET", path, headers=headers)
+                r = c.getresponse()
+            except (http.client.HTTPException, OSError):
+                c.close()
+                if reused and attempt == 0:
+                    continue
+                raise
+            if 300 <= r.status < 400:
+                c.close()
+                return YT.open(urllib.request.Request("https://%s%s" % (hst, path), headers=headers), timeout=timeout)
+            resp = _GvResp("https://%s%s" % (hst, path) if hst != host else url, hst, c, r)
+            if r.status >= 400:
+                body = resp.read()
+                raise urllib.error.HTTPError(url, r.status, r.reason, r.headers, __import__("io").BytesIO(body))
+            return resp
     raise OSError("no connection")
 
 

@@ -127,6 +127,7 @@ class JsonFile<T>(private val file: Path, private val ser: KSerializer<T>, priva
     fun trySave(): Boolean = try { save(); true } catch (e: Exception) { false }
 
     fun update(f: (T) -> T) = flow.update(f)
+    internal fun replaceIfCurrent(expected: T, next: T) = flow.compareAndSet(expected, next)
 
     fun flushNow() { trySave() }
 

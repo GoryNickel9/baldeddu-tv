@@ -9,6 +9,9 @@ import app.tubehaus.engine.bool
 import app.tubehaus.engine.long
 import app.tubehaus.engine.str
 import app.tubehaus.engine.urlEncode
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -55,7 +58,11 @@ internal object PersonNet {
  * Nothing here runs unless the user connects a server in Settings. With Personal recommendations on for the
  * account, what the recommenders learn is shared with it too (RecSync).
  */
-class ServerSync(private val store: Store, private val scope: CoroutineScope) {
+class ServerSync(
+    private val store: Store,
+    private val scope: CoroutineScope,
+    private val work: CoroutineDispatcher = Dispatchers.Default,
+) {
     /** what Settings shows: null while not connected, "" when the last sync worked, else why it didn't */
     val problem = MutableStateFlow<String?>(null)
     /** when the server's library last arrived, epoch ms */
@@ -68,6 +75,7 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     val connected get() = normalize(store.settings.value.server) != null
 
     private var person = Job()
+    private var foregroundSync: Job? = null
 
     /**
      * [work] with the server for whoever uses the app now: it ends (a CancellationException) when someone else takes
@@ -82,6 +90,8 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
     /** before another person's things come out ([Store.switchPerson]) */
     fun personLeaves() {
         person.cancel()
+        foregroundSync?.cancel()
+        foregroundSync = null
         person = Job()
         // (a request to a server that doesn't answer holds the old one for up to half a minute)
         mutex = Mutex()
@@ -114,12 +124,18 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         Net.setCustomCerts(s.serverCerts, base)
     }
 
-    /** now, in the background: when the app comes to the front, after an import, "Sync now" */
+    /** Activity and window startup both request a refresh. Share the pull for this person. */
     fun refreshSoon() {
-        if (connected) {
-            preferences.trySend(Unit)
-            scope.launch { runCatching { sync() } }
-        }
+        val last = syncedAt.value
+        if (foregroundSync?.isActive == true || (last > 0 && Sys.nowMs() - last in 0L until 10_000L)) return
+        syncNow()
+    }
+
+    /** Explicit requests and account changes must bypass the foreground refresh interval. */
+    fun syncNow() {
+        if (!connected) return
+        preferences.trySend(Unit)
+        foregroundSync = scope.launch { runCatching { sync() } }
     }
 
     /** The optional settings endpoint has its own retries. An older server must still sync the library. */
@@ -405,31 +421,53 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope) {
         return ListRevision(data["revision"].str ?: "0", list)
     }
 
+    /** Preserve groups and subscriptions missing from a new server. Remote deletions of
+     * playlists, likes and Watch later are authoritative once connected. */
+    private fun mergeLibrary(remote: Library, current: Library, ownHistory: Boolean): Library {
+        fun <T> reuse(next: T, previous: T): T = if (next == previous) previous else next
+        return remote.copy(
+            groups = reuse(remote.groups.ifEmpty { current.groups }, current.groups),
+            subs = reuse(remote.subs.ifEmpty { current.subs }, current.subs),
+            hist = if (ownHistory) current.hist else reuse(remote.hist, current.hist),
+            pos = if (ownHistory) current.pos else reuse(remote.pos, current.pos),
+            wl = reuse(remote.wl, current.wl),
+            likes = reuse(remote.likes, current.likes),
+            dislikes = reuse(remote.dislikes, current.dislikes),
+            playlists = reuse(remote.playlists, current.playlists),
+        )
+    }
+
     private suspend fun pull(base: String) {
         val asOf = RecSync.answers()
         val person = store.people.value.current
         val auth = headers()
         val text = PersonNet.get("$base/api/p/yt/export?format=tubehaus", auth)
-        if (person != store.people.value.current || (base to auth) != endpoint()) return
-        val lib = storeJson.decodeFromString(Library.serializer(), text)
-        // a change made while it was on its way goes first; the next sync brings it back
-        // the subscription groups are the server's too (#431): kept here only while it has none
-        // another profile than the main one keeps its own history: the server's is the main profile's
-        val own = store.settings.value.profile.isNotEmpty()
-        // connectAs already merges a new account. Once connected, clearing the last video on another
-        // device is a real edit. Re-uploading the phone's stale copy would undo the deletion.
-        var kept = false
-        if (store.queue.value.isEmpty()) {
-            store.lib.update { cur ->
-                fun <T> keep(server: T, mine: T, empty: (T) -> Boolean): T = if (empty(server) && !empty(mine)) { kept = true; mine } else server
-                lib.copy(groups = keep(lib.groups, cur.groups) { it.isEmpty() }, hist = if (own) cur.hist else lib.hist, pos = if (own) cur.pos else lib.pos,
-                    subs = keep(lib.subs, cur.subs) { it.isEmpty() })
-            }
-            store.lib.flushNow()
-            if (kept) try { pushAll(base, store.settings.value) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        fun sameAccount() = person == store.people.value.current && (base to auth) == endpoint()
+        if (!sameAccount()) return
+        val (lib, shorts) = withContext(work) {
+            storeJson.decodeFromString(Library.serializer(), text) to RecSync.shorts(text)
         }
+        // Recompute if a profile change or a concurrent edit invalidated the snapshot.
+        // Queued edits go to the server first and a later pull picks up the result.
+        while (sameAccount() && store.queue.value.isEmpty()) {
+            val current = store.lib.value
+            val profile = store.settings.value.profile
+            val merged = withContext(work) { mergeLibrary(lib, current, profile.isNotEmpty()) }
+            if (!sameAccount()) return
+            if (store.queue.value.isNotEmpty()) break
+            if (store.settings.value.profile != profile || !store.lib.replaceIfCurrent(current, merged)) continue
+            withContext(Sys.IO) { store.lib.flushNow() }
+            if (!sameAccount()) return
+            val kept = (lib.groups.isEmpty() && merged.groups.isNotEmpty()) ||
+                (lib.subs.isEmpty() && merged.subs.isNotEmpty())
+            if (kept && store.queue.value.isEmpty()) {
+                try { pushAll(base, store.settings.value) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
+            break
+        }
+        if (!sameAccount()) return
         // this device's taste just went to the account: read it again at once, to take what the server made of it
-        if (RecSync.pulled(store, base, headers(), RecSync.shorts(text), asOf)) return pull(base)
+        if (RecSync.pulled(store, base, auth, shorts, asOf)) return pull(base)
         // whose account it is, once (connected before the app knew to ask), so that signing in again keeps its state
         val before = store.settings.value
         if (before.recAccount == null) account(base, before)?.let { a ->

@@ -241,7 +241,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         }
     }
 
-    val feed = Feed(store)
+    val feed = Feed(store, weak = platform.weak, scope = scope)
     val rec = Recommender(store, feed)
     val near by lazy { NearbyHub(this) }
     /** send to TV through the connected TubeHaus server */
@@ -391,14 +391,14 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
                 w.stack.removeAll { it is Screen.Watch }
                 if (w.stack.isEmpty()) w.stack.add(homeRoot)
             }
-            sync.refreshSoon()
+            sync.syncNow()
             toast(tr("Something went wrong"))
             return false
         }
         sync.personChanged()
         forgetHome(); forgetTvHome(); forgetTalks()
         for (w in windows) w.startOver()
-        sync.refreshSoon()
+        sync.syncNow()
         return true
     }
 

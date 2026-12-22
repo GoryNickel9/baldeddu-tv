@@ -186,7 +186,7 @@ object RecSync {
         val (base, h) = sync.endpoint() ?: return null
         val o = runCatching { storeJson.parseToJsonElement(PersonNet.get("$base/api/p/yt/rec", h)) as? JsonObject }.getOrNull()
         if (o == null || flag(o["learn"]) == null) return null
-        if (mirror(store, o)) sync.refreshSoon()
+        if (mirror(store, o)) sync.syncNow()
         return o
     }
 
@@ -203,7 +203,7 @@ object RecSync {
         val o = runCatching { storeJson.parseToJsonElement(PersonNet.post("$base/api/p/yt/rec", body.toString(), h)) as? JsonObject }.getOrNull()
         if (o == null || flag(o["learn"]) == null) return false
         // just switched on: the next sync sends this device's taste up and takes the account's
-        if (mirror(store, o)) sync.refreshSoon()
+        if (mirror(store, o)) sync.syncNow()
         return true
     }
 

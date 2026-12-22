@@ -141,7 +141,7 @@ internal fun HomeAccountSettings(app: AppState, s: Settings) {
                         Net.post("$base/api/p/yt/rec", body.toString(), headers)
                         clearHome()
                         app.rec.clearCache()
-                        app.sync.refreshSoon()
+                        app.sync.syncNow()
                         app.toast(daText("Preferenze della Home salvate", "Home preferences saved"))
                     }
                     val result = parse(Net.get("$base/api/p/yt/rec", headers)).obj

@@ -129,12 +129,17 @@ object ServerVideo {
         if (b != keptBase || Sys.nowMs() - keptAt > 60_000) {
             keptBase = b
             keptAt = Sys.nowMs()
-            kept = runCatching {
+            kept = try {
                 parse(Net.get("$b/api/p/yt/saved", headers())).at("items").arr.mapNotNull { x ->
                     val k = x.at("id").str ?: return@mapNotNull null
                     k to (x.at("file").str ?: "$k.mp4")
                 }.toMap()
-            }.getOrDefault(emptyMap())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                keptAt = 0L
+                throw e
+            } catch (_: Exception) {
+                emptyMap()
+            }
         }
         return kept[id]
     }
@@ -194,15 +199,9 @@ object ServerVideo {
     /** a server-kept file's address: one file with picture and sound, the way a downloaded video plays */
     fun isKept(url: String?) = url != null && url.startsWith(base) && url.contains("/api/p/yt/saved/file?")
 
-    suspend fun stream(id: String): Stream {
-        val s = streamFromServer(id)
-        // kept on the server (#126): that file, as long as the server still has it
-        val f = (if (s.live) null else runCatching { keptFile(id) }.getOrNull()) ?: return s
-        return s.copy(hls = "$base/api/p/yt/saved/file?id=$id", video = emptyList(), audio = emptyList(),
-            client = if (f.endsWith(".webm")) "server-kept-webm" else "server-kept")
-    }
+    suspend fun stream(id: String): Stream = streamFromServer(id, preferKept = true)
 
-    private suspend fun streamFromServer(id: String): Stream {
+    private suspend fun streamFromServer(id: String, preferKept: Boolean = false): Stream {
         val b = base.ifEmpty { throw YtError("No server") }
         val text = try {
             fetchVideo("$b/api/v1/videos/$id")
@@ -217,9 +216,13 @@ object ServerVideo {
         val d = runCatching { parse(text) }.getOrNull() ?: throw YtError("The server sent something unreadable", YtError.Kind.NETWORK)
         d.at("error").str?.let { throw YtError(it, YtError.Kind.UNAVAILABLE) }
         val live = d.at("liveNow").bool
-        val hls = d.at("hlsUrl").str?.let { local(b, it) }
+        val hls = d.at("hlsUrl").str?.takeIf { it.isNotBlank() }?.let { local(b, it) }
         val formats = d.at("adaptiveFormats").arr.mapNotNull { format(b, it) }.filter { !it.drc }
         if (formats.isEmpty() && hls == null) throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
+        // A saved copy still plays while YouTube processes a replay without a DASH index.
+        val saved = if (preferKept && !live) keptFile(id) else null
+        if (saved == null && !live && d.at("isPostLiveDvr").bool && hls == null && formats.none { it.indexRange != null })
+            throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
         val expire = formats.firstNotNullOfOrNull { Regex("[?&]expire=(\\d+)").find(it.url)?.groupValues?.get(1)?.toLongOrNull() }
         return Stream(
             id = id,
@@ -231,16 +234,20 @@ object ServerVideo {
             description = d.at("description").str ?: "",
             keywords = d.at("keywords").arr.mapNotNull { it.str },
             live = live,
-            hls = hls,
-            video = formats.filter { it.isVideo },
-            audio = originalFirst(formats.filter { !it.isVideo }),
+            hls = if (saved != null) "$b/api/p/yt/saved/file?id=$id" else hls,
+            video = if (saved != null) emptyList() else formats.filter { it.isVideo },
+            audio = if (saved != null) emptyList() else originalFirst(formats.filter { !it.isVideo }),
             captions = d.at("captions").arr.mapNotNull { c ->
                 val url = c.at("url").str ?: return@mapNotNull null
                 val label = c.at("label").str ?: ""
                 Caption(c.at("language_code").str ?: c.at("languageCode").str ?: "", label, captions(b, url), label.contains("auto-generated", true))
             },
             expiresAt = expire ?: (Sys.nowMs() / 1000 + 18000),
-            client = "server",
+            client = when {
+                saved == null -> "server"
+                saved.endsWith(".webm") -> "server-kept-webm"
+                else -> "server-kept"
+            },
             latency = latencyClass(d.at("latencyClass").str),
             loudnessDb = d.at("loudnessDb").str?.toDoubleOrNull()?.toFloat(),
         )
