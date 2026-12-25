@@ -61,7 +61,7 @@ jobs:
         run: node --test tests/test_shorts_blocked.mjs tests/test_shorts_preload.mjs
 
       - name: Stream cancellation, audio seeks, buffer limits and mini player
-        run: node --test tests/test_sabr_stops.mjs tests/test_sabr_seek.mjs tests/test_buffer_seek.mjs tests/test_mini_player.mjs
+        run: node --expose-gc --test tests/test_sabr_stops.mjs tests/test_sabr_seek.mjs tests/test_buffer_seek.mjs tests/test_mini_player.mjs
 
       - name: Link filter tests
         run: node tests/test_safe_href.mjs

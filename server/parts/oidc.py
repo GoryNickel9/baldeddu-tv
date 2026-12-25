@@ -149,6 +149,8 @@ def oidc_finish(q, bound=""):
         if not user:
             # as for a sign-up with a password: the invite first, a use of it reserved before the account is written
             inv = None
+            if first and not first_code_ok(users, invite):
+                raise InviteError("the first account needs the code in the server log", pend[1])
             if INVITE_ONLY and not first:
                 inv = _invite_ok_locked(invite, time.time(), users)
                 if not inv:

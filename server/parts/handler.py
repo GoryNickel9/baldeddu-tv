@@ -299,6 +299,8 @@ class H(BaseHTTPRequestHandler):
         _req.user = self.cookie_user() if ACCOUNTS else None
         _req.gen = self._gen if _req.user else None
         p = self.path.split("?")[0].rstrip("/")
+        if odd_path(p):
+            return self.send(404, {"error": "not found"})
         if self.basic_guard(p):
             return
         if p.endswith("/api/p/auth/check"):         # asked by the reverse proxy for every request
@@ -369,7 +371,8 @@ class H(BaseHTTPRequestHandler):
             acc = settings_access(who, None, self.client_ip()) if not setup["needed"] else "setup"
             linked = bool(who and OIDC and (jload(USERS, {}).get(who) or {}).get("oidc"))
             return self.send(200, {"accounts": ACCOUNTS, "user": who, "guests": GUESTS, "sso_linked": linked,
-                                   "sso": OIDC_NAME if OIDC else None, "passwords": not OIDC_ONLY, "invite_only": INVITE_ONLY,
+                                   "sso": OIDC_NAME if OIDC else None, "passwords": not OIDC_ONLY,
+                                   "invite_only": INVITE_ONLY or owner_invite_required(),
                                    "code_sign_in": ACCOUNTS, "settings": acc if acc in ("ok", "password", "setup") else None})
         if ACCOUNTS and p.endswith("/api/p/auth/signins"):     # the account's own recent sign-ins (Settings)
             who = _req.user
@@ -607,6 +610,9 @@ class H(BaseHTTPRequestHandler):
         _req.user = self.cookie_user() if ACCOUNTS else None
         _req.gen = self._gen if _req.user else None    # what an Allow checks again once the body is in (signin_codes)
         p = self.path.split("?")[0].rstrip("/")
+        if odd_path(p):
+            self.close_connection = True
+            return self.send(404, {"error": "not found"})
         if self.basic_guard(p):
             return
         try:
@@ -688,7 +694,7 @@ class H(BaseHTTPRequestHandler):
         if ACCOUNTS and p.endswith("/api/p/auth/invite"):
             # the sign-up page asks whether an invite still works as soon as it has one (from the link or typed
             # in), so nobody fills in the form for nothing; the sign-up checks it again
-            if INVITE_ONLY and _too_many("invite:" + self.client_ip(), 30, 600):
+            if (INVITE_ONLY or owner_invite_required()) and _too_many("invite:" + self.client_ip(), 30, 600):
                 return self.send(429, {"error": "Too many attempts. Please wait a few minutes"})
             return self.send(200, invite_check(body.get("invite")))
         if self.over_limit(p):
@@ -992,6 +998,10 @@ class H(BaseHTTPRequestHandler):
     def do_HEAD(self):
         # Shaka guesses the manifest type from a HEAD's Content-Type
         p = self.path.split("?")[0]
+        if odd_path(p.rstrip("/")):
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         if self.basic_guard(p.rstrip("/")):
             return
         self.send_response(200)

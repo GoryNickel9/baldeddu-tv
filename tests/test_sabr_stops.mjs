@@ -1,8 +1,15 @@
-// node tests/test_sabr_stops.mjs [another sabr.mjs]
+// node --expose-gc tests/test_sabr_stops.mjs [another sabr.mjs]
 // A SABR fetch ends when its player is gone, also when YouTube keeps answering without a piece the file can use:
 // the real fetchFrom, ensure, until and sweep with a stand-in stream that answers for ever.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+
+// Keep the memory regression active under the normal "node --test" command too.
+if (!globalThis.gc) {
+  execFileSync(process.execPath, ["--expose-gc", ...process.argv.slice(1)], { stdio: "inherit" });
+  process.exit(0);
+}
 
 const src = readFileSync(process.argv[2] || new URL("../server/sabr/sabr.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const cut = (a, b) => { const i = src.indexOf(a); assert.ok(i >= 0, a); return src.slice(i, src.indexOf(b, i)); };
@@ -41,7 +48,16 @@ const build = new Function("SabrStream", "buildSabrFormat", "prepare", "fetch", 
   "getMinter", "turnedDown", "reloaded", "minter", "UA", "DIR", "AHEAD", "NEAR", "IDLE_MS", "DISK_MAX", "SESSION_MS", "setInterval", "lives", "liveSweep",
   code + "\nreturn { ensure, until, sweep, track, want };");
 const tracks = new Map(), logs = [];
-const fh = { seek: async () => { }, write: async (b) => b.length, close() { } };
+const written = [];
+const fh = {
+  seek: async () => {},
+  async write(b) {
+    // Track only data the reader has written, excluding pieces queued by the producer.
+    written.push(new WeakRef(b.buffer));
+    return b.length;
+  },
+  close() {},
+};
 const wake = (t) => { const w = t.waiters; t.waiters = []; for (const f of w) f(); };
 const S = build(SabrStream, (f) => ({ ...f, hasAudio: false }), async () => ({ formats: new Map([["1", { itag: 1, mimeType: "video/mp4" }]]), sabrUrl: "", ustreamer: "", ver: "1" }),
   async () => ({ status: 200 }), { open: async () => fh, SeekMode: { Start: 0 }, remove: async () => { } }, tracks, new Map(), new Map(), (f) => String(f.itag),
@@ -69,16 +85,30 @@ for (const m of ["none", "same"]) {
 // a player that reads on gets its pieces; one that pauses for long doesn't lose the fetch
 {
   mode = "good";
+  written.length = 0;
   const t = fresh("good");
-  S.want(t, 1000, 1); t.want = 1000;
-  await S.until(t, 1000 + 15 * PIECE, 1);
+  S.want(t, 1000, 1);
+  for (let n = 0; n <= 15; n += 3) await S.until(t, 1000 + n * PIECE, 1);
   // Windows timers can round a 5 ms sleep up to a full system tick.
   await waitFor(() => streams[0].asked > 60 || !running());
   assert.ok(streams[0].asked > 60, "asked " + streams[0].asked);
   assert.equal(running(), 1, "a waiting fetch was stopped");
-  S.want(t, 1000 + 30 * PIECE, 2);
-  await S.until(t, 1000 + 40 * PIECE, 2);
+  // Follow the same download in order. A long seek would replace it, releasing
+  // the old reader's memory before the check.
+  for (let n = 16; n <= 260; n += 4) {
+    S.want(t, 1000 + n * PIECE, n);
+    await S.until(t, 1000 + n * PIECE, n);
+  }
   assert.deepEqual([streams.length, t.fails], [1, 0]);
+  assert.ok(written.length > 250, `only ${written.length} pieces written`);
+  await pause(50);
+  globalThis.gc();
+  await pause(0);
+  globalThis.gc();
+  const held = written.filter(ref => ref.deref() !== undefined).length;
+  console.log(`SABR: ${held} of ${written.length} written buffers still reachable`);
+  assert.ok(held < 10, "written video retained by active reader");
+  assert.equal(running(), 1);
   t.used = 0;
   await S.sweep();
   await pause(50);

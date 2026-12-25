@@ -201,7 +201,7 @@ def _read_settings():
     # (their subscriptions and history stay in their browser); signing in gives them their library on the server
     GUESTS = ACCOUNTS and env("HT_GUESTS", "0") == "1" and not PUBLIC_MODE
     # HT_INVITE_ONLY=1 (with accounts): a new account needs an invite from the owner (Settings -> Server settings),
-    # by password or single sign-on; the first account, the owner's, never does
+    # by password or single sign-on. The first owner uses the separate startup code.
     INVITE_ONLY = ACCOUNTS and env("HT_INVITE_ONLY", "0") == "1"
     # The instance's own name in the page title and menu (empty = TubeHaus, in the visitor's language)
     NAME = _name(env("HT_NAME", ""))

@@ -32,6 +32,33 @@ invites_at = {"rev": 0, "read": 0}       # rev: the highest revision read or wri
                                           # (0 for a file that can't be read). Only with auth_lk held
 
 
+# Separate from the setup wizard and from invitations issued by an existing owner.
+owner_code = {"armed": False, "code": ""}
+
+
+def first_code(users):
+    """Called at startup or with auth_lk held. An unreadable account file blocks sign-up separately."""
+    if not owner_code["armed"] or not ACCOUNTS or users != {}:
+        return ""
+    if not owner_code["code"]:
+        owner_code["code"] = "".join(secrets.choice(APP_CODE_CHARS) for _ in range(16))
+        print("Baldeddu TV has no accounts. Enter this invite to create the server owner account:",
+              _invite_show(owner_code["code"]), flush=True)
+    return owner_code["code"]
+
+
+def owner_invite_required():
+    if not ACCOUNTS or not owner_code["armed"]:
+        return False
+    with auth_lk:
+        return bool(first_code(_users_or_none()))
+
+
+def first_code_ok(users, code):
+    want = first_code(users)
+    return not want or hmac.compare_digest(invite_norm(code), want)
+
+
 class InviteError(ValueError):
     """single sign-on would make a new account without a working invite; back: where the browser was going"""
 
@@ -318,6 +345,9 @@ def _account_write_locked(users, user, rec, invite=None):
             log("auth", "new account not made: its invite couldn't be reserved", every=0)
             return False
         rec["signup"] = sid
+    if not users and owner_code["code"]:
+        # Save the verified owner atomically with the account, even for simultaneous sign-ups.
+        rec["initial_owner"] = True
     users[user] = rec
     try:
         jsave(USERS, users)
@@ -332,6 +362,7 @@ def _account_write_locked(users, user, rec, invite=None):
                 return False
         log("auth", "new account not written", every=0)
         return False
+    owner_code["code"] = ""
     try:
         os.chmod(USERS, 0o600)
     except OSError:
@@ -353,13 +384,14 @@ def _account_write_locked(users, user, rec, invite=None):
 def invite_check(code):
     """for the sign-up page, before the form is filled in: does this code still work? Only a hint, the sign-up
     checks again. {"state": "ok" (with "uses_left"), "used", "expired" or "unknown"}, or "off" when no invite is
-    needed (invite-only is off, or there's no account yet). Never anything the owner wrote about the invite"""
-    if not INVITE_ONLY:
-        return {"state": "off"}
+    needed. Never anything the owner wrote about the invite"""
     code, now = invite_norm(code), time.time()
     with auth_lk:
         users = _users_or_none()             # (unreadable: the invite as it stands, nothing settled)
-        if users == {}:
+        want = first_code(users)
+        if want:
+            return {"state": "ok", "uses_left": 1} if hmac.compare_digest(code, want) else {"state": "unknown"}
+        if not INVITE_ONLY or users == {}:
             return {"state": "off"}
         v = _invites_load_locked(now, users).get(_invite_key(code)) if code else None
     st = _invite_state(v, now) if v is not None else None

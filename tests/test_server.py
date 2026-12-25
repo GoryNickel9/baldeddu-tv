@@ -2731,6 +2731,16 @@ class PublicMode(unittest.TestCase):
                 h.path = path
                 self.assertEqual(h.do_GET(), result, path)
 
+    def test_only_the_sign_in_api_answers_under_auth(self):
+        """the reverse proxy asks for no account under /api/p/auth/, compared decoded, tidied and in small letters"""
+        v = "jNQXAC9IVRw"
+        for p in ("/api/p/auth/hls/%s.m3u8" % v, "/api/p/auth/app/dash/%s.mpd" % v, "/API/P/AUTH/hls/%s.m3u8" % v,
+                  "/api/p//auth/hls/%s.m3u8" % v, "/api/p/%%61uth/sub/%s.vtt" % v, "/api/p%%2Fauth/hls/%s.m3u8" % v,
+                  "/api/p/auth/x/latest_version", "/api/p/hls/%s.m3u8/../../auth/me" % v, "/api/p/hls/%2e%2e/health"):
+            self.assertTrue(ts.odd_path(p), p)
+        for p in tuple(ts._AUTH) + ("/api/p/hls/%s.m3u8" % v, "/watch", "/api/v1/search", "/@caf%C3%A9", "/companion/a//b", "/"):
+            self.assertFalse(ts.odd_path(p), p)
+
     def test_import_is_only_parsed_never_stored(self):
         code, p = ts.ytlib_import({"text": "Channel Id,Channel Url,Channel Title\nUC" + "a" * 22 + ",x,Cats\n"})
         self.assertEqual((code, p["dry"], p["format"]), (200, True, "csv"))
@@ -2926,6 +2936,26 @@ class SessionCheck(unittest.TestCase):
             data = None
         return r.status, r.getheader("Location"), data
 
+    def test_auth_namespace_and_owner_prompt(self):
+        import http.client
+        for method in ("GET", "POST", "HEAD"):
+            with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)) as conn:
+                conn.request(method, "/api/p/auth/unknown")
+                with conn.getresponse() as response:
+                    self.assertEqual(response.status, 404)
+                    body = response.read()
+                    if method == "HEAD":
+                        self.assertEqual(body, b"")
+                    else:
+                        self.assertEqual(json.loads(body), {"error": "not found"})
+        with patch.dict(ts.owner_code, armed=True, code="ABCD2345EFGH6789"), patch.object(ts, "INVITE_ONLY", False):
+            self.assertFalse(self.get("/api/p/auth/me")[2]["invite_only"])
+            os.remove(ts.USERS)
+            status, _, info = self.get("/api/p/auth/me")
+            self.assertEqual(status, 200)
+            self.assertTrue(info["invite_only"])
+            self.assertNotIn(ts.owner_code["code"], json.dumps(info))
+
     def test_one_session_check_a_request(self):
         from unittest import mock
         token = ts.session_make("alice", 1)
@@ -3051,6 +3081,7 @@ class ServerSettings(unittest.TestCase):
             if os.path.exists(p):
                 os.remove(p)
         ts.setup.update(needed=False, code="")
+        ts.owner_code.update(armed=False, code="")
         ts._CFG = self.saved[6]
         ts.ACCOUNTS, ts.GUESTS, ts.PUBLIC_MODE, ts.MAX_ACCOUNTS, ts.NAME, ts.MAX_HEIGHT = self.saved[:6]
         ts._read_oidc()
@@ -3086,6 +3117,46 @@ class ServerSettings(unittest.TestCase):
         os.environ["TUBEHAUS_AUTH"] = "none"
         ts.setup_init()
         self.assertFalse(ts.setup["needed"])
+
+    def test_the_first_account_needs_the_code_in_the_log(self):
+        """accounts turned on in the environment: no first-start page, and whoever signs up first runs the server"""
+        os.environ["HT_ACCOUNTS"] = "1"
+        ts.apply_settings()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ts.setup_init()
+        self.assertFalse(ts.setup["needed"])
+        code = ts.owner_code["code"]
+        self.assertEqual(len(code), 16)
+        self.assertIn(ts._invite_show(code), out.getvalue())
+        me = {"username": "stranger", "password": "a long secret"}
+        for i, bad in enumerate((None, "", "AAAA-BBBB-CCCC-DDDD")):
+            self.assertEqual(ts.auth_signup(dict(me, invite=bad), "1.2.3.%d" % i)[0], 403, bad)
+        self.assertFalse(os.path.exists(ts.USERS))
+        self.assertEqual(ts.invite_check("AAAA-BBBB-CCCC-DDDD"), {"state": "unknown"})
+        self.assertEqual(ts.invite_check(code), {"state": "ok", "uses_left": 1})
+        st, d = ts.auth_signup({"username": "mom", "password": "a long secret", "invite": ts._invite_show(code).lower()}, "1.2.3.9")
+        self.assertEqual(st, 200, d)
+        self.assertEqual(ts.settings_owner(), "mom")
+        # everybody after that signs up as before
+        self.assertEqual(ts.owner_code["code"], "")
+        self.assertEqual(ts.first_code(ts._users_strict()), "")
+        self.assertEqual(ts.invite_check(""), {"state": "off"})
+        # A second sign-up in the same second must not win ownership by sorting first.
+        created = ts._users_strict()["mom"]["created"]
+        with patch.object(ts.time, "time", return_value=created):
+            self.assertEqual(ts.auth_signup(dict(me, username="alice"), "1.2.3.10")[0], 200)
+        self.assertEqual(ts.settings_owner(), "mom")
+
+    def test_accounts_mode_preserves_existing_owner(self):
+        os.environ["TUBEHAUS_AUTH"] = "accounts"
+        ts.apply_settings()
+        ts.jsave(ts.USERS, {"alice": {"salt": "00", "hash": "x", "gen": 1, "created": 1}})
+        ts.setup_init()
+        self.assertTrue(ts.ACCOUNTS)
+        self.assertFalse(ts.owner_invite_required())
+        self.assertEqual(ts.owner_code["code"], "")
+        self.assertEqual(ts.settings_owner(), "alice")
 
     def test_the_environment_wins_and_is_fixed(self):
         ts._cfg_save({"HT_MAX_HEIGHT": "720"})
@@ -3631,6 +3702,27 @@ class Invites(unittest.TestCase):
         with self.provider(sub):
             _, state = ts.oidc_start(back, link, invite)
             return ts.oidc_finish({"state": [state], "code": ["c"]}, state)
+
+    def test_sso_first_owner_uses_startup_code(self):
+        with patch.dict(ts.owner_code, armed=True, code="ABCD2345EFGH6789"):
+            for bad in ("", "wrong"):
+                with self.assertRaises(ts.InviteError):
+                    self.sso("first", invite=bad)
+            self.assertFalse(os.path.exists(ts.USERS))
+            self.assertEqual(self.sso("first", invite="abcd-2345-efgh-6789")[0], "sso_first")
+            self.assertEqual(ts.owner_code["code"], "")
+            with self.assertRaises(ts.InviteError):
+                self.sso("second", invite="ABCD2345EFGH6789")
+            self.assertEqual(self.sso("first")[0], "sso_first")
+
+    def test_owner_code_survives_failed_account_write(self):
+        with patch.dict(ts.owner_code, armed=True, code="ABCD2345EFGH6789"):
+            signup = {"username": "alice", "password": "a long secret", "invite": ts.owner_code["code"]}
+            with patch.object(ts, "jsave", side_effect=OSError("disk full")):
+                self.assertEqual(ts.auth_signup(signup, "1.2.3.4")[0], 500)
+            self.assertEqual(ts.owner_code["code"], signup["invite"])
+            self.assertEqual(ts.auth_signup(signup, "1.2.3.4")[0], 200)
+            self.assertEqual(ts.owner_code["code"], "")
 
     def test_sso_new_accounts_need_an_invite(self):
         self.assertEqual(self.sso("first")[0], "sso_first")                 # the first account: no invite

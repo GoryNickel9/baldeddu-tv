@@ -195,6 +195,24 @@ def _only(p, part):
     return not any(m in p[i + len(part) - 1:] for m in _MARKS)     # (part ends in "/": kept, so /yt/ right after it counts)
 
 
+# The proxy exempts this namespace from sign-in. Only complete auth routes belong here.
+_AUTH = frozenset("/api/p/auth/" + suffix for suffix in (
+    "check", "me", "login", "signup", "logout", "password", "invite", "signins", "basic-gate", "basic-fail",
+    "app", "app/start", "app/poll", "app/allow", "oidc", "oidc/callback",
+    "code/start", "code/poll", "code/cancel", "code/look", "code/allow", "code/deny"))
+
+
+def odd_path(p):
+    """Reject ambiguous paths before the handlers match route suffixes."""
+    decoded = urllib.parse.unquote(p).replace("\\", "/")
+    if any(segment in (".", "..") for segment in decoded.split("/")):
+        return True
+    if "/api/p/auth/" not in re.sub(r"/{2,}", "/", decoded).lower():
+        return False
+    i = p.find("/api/p/auth/")
+    return i < 0 or p[i:] not in _AUTH or any(mark in p[:i] for mark in _MARKS)
+
+
 def personal(path):
     p = path.split("?")[0]
     i = p.find("/api/p/")

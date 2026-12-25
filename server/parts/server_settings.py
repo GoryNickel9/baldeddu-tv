@@ -20,6 +20,8 @@ def _installed_before():
 
 def setup_init():
     """at start: a new server makes its setup code and says it in the log"""
+    owner_code["armed"] = True
+    first_code(_users_or_none())
     if os.path.exists(CONFIG) or _installed_before():
         setup.update(needed=False, code="")
         return
@@ -61,6 +63,9 @@ def settings_owner():
     o = _CFG.get("owner")
     if o in users:
         return o
+    for user, rec in users.items():
+        if rec.get("initial_owner") is True:
+            return user
     return min(users, key=lambda u: (int(users[u].get("created") or 0), u)) if users else None
 
 
@@ -310,7 +315,7 @@ def auth_signup(b, ip):
     if pw.lower() == user or pw in ("password", "12345678", "123456789", "qwertyui", "11111111"):
         return 400, {"error": "Please choose a less guessable password"}
     # invite-only: no code at all is refused before the slow hash below (the code itself is checked under the lock)
-    if INVITE_ONLY and not invite_norm(b.get("invite")) and _users_or_none():
+    if not invite_norm(b.get("invite")) and ((INVITE_ONLY and _users_or_none()) or owner_invite_required()):
         return 403, {"error": "You need an invite to make an account here"}
     if _too_many("signup:" + ip, 3, 3600):
         return 429, {"error": "Too many new accounts from your network. Please try again later"}
@@ -324,6 +329,8 @@ def auth_signup(b, ip):
             return 500, {"error": "Could not create the account"}
         first = not users
         inv = None
+        if first and not first_code_ok(users, b.get("invite")):
+            return 403, {"error": "That invite doesn't work. It may have expired or been used up"}
         # the invite first, so nobody without one learns which names are taken or whether the server is full;
         # unknown, expired and used up all get the same answer
         if INVITE_ONLY and not first:

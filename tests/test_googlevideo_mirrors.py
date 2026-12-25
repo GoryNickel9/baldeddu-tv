@@ -14,6 +14,8 @@ class GooglevideoMirrors(unittest.TestCase):
         self.assertEqual(ts.gv_mirrors(u), ["rr3---sn-bbb2.googlevideo.com", "rr3---sn-ccc3.googlevideo.com"])
         self.assertEqual(ts.gv_mirrors("https://redirector.googlevideo.com/videoplayback?mn=sn-x"), [])
         self.assertEqual(ts.gv_mirrors("https://rr3---sn-aaa1.googlevideo.com/videoplayback?itag=18"), [])
+        self.assertEqual(ts.gv_mirrors(u.replace("rr3", "rr12345")), [])
+        self.assertEqual(ts.gv_mirrors(u.replace("sn-aaa1", "sn-" + "x" * 61)), [])
         dirty = "sn-aaa1,sn-a.invalid,sn-a%2Fhost,sn-" + "x" * 64 + ",sn-bbb2,sn-bbb2,sn-ccc3,sn-ddd4"
         self.assertEqual(ts.gv_mirrors(u.split("mn=")[0] + "mn=" + dirty), ts.gv_mirrors(u))
 

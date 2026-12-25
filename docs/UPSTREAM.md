@@ -513,6 +513,21 @@ The [25 main commits after fb5f5c77](https://github.com/biolend83/tubehaus/compa
 
 The `ours` merge records ancestry only. The release tree remains unchanged outside this review log. The decision covers TubeHaus `main` only. Later security fixes need their own review.
 
+## 2026-12-25 — [Baldeddu TV 1.0.38](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/server-v1.0.38) (server and web)
+
+Reviewed [four main commits](https://github.com/biolend83/tubehaus/compare/24ebe8f4...bddf86bd). [TubeHaus 3.1.1](https://github.com/biolend83/tubehaus/releases/tag/v3.1.1) ends at `62d78bbc`. The two later commits refine the memory test.
+
+| Commit | Decision for Baldeddu TV |
+| --- | --- |
+| `62211b4b` | Restrict the authentication namespace to the fork's sign-in routes. Require the startup invite for the first owner when accounts are enabled without the setup wizard, including single sign-on. Bound Googlevideo mirror names. The fork has no upstream worker routes. |
+| `62d78bbc` | Keep the 1.0.37 SABR reader. It already clears each read's cancellation callback. Add the memory regression test to CI. |
+| `6946d0f4` | Count only buffers written to the simulated file. |
+| `bddf86bd` | Read sequentially and verify that the same download stays active throughout the test. |
+
+The fork records the verified owner with the new account so a second registration in the same second cannot change ownership. Existing accounts keep their current owner. Server read-ahead (#529) remains disabled. No Android changes.
+
+On Windows, 665 Python tests passed and two platform-specific tests skipped (POSIX directory sync and glibc). All 107 Node tests passed. After garbage collection, one of 265 written 1 MB buffers remained reachable during the simulated SABR stream. This check measures buffer retention only. It does not measure memory use during playback on a Raspberry Pi.
+
 ## Next comparison
 
 **Published in 1.0.37.** Do not propose `5b1a8e14`, `29dd0491` (#716), `dc0305b8` (#715), `1d5c7802` (#683), `87370f48`, `4acf41cb` (#705/#706), `983374d5` or Android `bdf55476` again. Match by behavior even if a later commit or release uses a different SHA. Revisit only new behavior or a reproduced regression.
@@ -521,7 +536,7 @@ The `ours` merge records ancestry only. The release tree remains unchanged outsi
 
 Do not propose the 1.0.35 Shorts channel filter (#679, `4bad2d5a`) or the cache limits from `f889041d` again, even under new commit IDs. Revisit them only for new behavior or a reproduced regression.
 
-Review only commits after [`24ebe8f4`](https://github.com/biolend83/tubehaus/commit/24ebe8f478a88a0cac5ae79c4a7bba8fce73c941) on `main` and after [`ab1a7f88`](https://github.com/biolend83/tubehaus/commit/ab1a7f88d12a95cb2ce210393d5c1dcf97e2c590) on `android-app`. Skip duplicates of closed proposals, including changes republished under new hashes.
+Review only commits after [`bddf86bd`](https://github.com/biolend83/tubehaus/commit/bddf86bd95bf312b80b06282a9b99cee0f53d374) on `main` and after [`ab1a7f88`](https://github.com/biolend83/tubehaus/commit/ab1a7f88d12a95cb2ce210393d5c1dcf97e2c590) on `android-app`. Skip duplicates of closed proposals, including changes republished under new hashes.
 
 The 1.0.30 review is closed. Keep all 144 remaining TubeHaus commits through `41edb3dc` on main and `ab535258` on android-app off the candidate list, regardless of priority. This decision does not change which features shipped. For future comparisons, skip any commit that mentions "desktop" anywhere in its Git message, title, area or review note, regardless of case, even if it also affects other platforms.
 
