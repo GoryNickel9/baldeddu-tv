@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /** Account totals come from devices reporting events. No viewing events are sent by this screen. */
 internal fun homeMetricRows(stats: JsonObject): List<Pair<String, String>> {
@@ -313,18 +314,43 @@ private fun Metric(label: String, value: String) {
     }
 }
 
+private fun JsonObject.statValues(key: String, size: Int): List<Double> {
+    val values = get(key) as? JsonArray
+    return List(size) { ((values?.getOrNull(it) as? JsonPrimitive)?.longOrNull ?: 0L).coerceAtLeast(0L).toDouble() }
+}
+
+internal fun dailyTimeBlocks(data: JsonObject): List<Double> {
+    val days = data.count("days").coerceAtLeast(1)
+    return data.statValues("hours", 24).chunked(4).map { it.sum() / days }
+}
+
+internal fun weekdayTimes(data: JsonObject): List<Double?> {
+    val totals = data.statValues("weekdays", 7)
+    // Older servers only supply totals. Use the server's calendar, not the device clock.
+    if (data["weekdayCounts"] !is JsonArray) return totals
+    return totals.zip(data.statValues("weekdayCounts", 7)) { total, count ->
+        if (count > 0) total / count else null
+    }
+}
+
+internal fun chartDuration(value: Double?): String {
+    val seconds = value?.roundToLong() ?: return "—"
+    val minutes = seconds / 60 % 60
+    return when {
+        seconds >= 3600 -> "${seconds / 3600} h $minutes min"
+        minutes > 0 -> "$minutes min ${seconds % 60} s"
+        else -> "$seconds s"
+    }
+}
+
 @Composable
-private fun TimeBars(label: String, labels: List<String>, data: JsonArray?) {
-    val values = labels.indices.map { ((data?.getOrNull(it) as? JsonPrimitive)?.longOrNull ?: 0L).coerceAtLeast(0L) }
+private fun TimeBars(label: String, labels: List<String>, values: List<Double?>) {
     Group(label)
-    val max = values.maxOrNull() ?: 0
-    if (max == 0L) { Note(daText("Nessuna visione nel periodo.", "No viewing activity in this period.")); return }
+    val max = (values.filterNotNull().maxOrNull() ?: 0.0).coerceAtLeast(1.0)
     values.forEachIndexed { i, seconds ->
-        if (seconds > 0) {
-            Metric(labels[i], duration(seconds))
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(5.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                Box(Modifier.fillMaxWidth(seconds.toFloat() / max).fillMaxHeight().background(accent))
-            }
+        Metric(labels[i], chartDuration(seconds))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(5.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            Box(Modifier.fillMaxWidth(((seconds ?: 0.0) / max).toFloat()).fillMaxHeight().background(accent))
         }
     }
 }
@@ -395,10 +421,13 @@ private fun StatsReport(data: JsonObject, tab: String) {
         "habits" -> {
             Note(daText("Fuso orario di Roma. Dopo 30 minuti di pausa inizia una nuova sessione.",
                 "Rome time. A 30-minute break starts a new session."))
-            TimeBars(daText("Giorni della settimana", "Weekdays"), listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").map { tr(it) },
-                data["weekdays"] as? JsonArray)
-            TimeBars(daText("Ore del giorno", "Hours of the day"), List(24) { it.toString().padStart(2, '0') + ":00" },
-                data["hours"] as? JsonArray)
+            TimeBars(daText("Media giornaliera per fascia oraria", "Daily average by time of day"),
+                listOf("00–04", "04–08", "08–12", "12–16", "16–20", "20–24"), dailyTimeBlocks(data))
+            val weekdayTitle = if (data["weekdayCounts"] is JsonArray)
+                daText("Media per giorno della settimana", "Average by day of the week")
+            else daText("Totale per giorno della settimana", "Total by day of the week")
+            TimeBars(weekdayTitle, listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").map { tr(it) },
+                weekdayTimes(data))
         }
         "channels" -> {
             Metric(daText("Canali distinti", "Distinct channels"), t.count("channels").toString())
