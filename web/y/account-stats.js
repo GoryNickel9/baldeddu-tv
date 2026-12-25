@@ -26,7 +26,8 @@ function row(label, value, hint = "") {
 function bars(values, labels) {
   const max = Math.max(1, ...values);
   return values.map((value, i) => '<div class="stat-bar"><span>' + esc(labels[i])
-    + '</span><meter min="0" max="' + max + '" value="' + Number(value) + '"></meter><b>' + duration(value) + '</b></div>').join("");
+    + '</span><meter min="0" max="' + max + '" value="' + Number(value) + '"></meter><b>'
+    + (value === null ? "—" : duration(value)) + '</b></div>').join("");
 }
 
 function recommendations(records) {
@@ -73,13 +74,17 @@ export function accountStatsReport(data, tab) {
     case 1: {
       const blocks = Array.from({ length: 6 }, (_, i) =>
         data.hours.slice(4 * i, 4 * i + 4).reduce((a, b) => a + b, 0) / days);
+      const counts = data.weekdayCounts;
+      const weekdays = counts ? data.weekdays.map((seconds, i) => counts[i] ? seconds / counts[i] : null) : data.weekdays;
+      const weekdayTitle = counts ? l("Media per giorno della settimana", "Average by day of the week")
+        : l("Totale per giorno della settimana", "Total by day of the week");
       return row(l("Sessioni", "Sessions"), number(t.sessions), l("Una nuova sessione inizia dopo 30 minuti di pausa.", "After 30 minutes idle a new session starts."))
         + row(l("Durata media", "Average length"), t.sessions ? duration(t.seconds / t.sessions) : "—")
         + row(l("Riproduzioni completate", "Completed plays"), number(t.finished), l("Raggiunto almeno l’80%.", "Reached at least 80%."))
         + row(l("Shorts saltati prima del 20%", "Shorts skipped before 20%"), number(t.skipped))
         + '<h4>' + l("Media giornaliera per fascia oraria", "Daily average by time of day") + '</h4>'
         + bars(blocks, ["00–04", "04–08", "08–12", "12–16", "16–20", "20–24"])
-        + '<h4>' + l("Giorni della settimana", "Weekdays") + '</h4>' + bars(data.weekdays, l("Lun Mar Mer Gio Ven Sab Dom", "Mon Tue Wed Thu Fri Sat Sun").split(" "));
+        + '<h4>' + weekdayTitle + '</h4>' + bars(weekdays, l("Lun Mar Mer Gio Ven Sab Dom", "Mon Tue Wed Thu Fri Sat Sun").split(" "));
     }
     case 2:
       return row(l("Canali guardati", "Channels watched"), number(t.channels))

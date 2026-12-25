@@ -526,7 +526,14 @@ def account_stats_get(qs):
             with sh_lock:
                 state = _sh_load()
                 recent = _personal_metrics(state) if FORMAT_KEY in state else None
-        return 200, dict(account=user, enabled=enabled, period=period, since=since, days=(end - start).days,
+        # Count calendar dates, including days with no playback. Monday is index 0.
+        days = (end - start).days
+        weeks, extra = divmod(days, 7)
+        weekday_counts = [weeks] * 7
+        for offset in range(extra):
+            weekday_counts[(start.weekday() + offset) % 7] += 1
+        return 200, dict(account=user, enabled=enabled, period=period, since=since, days=days,
+                         weekdayCounts=weekday_counts,
                          previous=prior, recent=recent, device=device, devices=devices, **current)
     except (OSError, _sql.Error):
         return 503, {"error": "Statistics temporarily unavailable"}

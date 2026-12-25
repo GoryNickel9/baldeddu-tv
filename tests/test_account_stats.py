@@ -106,6 +106,7 @@ class AccountStatistics(unittest.TestCase):
         self.assertEqual(data["previous"], data["totals"])
         self.assertEqual(data["hours"], [0] * 24)
         self.assertEqual(data["weekdays"], [0] * 7)
+        self.assertEqual(data["weekdayCounts"], [1] * 7)
         self.assertEqual(data["channels"], [])
         self.assertEqual(self.read(period="all")["days"], 1)
         self.assertEqual(ts.account_stats_get({"period": "unbounded"})[0], 400)
@@ -443,6 +444,20 @@ class AccountStatistics(unittest.TestCase):
         self.assertEqual(ranked["totals"]["channels"], 32)
         self.assertEqual(ranked["channels"][0]["id"], a)
 
+    def test_weekday_counts_include_inactive_dates_and_follow_device_history(self):
+        device = "a" * 32
+        self.at("2024-03-31", hour=23)  # Sunday, clocks change in Rome
+        self.send({"kind": "video", "seconds": 50})
+        self.at("2024-04-22")
+        self.send({"kind": "video", "seconds": 80}, device=device)
+        self.at("2024-04-29")
+        month = self.read(period="30d")
+        self.assertEqual(month["weekdays"], [80, 0, 0, 0, 0, 0, 50])
+        self.assertEqual(month["weekdayCounts"], [5, 4, 4, 4, 4, 4, 5])
+        self.assertEqual(self.read(period="all")["weekdayCounts"], month["weekdayCounts"])
+        self.assertEqual(self.read(period="all", device=device)["weekdayCounts"], [2, 1, 1, 1, 1, 1, 1])
+        self.assertEqual(self.read(period="today")["weekdayCounts"], [1, 0, 0, 0, 0, 0, 0])
+
     def test_calendar_periods_include_today_and_disjoint_previous_periods(self):
         days = ["2022-02-28", "2022-03-01", "2023-02-28", "2023-03-01", "2024-01-01", "2024-01-30",
                 "2024-01-31", "2024-02-16", "2024-02-22", "2024-02-23", "2024-02-28", "2024-02-29"]
@@ -454,6 +469,8 @@ class AccountStatistics(unittest.TestCase):
             with self.subTest(period=period):
                 data = self.read(period=period)
                 self.assertEqual(data["days"], length)
+                dates = [dt.date(2024, 2, 29) - dt.timedelta(days=i) for i in range(length)]
+                self.assertEqual(data["weekdayCounts"], [sum(d.weekday() == i for d in dates) for i in range(7)])
                 self.assertEqual(data["totals"]["seconds"], seconds)
                 self.assertEqual(data["previous"]["seconds"], previous)
                 self.assertEqual(sum(data["hours"]), seconds)
