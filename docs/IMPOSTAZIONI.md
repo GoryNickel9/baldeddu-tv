@@ -158,6 +158,8 @@ Il limite **Bambini** rimane attivo anche senza account e senza connessione. L�
 4. I dati dei canali includono solo le riproduzioni per cui è disponibile un identificativo del canale. L’app raggruppa i canali in base alle iscrizioni attuali. Le apparizioni senza apertura sono una stima. Le metriche della personalizzazione delle ultime 48 ore restano separate e continuano a dipendere dall’apprendimento dei consigli.
 5. Il filtro **Dispositivo** permette di scegliere **Tutti i dispositivi**, **Questo dispositivo** o un’altra installazione dell’account. Due browser sullo stesso computer contano come due installazioni. Il selettore mostra i nomi dei dispositivi. Il codice casuale resta interno e distinto per account. Cancellare i dati dell’app o del browser genera un nuovo codice.
 
+Sul web, **Abitudini → Media giornaliera per fascia oraria** divide il tempo di riproduzione di ciascuna fascia di quattro ore per tutti i giorni del periodo, compresi quelli senza attività. **Giorni della settimana** mostra i totali.
+
 In **Statistiche → Dispositivo**, scegli un’installazione che ha già inviato attività, poi **Rinomina dispositivo**. Puoi cambiare anche il nome di un altro dispositivo del tuo account. Per riconoscere due telefoni con lo stesso nome, apri Statistiche su ciascuno e cerca **Questo dispositivo**. Salva il campo vuoto per tornare al nome automatico. Il nome vale per le statistiche e lascia invariato il nome del ricevitore TV.
 
 In **Canali**, la classifica **Più guardati** ordina i canali per tempo di visione dei video normali. A parità di tempo conta il numero di avvii. Il server ha iniziato a distinguere i formati per canale con questo aggiornamento. I vecchi totali misti restano nei riepiloghi e sono esclusi dalla classifica.

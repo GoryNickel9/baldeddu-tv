@@ -60,22 +60,25 @@ function recommendations(records) {
         .map(v => '<td>'+v+'</td>').join("") + '</tr>').join("") + '</tbody></table></div></details>';
 }
 
-function report(data, tab) {
+export function accountStatsReport(data, tab) {
   const t = data.totals, p = data.previous, recent = data.recent;
+  const days = Math.max(1, data.days);
   const before = (key, fmt = number) => p && l("Periodo precedente · ", "Previous period · ") + fmt(p[key]);
   switch (tab) {
     case 0:
       return row(l("Tempo di visione e ascolto", "Watch and listening time"), duration(t.seconds), before("seconds", duration))
-        + row(l("Media giornaliera", "Daily average"), duration(t.seconds / Math.max(1, data.days)))
+        + row(l("Media giornaliera", "Daily average"), duration(t.seconds / days))
         + row(l("Riproduzioni", "Plays"), number(t.views), before("views"))
         + row("Video", duration(t.video)) + row("Shorts", duration(t.shorts));
     case 1: {
-      const blocks = Array.from({ length: 6 }, (_, i) => data.hours.slice(4 * i, 4 * i + 4).reduce((a, b) => a + b, 0));
+      const blocks = Array.from({ length: 6 }, (_, i) =>
+        data.hours.slice(4 * i, 4 * i + 4).reduce((a, b) => a + b, 0) / days);
       return row(l("Sessioni", "Sessions"), number(t.sessions), l("Una nuova sessione inizia dopo 30 minuti di pausa.", "After 30 minutes idle a new session starts."))
         + row(l("Durata media", "Average length"), t.sessions ? duration(t.seconds / t.sessions) : "—")
         + row(l("Riproduzioni completate", "Completed plays"), number(t.finished), l("Raggiunto almeno l’80%.", "Reached at least 80%."))
         + row(l("Shorts saltati prima del 20%", "Shorts skipped before 20%"), number(t.skipped))
-        + '<h4>' + l("Fasce orarie", "Time of day") + '</h4>' + bars(blocks, ["00–04", "04–08", "08–12", "12–16", "16–20", "20–24"])
+        + '<h4>' + l("Media giornaliera per fascia oraria", "Daily average by time of day") + '</h4>'
+        + bars(blocks, ["00–04", "04–08", "08–12", "12–16", "16–20", "20–24"])
         + '<h4>' + l("Giorni della settimana", "Weekdays") + '</h4>' + bars(data.weekdays, l("Lun Mar Mer Gio Ven Sab Dom", "Mon Tue Wed Thu Fri Sat Sun").split(" "));
     }
     case 2:
@@ -185,7 +188,7 @@ export function mountAccountStats(root, cleanup) {
     if (!body || !data) return;
     body.innerHTML = (data.enabled ? "" : note(l("Raccolta sospesa. Puoi riattivarla in I tuoi dati → Privacy.", "Collection paused. Resume it in Your data → Privacy.")))
       + (data.since ? "" : note(l("Nessuna attività registrata per questa selezione.", "No recorded activity for this selection.")))
-      + report(data, tab);
+      + accountStatsReport(data, tab);
   }
   function failed(node) {
     node.innerHTML = note(l("Statistiche non disponibili.", "Statistics unavailable."))
