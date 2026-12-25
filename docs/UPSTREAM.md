@@ -515,7 +515,7 @@ The `ours` merge records ancestry only. The release tree remains unchanged outsi
 
 ## 2026-12-25 — [Baldeddu TV 1.0.38](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/server-v1.0.38) (server and web)
 
-Reviewed [four main commits](https://github.com/biolend83/tubehaus/compare/24ebe8f4...bddf86bd). [TubeHaus 3.1.1](https://github.com/biolend83/tubehaus/releases/tag/v3.1.1) ends at `62d78bbc`. The two later commits refine the memory test.
+Server and web 1.0.38 shipped in [`cd038340`](https://github.com/GoryNickel9/baldeddu-tv/commit/cd038340790bb8b2101c708ceacb55ce10ccbecc). The [four reviewed commits](https://github.com/biolend83/tubehaus/compare/24ebe8f4...bddf86bd) include [TubeHaus 3.1.1](https://github.com/biolend83/tubehaus/releases/tag/v3.1.1) through `62d78bbc` and two later refinements to the memory test.
 
 | Commit | Decision for Baldeddu TV |
 | --- | --- |
@@ -528,11 +528,15 @@ The fork records the verified owner with the new account so a second registratio
 
 On Windows, 665 Python tests passed and two platform-specific tests skipped (POSIX directory sync and glibc). All 107 Node tests passed. After garbage collection, one of 265 written 1 MB buffers remained reachable during the simulated SABR stream. This check measures buffer retention only. It does not measure memory use during playback on a Raspberry Pi.
 
+The [Linux checks](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/51790687465) and [ARM64 build](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/51790902061) each passed 664 Python tests and skipped three. All 107 Node tests passed on ARM64. Both Raspberry Pi containers reported `cd038340` and passed their health checks. Checksums matched all seven deployed server files after accounting for the API version set during the build. WUD remained active, the API stayed at 2.9.0 and Android stayed at 1.0.37.
+
 ## Next comparison
+
+**Published in 1.0.38.** Close `62211b4b`, `62d78bbc`, `6946d0f4` and `bddf86bd`. Skip equivalent proposals for sign-in routes, first-owner verification, Googlevideo mirror limits and SABR buffer retention, even under new commit IDs. The 1.0.37 reader already released written buffers. The 1.0.38 release added regression coverage. Revisit only new behavior or a reproduced regression.
 
 **Published in 1.0.37.** Do not propose `5b1a8e14`, `29dd0491` (#716), `dc0305b8` (#715), `1d5c7802` (#683), `87370f48`, `4acf41cb` (#705/#706), `983374d5` or Android `bdf55476` again. Match by behavior even if a later commit or release uses a different SHA. Revisit only new behavior or a reproduced regression.
 
-**Review boundaries.** All main proposals through `24ebe8f4` are closed. Skip the 18 excluded changes even if they reappear under new hashes or in release notes. Keep the outstanding Android options from December 24 and 25 visible. Earlier decisions through December 22 remain closed on both branches.
+**Review boundaries.** All main proposals through `bddf86bd` are closed. Skip the 18 excluded changes through `24ebe8f4` even if they reappear under new hashes or in release notes. Keep the outstanding Android options from December 24 and 25 visible. Earlier decisions through December 22 remain closed on both branches.
 
 Do not propose the 1.0.35 Shorts channel filter (#679, `4bad2d5a`) or the cache limits from `f889041d` again, even under new commit IDs. Revisit them only for new behavior or a reproduced regression.
 
