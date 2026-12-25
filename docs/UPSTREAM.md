@@ -412,13 +412,103 @@ The [ARM64 build](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/510891
 
 Three synthetic runs per version on the Pi 5 compared 1.0.34 with 1.0.35. Median peak RSS fell from 311.5 to 137.6 MiB. Median CPU time rose from 0.704 to 1.600 seconds and repeat channel cache hits fell from 72 to 64 out of 72.
 
+## 2026-12-23 — Web mini player and dependency review
+
+Baldeddu TV `main` was at [`35c3d715`](https://github.com/GoryNickel9/baldeddu-tv/commit/35c3d715529b103cbe2d435e96e508e7afc99a23). TubeHaus had no new commits on `main` (`fb5f5c77`) or `android-app` (`1e5e9f4e`). The latest [stable server](https://github.com/biolend83/tubehaus/releases/tag/v2.10.0) and [stable app](https://github.com/biolend83/tubehaus/releases/tag/app-v3.0.1) remain 2.10.0 and 3.0.1.
+
+**Medium priority, pending approval.** [Issue #705](https://github.com/biolend83/tubehaus/issues/705) concerns the SponsorBlock skip button. [PR #706](https://github.com/biolend83/tubehaus/pull/706) targets `main` from `2d82c9a2` and is still open. A Node simulation of the fork's `initMini()` capture handler called `expandMini()` once for a skip click, once for a video click and never for the bottom controls. The mobile CSS places the button 84 px from the bottom of a 90 px video, leaving 6 px for the button. No browser or device test yet. Exempt the skip button from expansion and adjust its placement in mini mode only. Test skip, highlight, normal expansion, Shorts and audio continuity. This is separate from #688.
+
+**Performance and compatibility.** The fork bundles Shaka 4.16.51. [4.16.61](https://github.com/shaka-project/shaka-player/releases/tag/v4.16.61) addresses interrupted loads, preloads and backward seeks across codec changes. No related failure was reproduced here. If symptoms appear, compare both versions with rapid Shorts swipes, audio switching and DASH seeks. [Deno 2.9.10](https://github.com/denoland/deno/releases/tag/v2.9.10) also changes HTTP handling and module caching. The Dockerfile installs Deno without a version pin. The installed version was not checked.
+
+**Security and maintenance.** The [TubeHaus advisories](https://github.com/biolend83/tubehaus/security/advisories) were unchanged. No new match surfaced among the direct dependencies checked against GitHub advisory updates since December 22. Dependabot alerts remain disabled. Transitive packages were not verified. The [engine check passed again](https://github.com/biolend83/tubehaus/issues/691#issuecomment-7975431877), and the [notification report](https://github.com/biolend83/tubehaus/issues/690#issuecomment-7974774120) was traced to Fitbit mirroring.
+
+## 2026-12-24 — Duplicate Shorts and Android download folders
+
+Reviewed [five main commits](https://github.com/biolend83/tubehaus/compare/fb5f5c77...9bfe54a3) and [15 android-app commits](https://github.com/biolend83/tubehaus/compare/1e5e9f4e...abc82c36) against Baldeddu TV `35c3d715`. All 20 are development changes. The latest stable releases remain [server 2.10.0](https://github.com/biolend83/tubehaus/releases/tag/v2.10.0) and [app 3.0.1](https://github.com/biolend83/tubehaus/releases/tag/app-v3.0.1). No code changes, merge or deployment.
+
+### High priority at review time — both shipped in 1.0.37
+
+1. **Server recommendations.** [Open PR #716](https://github.com/biolend83/tubehaus/pull/716) targets `main` from `6f42f62a` and falls outside the five commits. In the fork's standard `shorts_next`, a blocked Short reappeared when a second source supplied the same ID without channel data. Both input orders failed. Removing the duplicate left only the unrelated control. Direct ranking also reproduced the problem with a channel score of −4. Personalized ranking already checks both copies. Apply the block and rejection rules to the whole ID within the batch, preserving unrelated bare IDs, Takeout filters, audio and the existing discovery threshold. This differs from #576 and the web playback check in #679.
+2. **Android storage.** [`bdf55476`](https://github.com/biolend83/tubehaus/commit/bdf55476775a9294776034567f2fa7700cf097a6) handles the Downloads picker. The fork's `MainActivity.treePath` maps the ID `downloads` to `/storage/downloads` and treats `raw:` and `home:` as volume names. Resolve known providers, report unsupported IDs and verify write access before saving. Test internal storage, SD cards, Documents, Downloads, opaque IDs and denied writes. Source review only.
+
+### Other development changes
+
+| Branch and commit | Assessment and action |
+| --- | --- |
+| main · `630fcebd` [#708](https://github.com/biolend83/tubehaus/pull/708#issuecomment-7995467093) | No action. The last Pi check showed WARP disabled. The maintainer notes that search retries share the existing retry budget. |
+| main · `956c25f7` [#699](https://github.com/biolend83/tubehaus/pull/699) | Medium, optional. A web language filter could remove relevant recommendations when titles mix languages. Keep all languages by default. Test unknown titles, autoplay, Shorts, queue order and video audio tracks. |
+| main · [`62313900`](https://github.com/biolend83/tubehaus/commit/62313900) | Medium, pending. The fork already logs sign-ins and limits attempts. Check whether stale saved credentials throttle valid logins. Evaluate clearer rate-limit errors and owner-only diagnostics with redaction and account isolation tests. No incident confirmed. Defer session controls, multiple SSO origins, previews, voice-over and Samsung playback. |
+| main · `95f3e39f`, `9bfe54a3` | Low, optional chapter shortcuts. Preserve five-second seeking and browser shortcuts and test videos without chapters. The contribution policy needs no port. |
+| android-app · `663ed822` [#639](https://github.com/biolend83/tubehaus/issues/639) | The fork already minimizes on pull-down. Optional portrait fullscreen setting and cutout handling need rotation and gesture tests. |
+| android-app · `cfe00c47`, `3f31c473` | Retain the configurable 480p mobile default and metered download protections. Starting at maximum quality can raise data use. See the [maintainer's explanation](https://github.com/biolend83/tubehaus/issues/712#issuecomment-8016360324). |
+| android-app · `61edc3a3`, `d4b16a3d` | No action for the private Pi. Public sign-in and library placement depend on the same server capability. Test profile isolation before considering either. |
+| android-app · `bc63bc85`, `c72ca95d` | Medium, optional. Show why smart downloads stopped while retaining charging and network safeguards. Assess date filters and channel audio defaults separately against existing profile and track selections. Defer manual overrides, offline feeds, profile merging, history scoring, voice-over and network changes. Keep offline search separate. |
+| android-app · `3f5c91ab`, `c81babae`, `e825bfa7`, `92c27ac4`, `e710232c`, `abc82c36` | Excluded in full under the desktop rule, including linked issue labels and notes. Music remains excluded. Skip `7c3f8e8b` because its translations require the excluded clip feature. |
+
+**Checks.** All 12 focused Python tests and eight web tests passed on the unchanged fork. The separate duplicate-ID probe exposed the gap in standard ranking. No live playback, Android device or Pi tests. [#706](https://github.com/biolend83/tubehaus/pull/706) remains open at `2d82c9a2` for #705.
+
+**Security and dependencies.** [TubeHaus advisories](https://github.com/biolend83/tubehaus/security/advisories) were unchanged. No new [GitHub advisory](https://github.com/advisories) matched the direct dependencies checked since December 23. Dependabot alerts remain disabled and transitive dependencies were not verified. [Shaka 5.4.0](https://github.com/shaka-project/shaka-player/releases/tag/v5.4.0) changes when buffering allows a quality increase. Keep the fork on 4.16.51 pending playback tests before any major upgrade.
+
+## 2026-12-25 — TubeHaus 3.1.0 and stalled SABR downloads
+
+TubeHaus published stable [server 3.1.0](https://github.com/biolend83/tubehaus/releases/tag/v3.1.0) at `5554cb1e` and [app 3.1.0](https://github.com/biolend83/tubehaus/releases/tag/app-v3.1.0) at `ab1a7f88`. Both tags matched their branch tips. Reviewed [19 main commits](https://github.com/biolend83/tubehaus/compare/9bfe54a3...5554cb1e) and [10 android-app commits](https://github.com/biolend83/tubehaus/compare/abc82c36...ab1a7f88) against [Baldeddu TV `1bbbf0d1`](https://github.com/GoryNickel9/baldeddu-tv/commit/1bbbf0d1a4531747404bd9d8bfc83bf6615930d6), including its new viewing statistics. The fork is 618 commits ahead and 24 behind TubeHaus main, including yesterday's five. No port, merge or deployment.
+
+### Priority items reviewed before release — all shipped in 1.0.37
+
+| Branch and source | Impact and recommendation |
+| --- | --- |
+| main · [`5b1a8e14`](https://github.com/biolend83/tubehaus/commit/5b1a8e1407a34fc297a668fc570b972aa8e87672) | **High, bandwidth and resource use.** A synthetic video stream remained active after 40 replies without media. After a seek replaced it and the idle track was swept, neither pending stream had been aborted. Both stopped when the mock ended the reads. Adapt cancellation on replacement, eviction and repeated replies without new bytes. Check idle live streams separately. Preserve paused readers, concurrent requests, #530 audio fallback and the disabled #529 setting. No evidence yet of excess traffic on the Pi. |
+| main · `29dd0491` [#716](https://github.com/biolend83/tubehaus/pull/716) | **High, Shorts.** Now released upstream. The duplicate-ID failure reproduced on December 24 still applies. Extend the fork's existing block and rejection checks to both input orders. Keep its personalized scores, Takeout filtering, web playback check and unrelated bare IDs. |
+| android-app · [`bdf55476`](https://github.com/biolend83/tubehaus/commit/bdf55476775a9294776034567f2fa7700cf097a6) | **High, storage.** The December 24 Downloads picker fix is now in the stable app. The fork still treats provider IDs as volume names. Device validation remains open. |
+| main · `4acf41cb` [#706](https://github.com/biolend83/tubehaus/pull/706) | **Medium, web.** The fix for [#705](https://github.com/biolend83/tubehaus/issues/705) shipped upstream. Port only the mini player click handling and button placement. Use the Windows test adjustment from `87370f48`. |
+
+### Other changes in the stable releases
+
+| Branch and commits | Assessment and action |
+| --- | --- |
+| main · `1d5c7802` [#683](https://github.com/biolend83/tubehaus/pull/683), `87370f48` | Medium, playback. Consider both changes together for short rewinds. At 69 Mbps the fork's TV calculation requested 11 seconds ahead and three behind, equivalent to 120.75 MB against a 120 MB target. This is a calculation, not measured memory use. Test explicit buffer settings, live playback and rapid seeks. |
+| main · `983374d5` | Medium, web startup. Benchmark parallel module loading, minification and caching versioned assets on cold and repeat visits. Check cache invalidation, custom statistics and the web player before adoption. |
+| main · `5ebb9b0e` [#684](https://github.com/biolend83/tubehaus/issues/684), `1e2056a2` [#723](https://github.com/biolend83/tubehaus/issues/723) | Conditional, TV compatibility. Assess LG stall recovery, image proxy fallback and control timeout on hardware. Check resume position, audio, pause, menus and remote focus. The maintainer still lists 4K and remote seeking as open. |
+| main · `dc0305b8` [#715](https://github.com/biolend83/tubehaus/pull/715) | Low, count accuracy. The fork returned 114,999 for 1.15 lakh instead of 115,000. Consider integer scaling with localized decimal and suffix tests. |
+| main · `3983b06a`, `b1c06d60`, `46ca70a7` | Optional, guest registration and video library migration. Defer until profile isolation, interrupted transfers, duplicate imports and preservation of local Takeout history can be tested. |
+| main · `f8ed55b5` [#711](https://github.com/biolend83/tubehaus/pull/711), `c51d7d5c` [#718](https://github.com/biolend83/tubehaus/pull/718) | No action. The legacy script flagged by CodeQL is absent. The x86 Whisper binary selector does not apply to the ARM64 Pi. |
+| android-app · `609bfa87`, `61f8d9db` | No action. The fork uses Media3 with OkHttp rather than Cronet. The other change targets iPad only. |
+| main · `e1a796cd`, `08cc729d`, `c5d0f879`, `462d1856` | Excluded under the desktop rule, including linked issue labels or review notes for #709, #720, #710 and #466. |
+| android-app · `c5553bd5`, `ebee4a1a`, `aa309d25`, `0d120ad2`, `3fc21391`, `7543312e`, `6255b1d4` | Excluded in full under the desktop rule, including shared code, settings and linked issue labels. Keep the release metadata separate from the fork's versioning. |
+
+**Still in development.** [PR #721](https://github.com/biolend83/tubehaus/pull/721) targets main from `28f44c2c`. It adds a regression test for resuming a stream after an expired URL returns 403. The maintainer reports passing tests. No new runtime fix. [Report #727](https://github.com/biolend83/tubehaus/issues/727) concerns WARP behind a VPN and awaits triage. The last Pi check had WARP off.
+
+**Security and dependencies.** [TubeHaus advisories](https://github.com/biolend83/tubehaus/security/advisories) were unchanged. No new [reviewed GitHub advisory](https://github.com/advisories) surfaced since December 24. Dependabot returned 403 because alerts are disabled. Transitive packages remain unverified. No new stable dependency release surfaced in the projects checked. [Media3 1.11.2](https://github.com/androidx/media/releases/tag/1.11.2) fixes position reporting across consecutive offloaded audio tracks. The fork pins 1.11.1 and does not explicitly enable offload. Verify that path before attributing any video position drift to it.
+
+**Local checks.** All 52 focused Python and 38 Node tests passed on the unchanged fork, covering stream resume, SABR, audio, Shorts, Takeout, statistics, player controls and TV exit. The separate SABR, buffer and count probes above exercised the fork only. No live playback, Android build, hardware tests or Raspberry Pi measurements.
+
+## 2026-12-25 — Published in Baldeddu TV 1.0.37
+
+[Release 1.0.37](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.37) shipped seven changes from TubeHaus `main` and one from `android-app` in [`f2deccf2`](https://github.com/GoryNickel9/baldeddu-tv/commit/f2deccf2073744d07b57034d7cdafb13a256c264). The folder picker fix first shipped in the signed 1.0.37 APK (version code 30). Android 1.0.36 shipped the statistics changes. See the [release notes](RELEASE-1.0.37.md).
+
+| Branch | Source | Published behavior |
+| --- | --- | --- |
+| main | `5b1a8e14` | Stop SABR reads after eviction, replacement or repeated replies without new bytes. Keep paused readers, live audio and #530 fallback. Server read-ahead (#529) remains disabled. |
+| main | `29dd0491` (#716), `dc0305b8` (#715) | Block duplicate Shorts in both input orders and retain the fork's personalized topic rules. Scale abbreviated counts with integer arithmetic. |
+| main | `1d5c7802` (#683), `87370f48`, `4acf41cb` (#706) | Keep rewind data within the target buffer budget and let SponsorBlock handle mini player clicks. This covers #705. |
+| main | `983374d5` | Preload revision-specific modules, minify the build copy and cache fonts and versioned Shaka for 30 days. Caddy 2.11.9 passed seven local header checks. Across 77 JS and CSS files, size fell from 2,042,786 to 1,747,974 bytes and from 648,877 to 577,930 bytes with gzip level 6. Page load time was not measured. |
+| android-app | `bdf55476` | Resolve Downloads, Documents, phone and SD card paths. Reject invalid paths and unknown providers. All three folder tests passed. |
+
+Local validation passed 659 Python tests with two platform skips, 107 Node tests and 348 Android unit tests with one skip. A concurrent cold-cache test failed on the first run, then passed five times each on the original and modified code and in the full rerun. The release APK passed signature and alignment checks. Its signing certificate matches 1.0.36.
+
+GitHub [checks](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/51780421680), [Android build](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/51780421670) and [ARM64 build and publication](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/51780586536) passed. Both Raspberry Pi containers reported `f2deccf2` and passed health checks. The three changed server files matched the commit. The deployed HTML referenced 22 revision-specific modules. The server API stayed at 2.9.0, WUD stayed active and #529 stayed disabled. Live playback and the Android picker on a physical device remain unverified.
+
+The [main commit `24ebe8f4`](https://github.com/biolend83/tubehaus/commit/24ebe8f478a88a0cac5ae79c4a7bba8fce73c941) updates upstream packages and README files. No port needed. Of the 25 main commits reviewed since the last history merge, seven shipped in 1.0.37 and 18 remain outside the integration.
+
 ## Next comparison
 
-**No outstanding proposals.** Close every earlier candidate on both branches, including pending, conditional and optional items. This overrides earlier tables and priority lists. Keep the distinction between released changes, local work and excluded proposals.
+**Published in 1.0.37.** Do not propose `5b1a8e14`, `29dd0491` (#716), `dc0305b8` (#715), `1d5c7802` (#683), `87370f48`, `4acf41cb` (#705/#706), `983374d5` or Android `bdf55476` again. Match by behavior even if a later commit or release uses a different SHA. Revisit only new behavior or a reproduced regression.
+
+**Pending decisions.** Keep the December 24 and 25 options visible except for the published changes and exclusions above. All candidates through the December 22 review remain closed on both branches, including pending, conditional and optional items. This overrides earlier tables and priority lists. Keep the distinction between released changes, local work and excluded proposals.
 
 Do not propose the 1.0.35 Shorts channel filter (#679, `4bad2d5a`) or the cache limits from `f889041d` again, even under new commit IDs. Revisit them only for new behavior or a reproduced regression.
 
-Review only commits after [`fb5f5c77`](https://github.com/biolend83/tubehaus/commit/fb5f5c77fc169259deed488634e334353c898375) on `main` and after [`1e5e9f4e`](https://github.com/biolend83/tubehaus/commit/1e5e9f4e84302e0434ebe7fd5d089ddc04f72976) on `android-app`. Skip duplicates of closed proposals, including changes republished under new hashes.
+Review only commits after [`24ebe8f4`](https://github.com/biolend83/tubehaus/commit/24ebe8f478a88a0cac5ae79c4a7bba8fce73c941) on `main` and after [`ab1a7f88`](https://github.com/biolend83/tubehaus/commit/ab1a7f88d12a95cb2ce210393d5c1dcf97e2c590) on `android-app`. Skip duplicates of closed proposals, including changes republished under new hashes.
 
 The 1.0.30 review is closed. Keep all 144 remaining TubeHaus commits through `41edb3dc` on main and `ab535258` on android-app off the candidate list, regardless of priority. This decision does not change which features shipped. For future comparisons, skip any commit that mentions "desktop" anywhere in its Git message, title, area or review note, regardless of case, even if it also affects other platforms.
 
