@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/context"
           docker compose -f deploy/homelab/compose.yaml config --quiet
-          git archive "$REV" server web deploy Dockerfile Dockerfile.web gradle.properties | tar -xf - -C "$RUNNER_TEMP/context"
+          git archive "$REV" server web deploy scripts/minify-web.mjs Dockerfile Dockerfile.web gradle.properties | tar -xf - -C "$RUNNER_TEMP/context"
           cd "$RUNNER_TEMP/context"
           args=(--build-arg "HOMELAB_VERSION=$VERSION" --build-arg "REVISION=$REV"
                 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"

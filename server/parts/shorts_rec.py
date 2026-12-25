@@ -499,23 +499,28 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
     now = now or time.time()
     skip, blocked = set(skip), set(blocked)
     seen = {k for k, t in d["seen"].items() if now - t < SH_SEEN_DAYS * 86400}
-    if "_personal" in d:
-        # A related item may arrive as a bare ID, then again with channel metadata.
-        # Apply block and swipe rules to both copies before choosing the better score.
-        skip.update(v["id"] for v in items if v and (v.get("authorId") in blocked or
-                    d["ch"].get(v.get("authorId"), 0) <= -3))
     src_bonus = {"sub": 0.6, "reel": 0.8, "chan": 0.4, "kw": 0.2, "pop": 0.0}
     best = {}
     for v in items:
-        if not v or v["id"] in skip or v["id"] in seen or v.get("authorId") in blocked:
+        if not v or v["id"] in skip or v["id"] in seen:
             continue
+        channel = d["ch"].get(v.get("authorId") or "", 0)
         toks = _sh_tokens(v.get("title", ""), v.get("tags") or ())
         kw = sum(d["kw"].get(t, 0) for t in toks) / math.sqrt(len(toks)) if toks else 0
+        # A bare reel may precede or follow a search result for the same Short.
+        # Personalized and taxonomy profiles have their own topic rules.
+        rejected_topic = "_personal" not in d and "_taxonomy" not in d and kw <= -1.0
+        if v.get("authorId") in blocked or channel <= -3 or rejected_topic:
+            skip.add(v["id"])
+            best.pop(v["id"], None)
+            continue
         if "_taxonomy" in d:
             if _tax_exclude(d["_taxonomy"], v):
+                skip.add(v["id"])
+                best.pop(v["id"], None)
                 continue
             kw, toks = _tax_match(d, v)
-        s = (d["ch"].get(v.get("authorId", ""), 0) + 0.6 * kw + src_bonus.get(v.get("src"), 0)
+        s = (channel + 0.6 * kw + src_bonus.get(v.get("src"), 0)
              + 0.1 * math.log10(1 + (v.get("views") or 0)) / 7
              + (0.2 if v.get("published") and now - v["published"] < 3 * 86400 else 0)
              + rnd.gauss(0, 0.15))
@@ -530,8 +535,6 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
     if "_personal" in d:
         return _personal_shorts(d, ranked, n, rnd)
     out, per_ch = [], {}
-    # Apply the same swipe threshold before drawing the fourth (discovery) slot.
-    ranked = [(s, v) for s, v in ranked if d["ch"].get(v.get("authorId"), 0) > -3]
     explore = [v for s, v in ranked if v.get("src") == "pop"]
     rnd.shuffle(explore)
     for s, v in ranked:
@@ -539,12 +542,13 @@ def shorts_rank(d, items, n, skip=(), now=None, rnd=None, blocked=()):
             break
         if len(out) % 4 == 3 and explore:          # every 4th slot: something new
             e = explore.pop()
-            if e["id"] not in {x["id"] for x in out} and per_ch.get(e["authorId"] or e["id"], 0) < 2:
+            if e["id"] not in {x["id"] for x in out} and per_ch.get(e.get("authorId") or e["id"], 0) < 2:
                 out.append(dict(e, why="new"))
-                per_ch[e["authorId"] or e["id"]] = per_ch.get(e["authorId"] or e["id"], 0) + 1
+                key = e.get("authorId") or e["id"]
+                per_ch[key] = per_ch.get(key, 0) + 1
                 if len(out) >= n:
                     break
-        ch = v["authorId"] or v["id"]                 # YouTube's next Shorts come without their channel
+        ch = v.get("authorId") or v["id"]             # YouTube's next Shorts come without their channel
         if v["id"] in {x["id"] for x in out} or per_ch.get(ch, 0) >= 2:
             continue
         out.append(dict(v, why=v.get("src")))

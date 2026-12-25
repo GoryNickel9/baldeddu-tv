@@ -409,12 +409,17 @@ async function fetchFrom(t, n, back, run) {
   // started without a token, like YouTube's own player: the first answer says "pending" and still carries about a
   // minute of the video, and the stream asks onMintPoToken for one then, so nobody waits for a minter to be made.
   // m: the minter whose token went out, judged by the answer after the next (one may already be on its way)
-  let m = null, judge = 0, reloadedAt = 0;
+  let m = null, judge = 0, reloadedAt = 0, barren = 0;
   const stream = new SabrStream({
     videoId: t.vid, formats, serverAbrStreamingUrl: s.sabrUrl, videoPlaybackUstreamerConfig: s.ustreamer,
     clientInfo: { clientName: 1, clientVersion: s.ver, osName: "Windows", osVersion: "10.0" },
     callbacks: { onMintPoToken: async () => { const x = await getMinter(); const k = await x.m.mint(t.vid); m = x; judge = 2; return k; }, onReloadPlayerResponse: () => reloaded(t.vid) },
     fetchFunction: async (u, o = {}) => {
+      // Repeated responses without new bytes can keep an abandoned reader alive.
+      // Backpressure from a paused viewer is legitimate.
+      if (run.waiting) barren = 0;
+      else if (++barren > BARREN) run.stop("barren");
+      if (run.stopped) throw new Error("format stopped: " + run.stopped);
       const r = await fetch(u, { ...o, headers: { ...(o.headers || {}), "User-Agent": UA, Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/" } });
       // a refused address (403 with an empty answer) is refused with or without a token: a fresh watch page at once
       // (the stream only does that itself once the address has expired, and otherwise tried the same one ten times)
@@ -479,7 +484,12 @@ async function fetchFrom(t, n, back, run) {
       // A paired seek can stall before the first status event. Bound that first read
       // too, then retry with the old audio path inside the original request deadline.
       const pairedStart = options.enabledTrackTypes === 0 && media === 0;
-      const got = await readPiece(rd, pairedStart || run.pending);
+      const got = await readPiece(rd, pairedStart || run.pending, run);
+      if (run.stopped === "barren") {
+        if (pairedStart) { run.retryAudio = true; break; }
+        throw new Error("no new bytes in " + BARREN + " answers");
+      }
+      if (run.stopped) break;
       if (!got) {
         if (pairedStart) run.retryAudio = true;
         else run.pending = "stuck";
@@ -507,6 +517,7 @@ async function fetchFrom(t, n, back, run) {
       await fh.seek(at, Deno.SeekMode.Start);
       let w = 0;
       while (w < b.length) w += await fh.write(b.subarray(w));
+      if (onDisk(t, at) < at + b.length) barren = 0;
       addRange(t, at, at + b.length);
       if (!h.isInitializationSegment) run.head = at + b.length;
       wake(t);
@@ -526,17 +537,23 @@ async function fetchFrom(t, n, back, run) {
   }
   return run;
 }
-async function readPiece(reader, bounded) {
-  if (!bounded) return reader.read();
+async function readPiece(reader, bounded, run) {
+  if (run?.stopped) return null;
+  if (!bounded && !run) return reader.read();
   let timer;
   try {
     return await Promise.race([reader.read(), new Promise((resolve) => {
-      timer = setTimeout(() => resolve(null), PENDING_MS);
+      // Keep at most one cancellation callback per run, even on long videos.
+      if (run) run.cancelRead = () => resolve(null);
+      if (bounded) timer = setTimeout(() => resolve(null), PENDING_MS);
     })]);
   } finally {
+    if (run) run.cancelRead = null;
     clearTimeout(timer);
   }
 }
+const BARREN = 20;        // consecutive requests without new bytes for this track
+const GRACE_MS = 3000;    // let a superseded seek finish its current piece
 const PENDING_MS = 8e3;   // see fetchFrom: a pending token's stream that has gone quiet
 const FAIL_MS = 120e3;   // a format that failed is tried again after two minutes, not only once it is swept
 function failed(t) {
@@ -562,9 +579,13 @@ function ensure(t, n, rq = 0) {
   // only a request at least as new as the fetch's own may take it over (unless the fetch is only waiting): two
   // requests far apart, a player's old place and its new one, otherwise took the fetch from each other for ever (#218)
   if (r && r.rq > rq && !r.waiting) return;
-  if (r) { r.replaced = true; t.run = null; takenOver++; }   // that fetch ends at its next piece; this one takes over
+  if (r) {
+    r.replaced = true; t.run = null; takenOver++;
+    setTimeout(() => r.stop("replaced"), GRACE_MS);
+  }
   const tries = (back = 0, left = 4, audioOnly = false) => {
     const run = { audioOnly, stream: null, from: n, head: n, startMs: 0, bad: false, over: false, rq, waiting: false };
+    run.stop = (reason) => { run.stopped ??= reason; run.cancelRead?.(); };
     t.run = run;
     return fetchFrom(t, n, back, run).then(() => {
       // taken over by a newer fetch: that one counts, this one says nothing about the format (#218)
@@ -580,6 +601,7 @@ function ensure(t, n, rq = 0) {
       if (t.fails >= 6) { t.failed = true; t.failedAt = Date.now(); log("format", t.vid, t.key, "FAIL: tokens turned down"); wake(t); }
     }).catch((e) => {
       if (t.run === run) t.run = null;
+      if (run.replaced || t.dead) return;
       t.fails++;
       t.retryAt = Date.now() + Math.min(30e3, 1000 * 2 ** (t.fails - 1));
       const msg = String(e?.message || e);
@@ -638,6 +660,7 @@ async function sweep() {
       total -= size(t);
       tracks.delete(t.id);
       t.dead = true;
+      t.run?.stop("dead");
       t.run = null;
       wake(t);
       want(t, Infinity);
@@ -794,7 +817,7 @@ function livePush(T, h, value, state) {
 async function liveRun(L) {
   L.running = true;
   const runId = ++L.runId;
-  let stream = null;
+  let stream = null, idle = null, left = false;
   try {
     const s = await prepare(L.vid);
     if (s.failed) throw new Error("not playable over SABR");
@@ -845,11 +868,17 @@ async function liveRun(L) {
     const vs = { n: 0 }, as = { n: 0 };
     let got = 0;
     const watched = () => Date.now() - Math.max(L.used, A.used) < LIVE_IDLE_MS;
+    // A silent live stream never reaches the next loop iteration.
+    idle = setInterval(() => {
+      if (L.runId !== runId || !watched()) {
+        left = true;
+        stream.abort().catch(() => {});
+      }
+    }, 15e3);
     const pump = async (rs, kind, T, st) => {
       const rd = rs.getReader();
       for (;;) {
-        if (L.runId !== runId) break;
-        if (!watched()) { log("live", L.vid, L.f.itag, "nobody watching: stopped"); break; }
+        if (L.runId !== runId || !watched()) { left = true; break; }
         const { done, value } = await rd.read();
         if (done) break;
         livePush(T, heads[kind].shift(), value, st);
@@ -858,13 +887,15 @@ async function liveRun(L) {
       stream.abort().catch(() => {});
     };
     await Promise.all([pump(videoStream, "video", L, vs), pump(audioStream, "audio", A, as)]);
-    if (bad) L.fails++;
-    else if (!got) L.fails++;
+    if (!left && (bad || !got)) L.fails++;
   } catch (e) {
-    L.fails++;
-    log("live", L.vid, L.f.itag, "FAIL", String(e?.message || e).slice(0, 160));
-    if (L.fails === 2) sessions.delete(L.vid);
+    if (!left) {
+      L.fails++;
+      log("live", L.vid, L.f.itag, "FAIL", String(e?.message || e).slice(0, 160));
+      if (L.fails === 2) sessions.delete(L.vid);
+    }
   } finally {
+    clearInterval(idle);
     stream?.abort().catch(() => {});
     if (L.runId === runId) L.running = false;
     if (L.fails >= 6) { L.failed = true; log("live", L.vid, L.f.itag, "gave up"); }

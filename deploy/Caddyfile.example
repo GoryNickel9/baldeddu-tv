@@ -73,7 +73,16 @@ tube.example.com {
 	# the app's own files
 	handle /y/* {
 		root * /srv/tubehaus/web
-		header Cache-Control "no-cache"
+		# Fonts and versioned Shaka only. HTML and mutable modules must revalidate.
+		@engine {
+			path /y/lib/shaka-player.compiled.js /y/th-*/lib/shaka-player.compiled.js
+			query v=*
+		}
+		route {
+			header Cache-Control "no-cache"
+			header /y/font/*.woff2 Cache-Control "private, max-age=2592000"
+			header @engine Cache-Control "private, max-age=2592000"
+		}
 		file_server
 	}
 

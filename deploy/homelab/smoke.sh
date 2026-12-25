@@ -28,7 +28,7 @@ test "$(docker exec "$net-web" wget -qO- http://127.0.0.1:8080/y/homelab-revisio
 test "$(docker exec "$net-api" cat /app/homelab-revision)" = "$revision"
 app_version=$(sed -n 's/^app\.version=//p' gradle.properties | tr -d '\r')
 docker exec "$net-web" wget -qO- "http://127.0.0.1:8080/y/th-${revision:0:20}/app-version.js" | grep -Fx "export const APP_VERSION = \"$app_version\";"
-for asset in i18n main watch sponsor-report core player pages shorts-preload personal home-mix takeout-history audio-choice; do
+for asset in i18n main watch sponsor-report core player buffer pages shorts-preload personal home-mix takeout-history audio-choice; do
   docker exec "$net-web" wget -qO- "http://127.0.0.1:8080/y/th-${revision:0:20}/$asset.js" >/dev/null
 done
 docker exec "$net-web" wget -qO- http://127.0.0.1:8080/y/manifest.webmanifest | grep -F '"name": "Baldeddu TV"'

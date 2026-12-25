@@ -5,6 +5,7 @@ import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT,
 const Q = (t) => (t.width && t.height ? Math.min(t.width, t.height) : t.height || 0);
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
 import { preferredAudio } from "./audio-choice.js";
+import { fitBufferRange } from "./buffer.js";
 import { sound } from "./sound.js";
 import { SB_CATS, HIGHLIGHT, HIGHLIGHT_COLOR, SponsorControls, sponsorButtons } from "./sponsor-panel.js";
 import { dashSource, installDashCapabilities, needsCodecRetry } from "./dash-capabilities.js";
@@ -110,7 +111,7 @@ export function loadShaka() {
   if (window.shaka) return Promise.resolve();
   return shakaP || (shakaP = new Promise((ok, fail) => {
     const s = document.createElement("script");
-    s.src = new URL("./lib/shaka-player.compiled.js", import.meta.url).href;
+    s.src = new URL("./lib/shaka-player.compiled.js?v=4.16.51", import.meta.url).href;
     s.async = true;
     s.onload = () => ok();
     s.onerror = () => { shakaP = null; fail(new Error($t("재생 엔진을 불러오지 못했어요"))); };
@@ -612,11 +613,9 @@ export class Player {
     // The browser's media buffer (MSE) is capped at about 150 MB. Buffering 120 s of 8K (~58 Mbps) overflows it
     // and it stutters, appending and evicting over and over. So size the buffer from the chosen track's bitrate.
     if (this.live || !t) return;
-    const secs = (120e6 * 8) / (t.bandwidth || 5e6);
-    // TVs only: 20 s ahead, 10 s behind (YouTube buffers about 15-20 s too; weak devices get busy appending)
-    // the time chosen in Settings (Buffer ahead) wins over the automatic one, still within the memory limit
-    const goal = Math.max(8, Math.min(+settings.buffer || (TV_DEVICE ? 20 : settings.dataSaver ? 30 : 120), Math.floor(secs * 0.8)));
-    const behind = Math.max(3, Math.min(TV_DEVICE ? 10 : 30, Math.floor(secs * 0.2)));
+    const { goal, behind } = fitBufferRange(t.bandwidth, {
+      bufferSetting: settings.buffer, dataSaver: settings.dataSaver, tvDevice: TV_DEVICE,
+    });
     this.sp.configure({ streaming: { bufferingGoal: goal, bufferBehind: behind } });
   }
   capHeight() {

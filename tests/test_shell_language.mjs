@@ -39,6 +39,15 @@ assert.ok(!r.hidden);
 r = run(["en-US"], "pl"); // a language picked in Settings wins
 assert.equal(r.lang, "pl");
 assert.equal(r.translate, "no");
+assert.deepEqual(r.meta.filter(e => e.rel === "modulepreload").map(e => e.href), ["/y/lang/pl.js"]);
+const modules = [...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(m => m[1]);
+assert.equal(modules.length, new Set(modules).size);
+for (const path of ["/y/main.js?v=__V__", "/y/i18n.js", "/y/lang/en.js", "/y/buffer.js"]) {
+  assert.ok(modules.includes(path), path);
+}
+for (const path of modules) {
+  assert.ok(readFileSync(new URL("../web" + path, import.meta.url)).length, path);
+}
 
 // a slow load is not shown in Korean after a few seconds: only a load that never finishes is
 assert.deepEqual(run(["en-US"]).timers, [10000]);

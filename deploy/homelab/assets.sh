@@ -15,6 +15,8 @@ name="th-$(printf '%s' "$revision" | cut -c1-20)"
 mkdir "$name"
 cp -R ./*.js ./lib ./lang "$name/"
 sed -i -e "s|__V__|$version-$revision|g" \
+    -e "s|rel=\"modulepreload\" href=\"/y/|rel=\"modulepreload\" href=\"/y/$name/|g" \
+    -e "s|g.href=\"/y/lang/|g.href=\"/y/$name/lang/|g" \
     -e "s|import(\"/y/i18n.js\")|import(\"/y/$name/i18n.js\")|" \
     -e "s|import(\"/y/main.js?|import(\"/y/$name/main.js?|" ../index.html
 sed -i "s|/y/performance.js|/y/$name/performance.js|g" ./server.html

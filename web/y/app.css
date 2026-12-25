@@ -708,6 +708,7 @@ body[data-route="shorts"] { overflow: hidden; }
 .ytp-skipbtn { position: absolute; right: 0; bottom: 84px; z-index: 8; background: rgba(0,0,0,.75); color: #fff; padding: 10px 16px; display: none; align-items: center; gap: 8px; font-size: 14px; border: 1px solid rgba(255,255,255,.3); border-right: 0; }
 .ytp-skipbtn.show { display: flex; }
 .ytp-skipbtn .ic { width: 20px; height: 20px; }
+.ytp.mini .ytp-skipbtn { bottom: 10px; padding: 4px 8px; gap: 4px; font-size: 12px; }
 .ytp-top { position: absolute; left: 0; right: 0; top: 0; padding: 14px 20px 40px; background: linear-gradient(rgba(0,0,0,.6), transparent); z-index: 9; opacity: 0; transition: opacity .2s; pointer-events: none; display: none; }
 .ytp.fs .ytp-top { display: block; padding-top: calc(14px + var(--sat)); }
 .ytp.ctl .ytp-top { opacity: 1; }
