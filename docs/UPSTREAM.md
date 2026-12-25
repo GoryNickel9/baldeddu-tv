@@ -500,11 +500,24 @@ GitHub [checks](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/51780421
 
 The [main commit `24ebe8f4`](https://github.com/biolend83/tubehaus/commit/24ebe8f478a88a0cac5ae79c4a7bba8fce73c941) updates upstream packages and README files. No port needed. Of the 25 main commits reviewed since the last history merge, seven shipped in 1.0.37 and 18 remain outside the integration.
 
+## 2026-12-25 — TubeHaus main review closed through 24ebe8f4
+
+The [25 main commits after fb5f5c77](https://github.com/biolend83/tubehaus/compare/fb5f5c77...24ebe8f4) are accounted for. Seven shipped in Baldeddu TV 1.0.37. The owner excluded the remaining 18 from integration and future recommendations. This decision supersedes earlier priority, optional and conditional entries for these changes.
+
+| Excluded main commits | Scope |
+| --- | --- |
+| `62313900`, `956c25f7`, `1e2056a2` | Account management and bundled player features, recommendation languages (#699) and TV controls (#723). |
+| `5ebb9b0e`, `95f3e39f`, `b1c06d60`, `46ca70a7`, `630fcebd` | LG recovery (#684), chapter shortcuts, guest registration and library transfer, WARP retries (#708). |
+| `c51d7d5c`, `f8ed55b5`, `3983b06a`, `9bfe54a3`, `5554cb1e`, `24ebe8f4` | x86 Whisper selection, legacy scripts, documentation, contributor policy, versioning and packages. |
+| `e1a796cd`, `08cc729d`, `c5d0f879`, `462d1856` | Group and membership filters, store templates, changelog and server module migration. The desktop exclusion also applies. |
+
+The `ours` merge records ancestry only. The release tree remains unchanged outside this review log. The decision covers TubeHaus `main` only. Later security fixes need their own review.
+
 ## Next comparison
 
 **Published in 1.0.37.** Do not propose `5b1a8e14`, `29dd0491` (#716), `dc0305b8` (#715), `1d5c7802` (#683), `87370f48`, `4acf41cb` (#705/#706), `983374d5` or Android `bdf55476` again. Match by behavior even if a later commit or release uses a different SHA. Revisit only new behavior or a reproduced regression.
 
-**Pending decisions.** Keep the December 24 and 25 options visible except for the published changes and exclusions above. All candidates through the December 22 review remain closed on both branches, including pending, conditional and optional items. This overrides earlier tables and priority lists. Keep the distinction between released changes, local work and excluded proposals.
+**Review boundaries.** All main proposals through `24ebe8f4` are closed. Skip the 18 excluded changes even if they reappear under new hashes or in release notes. Keep the outstanding Android options from December 24 and 25 visible. Earlier decisions through December 22 remain closed on both branches.
 
 Do not propose the 1.0.35 Shorts channel filter (#679, `4bad2d5a`) or the cache limits from `f889041d` again, even under new commit IDs. Revisit them only for new behavior or a reproduced regression.
 
