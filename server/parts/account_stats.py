@@ -85,6 +85,9 @@ def _stats_db(directory):
             impression BLOB PRIMARY KEY, device TEXT NOT NULL, opened INTEGER NOT NULL DEFAULT 0,
             exposure INTEGER NOT NULL REFERENCES rec_windows(id) ON DELETE CASCADE);
         CREATE INDEX IF NOT EXISTS rec_alias ON rec_links(exposure);
+        CREATE TABLE IF NOT EXISTS rec_platform_receipts(
+            impression BLOB PRIMARY KEY REFERENCES rec_links(impression) ON DELETE CASCADE,
+            received INTEGER NOT NULL, platform TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS rec_misses(
             fingerprint BLOB NOT NULL, received INTEGER NOT NULL, until_time INTEGER NOT NULL,
             PRIMARY KEY(fingerprint,received)) WITHOUT ROWID;
@@ -251,6 +254,10 @@ def _stats_impression(db, event, now, day, hour, device):
                               (now, hour, item, surface, *dimensions)).lastrowid
         counts = dict(shown=1, repeat=repeated, source=event["source"])
     db.execute("INSERT INTO rec_links(impression,device,exposure) VALUES(?,?,?)", (token, device, exposure))
+    # Keep the sending platform even when another device owns this window.
+    # The existing link expiry and consent reset also delete the receipt.
+    if event["format"] == "video" and event["source"] not in ("continue", "shorts"):
+        db.execute("INSERT INTO rec_platform_receipts VALUES(?,?,?)", (token, now, event["platform"]))
     return counts
 
 

@@ -189,6 +189,59 @@ def _home_fill(key, ttl, fetch):
             home_busy.pop(key, None)
 
 
+def _pilot_home(profile, now):
+    """Only an enrolled account with a live worker gets a local snapshot."""
+    model = profile.get("_taxonomy") or {}
+    user = _uid()
+    if model.get("kind") != "long" or not model.get("preview") or not _udir(user):
+        return None
+    directory = os.path.join(STATE, ".btv-v7-pilot", user)
+    try:
+        with open(os.path.join(directory, "current.json"), encoding="utf8") as f:
+            data = json.load(f)
+        if (data["owner"] == user and 0 <= now-data["at"] < 120
+                and data["percent"] in (10, 25, 50, 100) and isinstance(data["scores"], dict)
+                and _tax_has_history(_ytlib_file())):
+            return directory, data
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+
+
+def _pilot_interest(pilot, model, video):
+    if not pilot or video.get("live") or _yt_kind(video) != "long":
+        return None
+    import hashlib
+    vid = video["id"]
+    data = pilot[1]
+    if int.from_bytes(hashlib.sha256(vid.encode()).digest()[:4], "big") % 100 >= data["percent"]:
+        return None
+    row = data["scores"].get(vid)
+    if not isinstance(row, list) or len(row) != 3 or not all(isinstance(s, str) for s in row):
+        return None
+    key, label, parent = row
+    # Never infer the account's preference for a new or renamed topic.
+    if (model["parents"].get(key) != parent or model["labels"].get(key) != label
+            or key in model["excluded"] or parent in model["excluded"]
+            or parent not in model["labels"] or parent == "c:Musica e arti dello spettacolo"
+            or any(model["manual"].get(k, 0) is None for k in (key, parent))):
+        return None
+    values = model["values"]
+    return 0.75 * values.get(key, 0) + 0.25 * values.get(parent, 0), [label, model["labels"][parent]]
+
+
+def _pilot_queue(pilot, ranked, used):
+    if not pilot:
+        return
+    ids = [v["id"] for _, v in ranked if not v.get("live") and _yt_kind(v) == "long"
+           and (v.get("len") or 0) > 180 and re.fullmatch(r"[a-zA-Z0-9_-]{11}", v["id"])][:120]
+    try:
+        if ids:
+            with _tax_queue_lock:
+                jsave(os.path.join(pilot[0], "home.json"), dict(at=time.time(), ids=ids, used=len(used)))
+    except OSError:
+        pass  # The worker is optional, including when its mount is unavailable.
+
+
 def home_rank(d, libv, pools, n, now=None, rnd=None):
     """Score, de-duplicate and interleave: two from subscriptions (what's live first, then this week's uploads, at most
     three per channel, then one in three; none ever dropped, even past n), then one of the rest (older uploads of
@@ -212,6 +265,7 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
     def fresh(v):                                     # as homeMix: a stream that's on, or this week's upload
         return v.get("authorId") in subs and (v.get("live") or now - (v.get("published") or 0) < HOME_FRESH)
     best, order, affinity = {}, {}, {}
+    pilot, used = _pilot_home(d, now), set()
     for v in (v for pool in pools for v in pool):
         if not v or v["id"] in skip or v.get("authorId") in libv["blocked"]:
             continue
@@ -225,7 +279,10 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
         if "_taxonomy" in d:
             if _tax_exclude(d["_taxonomy"], v):
                 continue
-            kw, toks = _tax_match(d, v)
+            choice = _pilot_interest(pilot, d["_taxonomy"], v)
+            if choice is not None:
+                used.add(v["id"])
+            kw, toks = choice if choice is not None else _tax_match(d, v)
             words = []
         src = "old" if v.get("src") == "sub" and not fresh(v) else v.get("src")
         s = (0.5 * liked("ch", v.get("authorId")) + 0.6 * kw + HOME_BONUS.get(src, 0)
@@ -246,6 +303,7 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
         if libv.get("mix"):
             affinity[v["id"]] = max(kw, affinity.get(v["id"], 0))
     ranked = sorted(best.values(), key=lambda sv: -sv[0])
+    _pilot_queue(pilot, ranked, used)
     _tax_candidates(d, ranked)
     if libv.get("mix"):
         return _mix_rank(d, libv, ranked, order, n, fresh, rnd, affinity)

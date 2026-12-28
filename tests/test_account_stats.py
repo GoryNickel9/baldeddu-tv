@@ -202,6 +202,18 @@ class AccountStatistics(unittest.TestCase):
         return {**dict(kind="home", shown=1, surface="all", item="a" * 64, impression=f"{n:032x}",
                        platform="web", algorithm="v1", position=3, source="interests", format="video"), **overrides}
 
+    def test_android_receipt_survives_web_window_without_double_counting(self):
+        self.send(self.card(1), device="1"*32)
+        android = self.card(2, platform="android")
+        for _ in range(2):
+            self.send(android, device="2"*32, name="Android")
+        self.assertEqual(self.read()["totals"]["shown"], 1)
+        with closing(ts._stats_db(ts._udir("alice"))) as db:
+            self.assertEqual(sorted(r[0] for r in db.execute("SELECT platform FROM rec_platform_receipts")),
+                             ["android", "web"])
+            ts._stats_expire_links(db, self.clock.time()+ts._REC_RETENTION+1)
+            self.assertEqual(db.execute("SELECT count(*) FROM rec_platform_receipts").fetchone()[0], 0)
+
     def test_cross_platform_repeat_window_uses_first_exposure_and_surface(self):
         pc, phone = "1" * 32, "2" * 32
         first = self.card(1)
