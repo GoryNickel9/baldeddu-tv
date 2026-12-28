@@ -82,13 +82,26 @@ try {
   const requests = [], errors = [];
   const id = "testvideo01";
   const manifest = `/api/p/dash/${id}.mpd`;
+  const benchmark = process.argv.includes("--benchmark");
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   files.set(manifest, files.get("/test.mpd"));
   tab.on("pageerror", e => errors.push(e.message));
   await tab.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     const path = url.pathname;
-    if (path === "/watch") return route.fulfill({ path: fileURLToPath(new URL("../web/index.html", import.meta.url)) });
+    if (path === "/watch" || path === "/results") return route.fulfill({ path: fileURLToPath(new URL("../web/index.html", import.meta.url)) });
+    if (benchmark) {
+      if (path === "/api/p/yt/pos" && url.searchParams.get("ids") === id) {
+        requests.push("resume");
+        await delay(150);
+      }
+      if (path === manifest) await delay(200);
+      if (path === "/first.webm" || path === "/init.webm") {
+        requests.push(path);
+        await delay(200);
+      }
+    }
     if (/^\/y\/[\w./-]+$/.test(path) && !path.includes("..")) {
       const file = fileURLToPath(new URL("../web" + path, import.meta.url));
       return existsSync(file) ? route.fulfill({ path: file }) : route.abort();
@@ -98,32 +111,68 @@ try {
     } });
     if (path.startsWith("/api/v1/videos/")) {
       requests.push(path);
-      return route.fulfill({ json: { videoId: id, title: "Test", lengthSeconds: 1 } });
+      if (benchmark) await delay(250);
+      return route.fulfill({ json: { videoId: id, title: "Test", lengthSeconds: 1, adaptiveFormats: [{ itag: 1 }] } });
     }
     if (path === manifest) requests.push(path);
     const entry = files.get(path);
     return entry ? route.fulfill({ contentType: entry[0], body: entry[1] }) : route.fulfill({ json: {} });
   });
-  await tab.addInitScript(() => {
-    Object.defineProperty(document, "hidden", { configurable: true, value: true });
-    document.addEventListener("playing", e => {
-      if (e.target.matches(".ytp video")) window.played = true;
-    }, true);
-  });
-  await tab.goto(`${origin}/watch?v=${id}`);
-  await tab.waitForFunction(() => document.body.dataset.route === "watch");
-  await tab.waitForTimeout(16000);
-  assert.deepEqual(requests, []);
-  await tab.evaluate(() => {
-    delete document.hidden;
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  await tab.waitForFunction(() => window.played || document.querySelector(".ytp-err, #page > .empty")?.textContent,
-    null, { timeout: 20000 });
-  assert.deepEqual(errors, []);
-  assert.equal(await tab.evaluate(() => window.played), true, await tab.locator("#page").innerText());
-  assert.equal(requests.filter(path => path === manifest).length, 1);
-  console.log("Background watch started once after 16 seconds hidden");
+  if (benchmark) {
+    for (const hover of [0, 1500]) {
+      const samples = [];
+      for (let i = 0; i < 7; i++) {
+        await tab.goto(origin + "/results?search_query=demo");
+        await tab.waitForFunction(() => !!document.body.dataset.route);
+        await tab.mouse.move(0, 0);
+        requests.length = 0;
+        await tab.evaluate(id => {
+          document.body.insertAdjacentHTML("beforeend", `<div class="card grid" data-vid="${id}" style="position:fixed;left:100px;top:100px;z-index:99999"><a id="sample" class="th" data-nav href="/watch?v=${id}" style="display:block;width:200px;height:120px">Test</a></div>`);
+        }, id);
+        if (hover) {
+          await tab.locator("#sample").hover({ timeout: 3000 });
+          await delay(hover);
+        }
+        const early = requests.includes("/first.webm");
+        if (!process.argv.includes("--baseline")) assert.equal(early, hover > 0);
+        await tab.evaluate(async () => {
+          const video = (await import("/y/core.js")).player.video;
+          const start = performance.now();
+          video.requestVideoFrameCallback(() => window.frameMs = Math.round(performance.now() - start));
+          document.querySelector("#sample").click();
+        });
+        await tab.waitForFunction(() => window.frameMs, null, { timeout: 5000 });
+        samples.push(await tab.evaluate(() => window.frameMs));
+        if (!i) console.log({ hover, early, requests: [...requests] });
+        assert.ok(requests.includes("resume"));
+        assert.equal(requests.filter(p => p === "/first.webm").length, 1);
+        assert.equal(requests.filter(p => p === manifest).length, 1);
+        assert.deepEqual(errors, []);
+      }
+      console.log({ hover, samples, median: [...samples].sort((a, b) => a - b)[3] });
+    }
+  } else {
+    await tab.addInitScript(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.addEventListener("playing", e => {
+        if (e.target.matches(".ytp video")) window.played = true;
+      }, true);
+    });
+    await tab.goto(`${origin}/watch?v=${id}`);
+    await tab.waitForFunction(() => document.body.dataset.route === "watch");
+    await tab.waitForTimeout(16000);
+    assert.deepEqual(requests, []);
+    await tab.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await tab.waitForFunction(() => window.played || document.querySelector(".ytp-err, #page > .empty")?.textContent,
+      null, { timeout: 20000 });
+    assert.deepEqual(errors, []);
+    assert.equal(await tab.evaluate(() => window.played), true, await tab.locator("#page").innerText());
+    assert.equal(requests.filter(path => path === manifest).length, 1);
+    console.log("Background watch started once after 16 seconds hidden");
+  }
 } finally {
   await browser.close();
 }

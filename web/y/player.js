@@ -240,7 +240,20 @@ export class Player {
   }
 
   async init() {
+    // Hover and a foreground click can race while Shaka attaches.
+    if (this.initializing) return this.initializing;
     if (this.sp) return;
+    this.initializing = this.attachShaka();
+    try { await this.initializing; }
+    catch (err) {
+      const failed = this.sp;
+      this.sp = null;
+      await failed?.destroy().catch(() => {});
+      throw err;
+    } finally { this.initializing = null; }
+  }
+
+  async attachShaka() {
     await loadShaka();
     shaka.polyfill.installAll();
     installDashCapabilities();
@@ -451,7 +464,11 @@ export class Player {
       const standard = `/api/p/dash/${info.videoId}.mpd`;
       const src = this.live ? info.hlsUrl.replace(/^https?:\/\/[^/]+/, "") : dashSource(info.videoId, info, this.capHeight());
       if (!this.live) attempt.dashPath = standard;
+      // Hover prepares time zero only. Never replace a resume point or explicit seek.
+      if (!preloads && !this.live && !start && !settings.dataSaver &&
+          this.hoverPreloads?.language === settings.audioLang) preloads = this.hoverPreloads;
       const prepared = !this.live && preloads?.take(info.videoId, this.sp, this.capHeight());
+      this.hoverPreloads?.clear();
       attempt.phase = prepared ? "preload" : "manifest";
       try {
         if (prepared) {

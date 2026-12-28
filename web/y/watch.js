@@ -348,6 +348,12 @@ export async function watch(page, m, alive) {
 
   // the same video is already playing (back from the mini player): do not reload it
   const same = W.id === id && player.info?.videoId === id;
+  const resume = !same && tParam == null && (settings.resume || sp.get("resume") === "1");
+  const fetchPosition = () => ({
+    token: posToken(id),
+    response: lib("pos?ids=" + id, { quiet: true }).catch(() => null),
+  });
+  let position;
   let info, metadataMs, full = null;
   // Reattach to a pending response when returning from the mini player.
   if (same) { info = W.info; full = W.full; }
@@ -366,6 +372,8 @@ export async function watch(page, m, alive) {
       // both asked for at once: when the full one is kept (here or on the server) it is the one that wins
       const began = performance.now();
       full = videoInfo(id);
+      // Start both reads together. Only apply the result to the still-active route.
+      if (resume && !known.get(id)?.live) position = fetchPosition();
       info = await firstVideoInfo(full, id);
       metadataMs = performance.now() - began;
     }
@@ -475,12 +483,11 @@ export async function watch(page, m, alive) {
   // start position: ?t= > resume point > beginning
   if (!same) {
     let start = tParam;
-    if (start == null && (settings.resume || sp.get("resume") === "1") && !info.liveNow) {
-      const tok = posToken(id);
-      try {
-        const p = (await lib("pos?ids=" + id, { quiet: true }))[id];
-        applyPosFetched(id, p || null, tok);
-      } catch { }
+    if (resume && !info.liveNow) {
+      const { token, response } = position || fetchPosition();
+      const result = await response;
+      if (!alive()) return;
+      if (result) applyPosFetched(id, result[id] || null, token);
       start = resumeSecond(getPos(id), info.lengthSeconds);
     }
     if (!alive()) return;

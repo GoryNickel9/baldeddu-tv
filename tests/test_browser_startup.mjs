@@ -30,7 +30,7 @@ function player(load) {
     video, events, errors, requests, metrics: new PlaybackMetrics(video, e => events.push(e)),
     root: { classList: { toggle: noop, remove: noop, add: noop } },
     sp: { configure: noop, getConfiguration: config, unload: async () => {},
-      async load(src) { requests.push(src); return load(src); } },
+      async load(src, start) { requests.push(src); return load(src, start); } },
     sponsor: { reset: noop, refresh: noop }, on: {}, q: () => ({ style: {} }),
     init: noop, hideEnd: noop, hideErr: noop, closeMenu: noop, drawSegs: noop, pickStoryboard: noop,
     startAudio: noop, rateTracks: noop, applyDefaultQuality: noop, dropWatch: noop, setupCaptions: noop,
@@ -92,6 +92,43 @@ test("Shaka rejecting an advertised codec retries once with AVC, a timeout does 
     assert.deepEqual(p.requests, timeout ? [fast] : [fast, "/api/p/dash/fake.mpd"]);
     assert.deepEqual(p.events.map(e => e.event), [timeout ? "timeout" : "start"]);
   }
+});
+
+test("hover is a video start, with cold fallback and no override of seek/resume", async () => {
+  for (const start of [0, 12]) {
+    const handle = {};
+    let cleared = 0;
+    const starts = [];
+    const p = player((src, time) => {
+      starts.push(time);
+      if (src === handle) throw new Error("expired preload");
+    });
+    p.hoverPreloads = { language: "", take: () => handle, clear() { cleared++; } };
+    assert.equal(await p.load(info, { start }), true);
+    const url = "/api/p/dash/fake.mpd";
+    assert.deepEqual(p.requests, start ? [url] : [handle, url]);
+    assert.deepEqual(starts, start ? [12] : [0, 0]);
+    assert.equal(cleared, 1);
+    assert.deepEqual(p.events.map(e => [e.format, e.event]), [["video", "start"]]);
+  }
+});
+
+test("hover and click share the pending Shaka attachment", async () => {
+  let finish, count = 0;
+  const p = Object.create(Player.prototype);
+  p.attachShaka = () => {
+    count++;
+    p.sp = {};
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const first = p.init();
+  let ready = false;
+  const second = p.init().then(() => { ready = true; });
+  await tick();
+  assert.equal(ready, false);
+  finish();
+  await Promise.all([first, second]);
+  assert.equal(count, 1);
 });
 
 test("a rejected Shorts preload switches directly to the compatibility manifest", async t => {

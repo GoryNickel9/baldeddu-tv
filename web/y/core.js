@@ -1,8 +1,9 @@
 // App skeleton: router, shared state (my library), cards, popup menus, dialogs
 import { $, $$, el, esc, icon, api, lib, settings, local, toast, copy, fmtTime, fmtViews, ago, exactTime, thumb, normVideo, metaOf, pickThumb, dropCache, PUBLIC, siteName, KEEP, kept } from "./util.js";
-import { incognito, localLibrary } from "./util.js";
+import { incognito, localLibrary, IPHONE, IPAD } from "./util.js";
 import { whyVideo } from "./personal.js";
 import { Player, audioName } from "./player.js";
+import { ShortPreloads } from "./shorts-preload.js";
 import { knownAvatar } from "./avatars.js";
 import { thumbSlot } from "./dearrow.js";
 import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
@@ -1216,7 +1217,50 @@ async function hoverPreview(th, id) {
   show();
   th._sbT = setInterval(show, 700);
 }
+const HOVER_DELAY_MS = 350;
+const HOVER_KEEP_MS = 30000;
 export function initCardHover() {
+  // Use the same Shaka instance and bounded manager as Shorts, with no Shorts stats.
+  const queue = player.hoverPreloads = new ShortPreloads(videoInfo);
+  let warmTimer, expiry, candidate;
+  const cancel = () => {
+    clearTimeout(warmTimer);
+    clearTimeout(expiry);
+    candidate = null;
+    queue.clear();
+  };
+  const allowed = () => !document.hidden && !settings.dataSaver && !navigator.connection?.saveData &&
+    !incognito.on && !((IPHONE || IPAD) && settings.nativeIphone) && player.mode !== "shorts" &&
+    !player.attempt?.finishStartup && !(player.native && player.info);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) cancel(); });
+  window.addEventListener("incognito-change", cancel);
+  document.addEventListener("pointerover", e => {
+    if (e.pointerType !== "mouse") return;
+    const th = e.target.closest(".card:not(.short):not(.pl) .th");
+    if (!th || th.contains(e.relatedTarget) || th.closest('[data-da-type="short"],[data-da-type="live"],[data-da-type="upcoming"]')) return;
+    const id = th.closest("[data-vid]")?.dataset.vid;
+    if (!id || !allowed() || player.info?.videoId === id || queue.entries.has(id)) return;
+    cancel();
+    candidate = th;
+    warmTimer = setTimeout(async () => {
+      const current = () => candidate === th && th.isConnected && allowed() && player.info?.videoId !== id;
+      if (!current()) return;
+      try {
+        const [info, saved] = await Promise.all([videoInfo(id), kept()]);
+        if (!current() || saved[id] || info.liveNow || !info.adaptiveFormats?.length) return;
+        await player.init();
+        if (!current()) return;
+        queue.warm(player.sp, [id], player.capHeight(), 1, settings.audioLang);
+        expiry = setTimeout(cancel, HOVER_KEEP_MS);
+      } catch { /* Optional preparation must never block normal playback. */ }
+    }, HOVER_DELAY_MS);
+  });
+  document.addEventListener("pointerout", e => {
+    if (candidate?.contains(e.target) && !candidate.contains(e.relatedTarget)) {
+      clearTimeout(warmTimer);
+      candidate = null; // Keep a started preload briefly for clicks on the title.
+    }
+  });
   document.addEventListener("pointerover", (e) => {
     const th = e.target.closest(".card .th");
     if (settings.hideThumbs || (settings.dearrow && settings.daHover)) return;

@@ -242,6 +242,23 @@ Per verificare le tracce dirette di un video pubblico, esegui `python -B scripts
 
 ### Tempi di avvio nel browser
 
+Se il mouse resta sulla miniatura di un video per 350 ms, il browser può scaricare in anticipo il manifest DASH, i dati di inizializzazione e il primo segmento per traccia. Mantiene una sola anteprima per volta, fino a 30 secondi. Questo consuma banda anche se poi scegli un altro video. Il precaricamento multimediale delle miniature è disattivato con Risparmio dati, in incognito nell’app e nelle schede nascoste.
+
+Al clic, il browser chiede la posizione di ripresa insieme ai dati del video, se la ripresa è attiva. Se devi ripartire da un punto diverso da zero oppure l’anteprima è ancora in preparazione, il player carica direttamente il video dalla posizione richiesta. Il passaggio del mouse da solo non registra una visione.
+
+#### Prova locale del precaricamento
+
+Mediana dal clic al primo fotogramma, sette aperture per condizione. Il tempo passato sulla miniatura precede il clic ed è escluso.
+
+| Gesto | Prima (57e4d487) | Dopo | Riduzione |
+|---|---:|---:|---:|
+| Clic immediato | 882 ms | 762 ms | 13,6% |
+| Mouse sulla miniatura per 1,5 s | 630 ms | 211 ms | 66,5% |
+
+Esegui `node scripts/verify-startup.mjs --benchmark` con Playwright Core e Chromium locali (`PLAYWRIGHT_CORE` e `CHROMIUM`). Per ripetere la misura iniziale usa lo stesso script con `--benchmark --baseline` e i file web della revisione indicata. Il flag disabilita solo il controllo del download anticipato.
+
+La prova usa Node 24.19.0, Chromium headless build 1243, Shaka e un WebM sintetico VP8 senza audio. Intercetta tutte le richieste e aggiunge 250 ms per i metadati, 150 ms per la posizione vuota e 200 ms ciascuno per manifest, inizializzazione e segmento. Verifica una sola richiesta del manifest e del segmento. I tempi dipendono da questi ritardi simulati. Per stimare il guadagno sul Raspberry servono misure con video reali.
+
 In **Prestazioni**, scegli **Browser** e il formato da esaminare. Con le statistiche attive, la 1.0.22 mostra la media e il numero di campioni di ogni misura. La voce **Metadati** termina alla prima risposta utilizzabile, anche dalla cache. **Manifest DASH** e **Primo segmento video** misurano le rispettive richieste in primo piano. Una traccia già precaricata può non generare alcuna richiesta durante l’avvio.
 
 I tempi fino al primo fotogramma partono rispettivamente dalla chiamata a play e dalla selezione del contenuto. Richiedono il supporto di `requestVideoFrameCallback` e misurano il primo fotogramma segnalato al compositore dopo play. Il tempo di avvio storico continua a usare l’evento `playing`. Le fasi possono sovrapporsi e i campioni possono differire. Un trattino indica un dato assente. I riepiloghi contengono solo durate e conteggi, senza URL o identificativi dei video.
