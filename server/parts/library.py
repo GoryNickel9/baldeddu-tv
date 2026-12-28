@@ -157,6 +157,7 @@ def _takeout_index(add=(), check=(), remove=None):
 
 
 def _yt_del_hist(d, vid):
+    d["historyRemovedAt"] = int(time.time())
     d["hist"] = [x for x in d["hist"] if x["id"] != vid]
     d["pos"].pop(vid, None)
     if VID.fullmatch(vid):
@@ -188,6 +189,24 @@ def _yt_trim_history(d):
     if len(d["hist"]) > HIST_MAX:
         _takeout_index(add=[h["id"] for h in d["hist"][HIST_MAX:] if _yt_kind(h) == "long"])
         del d["hist"][HIST_MAX:]
+
+
+def _ensure_view_history(event, now):
+    """Repair a missed progress write from a current playback, without inventing a seek point."""
+    if event["kind"] != "long" or event["watched"] < 3 or not event["title"]:
+        return
+    with yt_lock:
+        d = _yt_load()
+        # A late pagehide must not undo an explicit deletion, even on another device.
+        if event["at"] <= d.get("historyRemovedAt", 0):
+            return
+        vid = event["id"]
+        if any(h["id"] == vid for h in d["hist"]) or _takeout_index(check=[vid]):
+            return
+        meta = _yt_meta(dict(event, authorId=event["cid"]))
+        d["hist"].insert(0, dict(meta, at=int(now)))
+        _yt_trim_history(d)
+        jsave(_ytlib_file(), d)
 
 
 def _archive_completed_positions(d, ids):
@@ -360,6 +379,7 @@ def ytlib_post(path, b):
             res["playlist"] = _pl_summary(pl)
         elif path.endswith("/yt/hist/del"):
             if b.get("all"):
+                d["historyRemovedAt"] = now
                 d["hist"], d["pos"] = [], {}
                 _takeout_index(remove="*")
             else:

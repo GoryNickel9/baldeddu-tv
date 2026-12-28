@@ -34,6 +34,11 @@
 	lb_try_interval 500ms
 	transport http {
 		dial_timeout 5s
+		# Each idle backend socket holds a Python handler. Leave room for playback
+		# and queue bursts at the proxy on hosts with a small connection budget.
+		keepalive 5s
+		keepalive_idle_conns_per_host 2
+		max_conns_per_host {$TUBEHAUS_BACKEND_CONNECTIONS:0}
 	}
 }
 

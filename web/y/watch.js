@@ -86,8 +86,10 @@ function saveProgress(force) {
   W.lastSentSecond = t;
   if (complete) W.watchedLocked = true;
   setPosCache(W.id, t, len);
-  const body = { id: W.id, t, len };
-  if (!W.sentMeta) { body.meta = metaOf(W.v); W.sentMeta = true; }
+  // Every progress write can recreate a missing history entry, even if an
+  // earlier keepalive request was dropped while switching pages.
+  const body = { id: W.id, t, len, meta: metaOf(W.v) };
+  W.sentMeta = true;
   const data = JSON.stringify(body);
   if (PUBLIC) return lib("pos", { method: "POST", body }).catch(() => { });   // public instance: saved in this browser
   if (force === "beacon" && navigator.sendBeacon?.("/api/p/yt/pos", new Blob([data], { type: "application/json" }))) return;
@@ -121,6 +123,7 @@ function flushRecSig(beacon) {
     kind: "long", ev: `${id}:${W.sigAt}`, at: Math.floor(W.sigAt / 1000), id, authorId: info.authorId || "", author: info.author || "", title: info.title || "",
     keywords: (Array.isArray(info.keywords) ? info.keywords : []).slice(0, 15), genre: info.genre || "", watched: Math.round(W.sigT),
     len: info.lengthSeconds || 0, liked, disliked,
+    ensureHistory: !W.watchedLocked && W.unwatchedAt == null && W.sigT >= 3,
   };
   if (beacon && navigator.sendBeacon) navigator.sendBeacon("/api/p/yt/rec/sig", new Blob([JSON.stringify(body)], { type: "application/json" }));
   else lib("rec/sig", { method: "POST", quiet: true, body }).catch(() => { });

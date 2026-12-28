@@ -1,11 +1,56 @@
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from test_formats import FormatTests as _Base
 
 
 class RefreshTests(unittest.TestCase):
     setUp = _Base.setUp
     profile = _Base.profile
+
+    def test_player_recovers_missing_history_without_faking_progress(self):
+        s = self.s
+        vid = "abcdefghijk"
+        event = dict(kind="long", id=vid, title="Example", authorId=self.cid, watched=44,
+                     len=90, ev="play1", ensureHistory=True, at=int(time.time()))
+        self.assertEqual(s.rec_signal(event)[1]["applied"], 1)
+        self.assertEqual(s.rec_signal(event)[1]["dup"], 1)
+        lib = s._yt_load()
+        self.assertEqual([x["id"] for x in lib["hist"]], [vid])
+        self.assertEqual(lib["hist"][0]["authorId"], self.cid)
+        self.assertNotIn(vid, lib["pos"])
+        self.assertEqual(s.ytlib_query("/yt/pos", {"ids": vid, "history": "1"})["history"], [vid])
+        view = s._home_view(lib)
+        s._mix_filter(lib, view, [[{"id": vid}]])
+        self.assertIn(vid, view["skip"])
+        s.ytlib_post("/yt/watched", {"id": vid, "watched": False})
+        s.rec_signal(dict(event, ev="late"))
+        self.assertEqual(s._yt_load()["hist"], [])
+
+    def test_learning_alone_does_not_restore_history(self):
+        s = self.s
+        event = dict(kind="long", id="abcdefghijk", title="Example", authorId=self.cid, watched=44, len=90)
+        s.rec_signal(event)
+        s.rec_signal(dict(event, ensureHistory=True, watched=0, liked=True))
+        s.rec_signal(dict(event, ensureHistory=True, kind="short"))
+        s.rec_signal({"events": [dict(event, ensureHistory=True)]})
+        self.assertEqual(s._yt_load()["hist"], [])
+
+    def test_thumbnail_error_cache_and_saturation(self):
+        s = self.s
+        for code, policy in [(200, "public, max-age=86400"), (502, "no-store"), (404, "no-store")]:
+            handler = Mock()
+            with patch.object(s, "eng_img", return_value=(code, "image/jpeg", b"")):
+                s.H.image(handler)
+            handler.send_header.assert_any_call("Cache-Control", policy)
+        srv = object.__new__(s.Server)
+        srv.slots = Mock()
+        srv.slots.acquire.return_value = False
+        req = Mock()
+        srv.process_request(req, None)
+        response = req.sendall.call_args.args[0]
+        self.assertIn(b"503 Service Unavailable", response)
+        self.assertIn(b"Cache-Control: no-store", response)
 
     def test_retention_replay_and_reset(self):
         s = self.s

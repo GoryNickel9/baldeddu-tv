@@ -311,6 +311,10 @@ def rec_signal(b):
         if n["applied"]:
             _rec_trim(d)
             jsave(_shorts_file(), d)
+    # Only the current web player opts in. Queued learning events, old clients
+    # and likes alone must never create history. Take yt_lock outside sh_lock.
+    if one and n["applied"] and b.get("ensureHistory") is True:
+        _ensure_view_history(xs[0], now)
     res = dict(n, ok=True)
     if one and xs[0]["kind"] == "short":
         x = xs[0]

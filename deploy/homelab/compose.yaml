@@ -15,6 +15,9 @@ services:
     environment:
       TUBEHAUS_AUTH: ${TUBEHAUS_AUTH:-auto}
       TUBEHAUS_SERVER: server:3010
+      # Auth and media have separate Caddy transports. Reserve spare handlers
+      # for health checks. On a constrained Pi use 12 per transport with 32 server slots.
+      TUBEHAUS_BACKEND_CONNECTIONS: ${TUBEHAUS_BACKEND_CONNECTIONS:-0}
       TUBEHAUS_TRUSTED_PROXIES: ${TUBEHAUS_TRUSTED_PROXIES:-}
     depends_on:
       - server
@@ -31,6 +34,7 @@ services:
     restart: unless-stopped
     environment:
       HT_WARP: "0"
+      HT_MAX_CONNECTIONS: ${HT_MAX_CONNECTIONS:-256}
       HT_PUBLIC_PROXIES: ${TUBEHAUS_PUBLIC_PROXIES:-}
       HT_PROXY: ${HT_PROXY:-}
       HT_SUB_LANG: ${TUBEHAUS_SUB_LANG:-}

@@ -936,7 +936,7 @@ class H(BaseHTTPRequestHandler):
         ctype = _IMG_TYPES.get((ctype or "").split(";")[0].strip().lower(), "application/octet-stream")   # a known picture type, never YouTube's header text
         self.send_response(code)
         self.send_header("Content-Type", ctype)
-        self.send_header("Cache-Control", "public, max-age=86400" if code == 200 else "public, max-age=300")
+        self.send_header("Cache-Control", "public, max-age=86400" if code == 200 else "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1300,7 +1300,7 @@ class Server(ThreadingHTTPServer):
         if self.slots and not self.slots.acquire(timeout=0.2):   # short: never stall the accept loop
             try:
                 request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\n"
-                                b"Retry-After: 10\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % len(self.BUSY) + self.BUSY)
+                                b"Cache-Control: no-store\r\nRetry-After: 10\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % len(self.BUSY) + self.BUSY)
             except OSError:
                 pass
             self.shutdown_request(request)

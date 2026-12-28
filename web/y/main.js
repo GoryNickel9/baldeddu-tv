@@ -1,5 +1,6 @@
 // Entry point: header (search, notifications, account), side menu, routes, global shortcuts
 import { bellItems } from "./bells.js";
+import { retryThumbnail } from "./thumbnail-retry.js";
 import { ACCOUNT, $, $$, esc, icon, api, lib, settings, local, toast, thumb, normVideo, ago, modeReady, siteName, pickName, LINKS, LOGO, SERVER_VERSION, releaseUrl, GUEST, toGate, incognito } from "./util.js";
 import { subscriptionMenu, dialog, inList, savedLists, setList } from "./core.js";
 import { initAccountStats, statsToday, trackMedia } from "./stats-events.js";
@@ -465,10 +466,18 @@ step("dearrow", initDeArrow);
 step("avatars", initAvatars);
 // pictures fade in once loaded (app.css: Motion): mark each picture when it is there, or when it failed
 step("imgfx", () => {
-  const done = (e) => { if (e.target instanceof HTMLImageElement) e.target.classList.add("ld"); };
+  const done = (e) => {
+    if (!(e.target instanceof HTMLImageElement)) return;
+    e.target.classList.add("ld");
+    if (e.type === "error") retryThumbnail(e.target);
+  };
   document.addEventListener("load", done, true);
   document.addEventListener("error", done, true);
-  document.querySelectorAll("img").forEach((i) => { if (i.complete) i.classList.add("ld"); });
+  document.querySelectorAll("img").forEach((i) => {
+    if (!i.complete) return;
+    i.classList.add("ld");
+    if (!i.naturalWidth) retryThumbnail(i);
+  });
   document.documentElement.classList.add("imgfx");
 });
 step("cast", () => modeReady.then((pub) => { if (!pub) startReceiver(); }));   // no send-to-TV on public instances
