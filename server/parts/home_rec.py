@@ -189,7 +189,7 @@ def _home_fill(key, ttl, fetch):
             home_busy.pop(key, None)
 
 
-def _pilot_home(profile, now):
+def _pilot_home(profile, now, pools=()):
     """Only an enrolled account with a live worker gets a local snapshot."""
     model = profile.get("_taxonomy") or {}
     user = _uid()
@@ -202,6 +202,8 @@ def _pilot_home(profile, now):
         if (data["owner"] == user and 0 <= now-data["at"] < 120
                 and data["percent"] in (10, 25, 50, 100) and isinstance(data["scores"], dict)
                 and _tax_has_history(_ytlib_file())):
+            if data.get("index") == 1 and pools:
+                data["scores"] = _prepare_lookup(directory, data, pools, now)
             return directory, data
     except (OSError, ValueError, TypeError, KeyError):
         pass
@@ -265,7 +267,7 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
     def fresh(v):                                     # as homeMix: a stream that's on, or this week's upload
         return v.get("authorId") in subs and (v.get("live") or now - (v.get("published") or 0) < HOME_FRESH)
     best, order, affinity = {}, {}, {}
-    pilot, used = _pilot_home(d, now), set()
+    pilot, used = _pilot_home(d, now, pools), set()
     for v in (v for pool in pools for v in pool):
         if not v or v["id"] in skip or v.get("authorId") in libv["blocked"]:
             continue
@@ -303,10 +305,11 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
         if libv.get("mix"):
             affinity[v["id"]] = max(kw, affinity.get(v["id"], 0))
     ranked = sorted(best.values(), key=lambda sv: -sv[0])
-    _pilot_queue(pilot, ranked, used)
     _tax_candidates(d, ranked)
     if libv.get("mix"):
-        return _mix_rank(d, libv, ranked, order, n, fresh, rnd, affinity)
+        result = _mix_rank(d, libv, ranked, order, n, fresh, rnd, affinity)
+        _pilot_result(pilot, result, ranked, used)
+        return result
     # streams in the feed's order (with_live: the one that went live last first), then the week's uploads
     sub_lane = [v for s, v in sorted((sv for sv in ranked if fresh(sv[1])),
                                      key=lambda sv: (not sv[1].get("live"), order[sv[1]["id"]] if sv[1].get("live") else 0,
@@ -353,6 +356,7 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
                 j += 1
     # n is for the rest: the week's uploads past it come after
     out += [dict(v, why=v.get("src")) for v in sub_lane[i:]]
+    _pilot_result(pilot, out, ranked, used)
     return out
 
 

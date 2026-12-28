@@ -388,6 +388,7 @@ def account_stats_post(body):
     if not directory or not isinstance(body, dict) or body.get("account") != user:
         return 403, {"error": "Sign in to the same account"}
     diagnostics = []
+    playing = False
     toggle = set(body) == {"account", "enabled"} and type(body["enabled"]) is bool
     rename = set(body) == {"account", "device", "alias"}
     if rename:
@@ -439,6 +440,7 @@ def account_stats_post(body):
                     events = [e for e in events if e["kind"] != "performance"]
                     if events:
                         _stats_accumulate(db, events, now, device, name.strip())
+                        playing = any(e["kind"] == "video" and e.get("seconds", 0) > 0 for e in events)
                     # Write all hourly windows before attributing same-batch opens.
                     for event in events:
                         if "impression" in event and not event.get("shown"):
@@ -446,6 +448,8 @@ def account_stats_post(body):
             result = dict(_stats_control(db, user, now), ok=True)
         if diagnostics:
             perf_record(diagnostics)
+        if playing:
+            _prepare_playing(user, now)
         return 200, result
     except (OSError, _sql.Error):
         return 503, {"error": "Statistics temporarily unavailable"}
