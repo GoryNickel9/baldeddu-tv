@@ -247,7 +247,7 @@ export class Player {
     this.sp = new shaka.Player();
     await this.sp.attach(this.video);
     observeDash(this.sp.getNetworkingEngine(), shaka.net.NetworkingEngine,
-      () => this.attempt?.timer ? this.attempt : null);
+      () => this.attempt?.finishStartup ? this.attempt : null);
     const makeCriteria = this.sp.getConfiguration().adaptationSetCriteriaFactory;
     this.sp.configure({
       // A manifest-wide codec filter removes dubs and descriptions available
@@ -284,8 +284,47 @@ export class Player {
   }
 
   // ------------------------------------------------------------ load
+  // Browsers can defer MediaSource attachment and play() until the tab
+  // becomes visible. Count only foreground time, even across repeated switches.
+  watchStartup(attempt, remaining) {
+    // Let an existing session advance to the next item in the background.
+    const continuing = document.hidden && !!this.info;
+    let timer, armedAt, hiddenAt, resume;
+    const changed = () => {
+      const now = performance.now();
+      if (document.hidden && !continuing) {
+        if (resume) return;
+        clearTimeout(timer);
+        if (armedAt != null) remaining -= now - armedAt;
+        hiddenAt = now;
+        attempt.waitForVisibility = new Promise(resolve => { resume = resolve; });
+        // A pending play() may finish while hidden. Exclude that timing sample.
+        if (!attempt.loading) this.metrics.cancelStart();
+        return;
+      }
+      if (resume) {
+        attempt.since += now - hiddenAt;
+        resume();
+        resume = attempt.waitForVisibility = null;
+      } else if (armedAt != null) return;
+      armedAt = now;
+      timer = setTimeout(() => {
+        if (document.hidden && !continuing) changed();
+        else this.startupError(attempt, { name: "TimeoutError" });
+      }, Math.max(0, remaining));
+    };
+    attempt.finishStartup = () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", changed);
+      resume?.();
+      attempt.finishStartup = attempt.waitForVisibility = null;
+    };
+    if (!continuing) document.addEventListener("visibilitychange", changed);
+    changed();
+  }
+
   cancelStartup() {
-    clearTimeout(this.attempt?.timer);
+    this.attempt?.finishStartup?.();
     this.attempt?.cancel?.();
     this.cancelNativeWait?.();
     this.cancelNativeWait = null;
@@ -322,11 +361,10 @@ export class Player {
       since: requestedAt, format, method: "unknown", loading: true, measure: autoplay && statsEnabled(),
       retry: retry || (() => this.on.reload?.(info.videoId, start)),
     };
-    if (autoplay) {
-      const limit = info.liveNow ? LIVE_START_LIMIT_MS : START_LIMIT_MS;
-      attempt.timer = setTimeout(() => this.startupError(attempt, { name: "TimeoutError" }), limit);
-    }
+    if (autoplay) this.watchStartup(attempt, info.liveNow ? LIVE_START_LIMIT_MS : START_LIMIT_MS);
     try {
+      while (attempt.waitForVisibility) await attempt.waitForVisibility;
+      if (this.attempt !== attempt) return false;
       const cancelled = new Promise(resolve => { attempt.cancel = resolve; });
       await Promise.race([this.loadSource(info, start, autoplay, preloads, attempt), cancelled]);
       attempt.cancel = null;
@@ -478,6 +516,7 @@ export class Player {
       fetch(`/api/p/yt/heat?v=${encodeURIComponent(info.videoId)}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))
         .then((h) => { if (this.info === info && h && h.heat && h.heat.length) { this.heat = h; this.drawHeat(); } }).catch(() => { });
     }
+    while (attempt.waitForVisibility) await attempt.waitForVisibility;
     if (this.attempt !== attempt) return;
     attempt.loading = false;
     attempt.phase = "play";
@@ -533,11 +572,10 @@ export class Player {
     const p = this.video.play();
     if (p) p.catch((err) => {
       if (source !== this.info || attempt !== this.attempt) return;
-      if (attempt?.timer && !["AbortError", "NotAllowedError"].includes(err?.name)) {
+      if (attempt?.finishStartup && !["AbortError", "NotAllowedError"].includes(err?.name)) {
         return this.startupError(attempt, err);
       }
-      clearTimeout(attempt?.timer);
-      if (attempt) attempt.timer = null;
+      attempt?.finishStartup?.();
       this.metrics.cancelStart();
       if (err?.name === "AbortError") return;
       if (err?.name !== "NotAllowedError") return this.onError(err);
@@ -1070,8 +1108,7 @@ export class Player {
     v.addEventListener("pause", () => { r.classList.add("paused"); this.setIcons(); this.showCtl(true); this.on.progress?.(true); });
     v.addEventListener("playing", () => {
       if (this.attempt && !this.attempt.loading && !v.paused && !v.seeking) {
-        clearTimeout(this.attempt.timer);
-        this.attempt.timer = null;
+        this.attempt.finishStartup?.();
       }
       this.setBuffering(false); r.classList.remove("poster"); this.hideErr();
       // public instances count how many videos are played (just the number, see stat() on the server)
@@ -1603,7 +1640,7 @@ export class Player {
   hideEnd() { clearInterval(this.endT); this.q(".ytp-end").classList.remove("show"); }
   onError(err) {
     const d = err || {};
-    if (this.attempt?.timer && d.severity !== 1) return this.startupError(this.attempt, d);
+    if (this.attempt?.finishStartup && d.severity !== 1) return this.startupError(this.attempt, d);
     console.warn("player error", d);
     const status = d.data && d.data[1];
     if (d.code === 1001 && status === 401) {

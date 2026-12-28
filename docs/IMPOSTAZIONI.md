@@ -219,6 +219,10 @@ Se il browser richiede H.264 o la compatibilità è incerta, il server può dedi
 
 Il browser aspetta fino a 10 secondi per i metadati e 5 per il manifest DASH. Scarta un precaricamento Shorts ancora incompleto dopo 3,2 secondi. Se un precaricamento pronto si blocca nel passaggio al player, dopo 2,5 secondi riprova una volta senza precaricamento. Dall’inizio del caricamento nel player il limite è di 15 secondi per video e Shorts, 30 per le dirette.
 
+Se apri un video, uno Short o una diretta in una nuova scheda in secondo piano, il browser richiede i metadati e prova ad avviare la riproduzione quando selezioni la scheda. Se il browser blocca l’avvio automatico, premi **Riproduci**.
+
+Se cambi scheda mentre il player si prepara, il conto alla rovescia di 15 o 30 secondi si ferma e riprende dal tempo rimasto al tuo ritorno. Le richieste di rete già partite mantengono i propri limiti. I video e le playlist già in riproduzione possono continuare in secondo piano.
+
 ### Come leggere un errore di avvio
 
 Il player mostra la fase raggiunta e i codici disponibili. Puoi leggerli anche con le statistiche disattivate. Con le statistiche attive, **Prestazioni → Browser** mostra gli ultimi dieci errori che hanno inviato questi dettagli per i filtri selezionati. L’ora indica quando il server ha ricevuto il gruppo di eventi. Può essere successiva al tentativo, soprattutto dopo un’interruzione della rete.

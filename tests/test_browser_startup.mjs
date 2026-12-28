@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import test from "node:test";
 import { PlaybackMetrics } from "../web/y/playback-metrics.js";
 import { ShortPreloads } from "../web/y/shorts-preload.js";
@@ -184,6 +185,120 @@ test("530 on the video API stays a metadata failure with no guessed cache status
   assert.equal(p.events[0].event, "failed");
   assert.doesNotMatch(JSON.stringify(p.events), /private|abcdefghijk/);
   assert.doesNotMatch(p.metadataFailure("video", performance.now(), { status: 530 }), /1033/);
+});
+
+function tab(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const listeners = () => getEventListeners(document, "visibilitychange").length;
+  const before = listeners();
+  t.after(() => {
+    delete document.hidden;
+    assert.equal(listeners(), before, "startup must release its visibility listener");
+  });
+  return {
+    switchTo(hidden) {
+      document.hidden = hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+    advance(ms) { now += ms; t.mock.timers.tick(ms); },
+  };
+}
+
+test("background video waits for selection, starts once and excludes hidden time", async t => {
+  const { switchTo, advance } = tab(t);
+  const p = player(noop);
+  switchTo(true);
+  const result = p.load(info);
+  await tick();
+  advance(90000);
+  assert.deepEqual([p.requests, p.errors, p.events], [[], [], []]);
+  switchTo(false);
+  assert.equal(await result, true);
+  switchTo(true);
+  advance(60000);
+  switchTo(false);
+  advance(30000);
+  assert.deepEqual(p.requests, ["/api/p/dash/fake.mpd"]);
+  assert.deepEqual(p.events.map(e => [e.event, e.ms]), [["start", 0]]);
+  assert.deepEqual(p.errors, []);
+});
+
+test("replaced or stopped background loads cannot wake up on selection", async t => {
+  const { switchTo, advance } = tab(t);
+  const p = player(noop);
+  switchTo(true);
+  const first = p.load(info);
+  const next = p.load({ ...info, videoId: "next" });
+  assert.equal(await first, false);
+  p.stop();
+  assert.equal(await next, false);
+  switchTo(false);
+  await tick();
+  advance(30000);
+  assert.deepEqual([p.requests, p.errors, p.events], [[], [], []]);
+});
+
+test("hiding during loading defers play without a second manifest request", async t => {
+  const { switchTo, advance } = tab(t);
+  const manifest = Promise.withResolvers();
+  const p = player(() => manifest.promise);
+  const result = p.load(info);
+  await tick();
+  advance(750);
+  switchTo(true);
+  manifest.resolve();
+  await tick();
+  advance(45000);
+  assert.deepEqual([p.events, p.errors], [[], []]);
+  switchTo(false);
+  assert.equal(await result, true);
+  assert.equal(p.requests.length, 1);
+  assert.deepEqual(p.events.map(e => [e.event, e.ms]), [["start", 750]]);
+});
+
+test("only visible time counts towards the video and live startup deadlines", async t => {
+  const { switchTo, advance } = tab(t);
+  for (const [liveNow, limit] of [[false, 15000], [true, 30000]]) {
+    const p = player(() => new Promise(noop));
+    const result = p.load({ ...info, liveNow });
+    await tick();
+    for (let i = 0; i < 2; i++) {
+      advance(3000);
+      switchTo(true);
+      advance(60000);
+      switchTo(false);
+    }
+    advance(limit - 6001);
+    assert.deepEqual(p.errors, []);
+    advance(1);
+    assert.equal(await result, false);
+    assert.deepEqual(p.events.map(e => [e.event, e.ms]), [["timeout", limit]]);
+  }
+});
+
+test("a pending play resumes without a second play call or a late timeout", async t => {
+  const { switchTo, advance } = tab(t);
+  const p = player(noop);
+  const play = t.mock.method(p.video, "play", () => new Promise(noop));
+  assert.equal(await p.load(info), true);
+  switchTo(true);
+  advance(60000);
+  switchTo(false);
+  p.video.dispatchEvent(new Event("playing"));
+  advance(30000);
+  assert.equal(play.mock.callCount(), 1);
+  assert.deepEqual([p.events, p.errors], [[], []]);
+});
+
+test("an existing playlist can advance in the background", async t => {
+  const { switchTo } = tab(t);
+  const p = player(noop);
+  await p.load(info);
+  switchTo(true);
+  assert.equal(await p.load({ ...info, videoId: "next" }), true);
+  assert.deepEqual(p.events.map(e => e.event), ["start", "start"]);
 });
 
 test("a hung load expires, a superseded load and late errors stay silent", async t => {

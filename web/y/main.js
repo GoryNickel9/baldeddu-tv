@@ -162,12 +162,26 @@ addEventListener("popstate", () => { markRestore(); render(); });
 history.scrollRestoration = "manual";
 addEventListener("beforeunload", saveScroll);
 
-// leaving the watch page moves the player into the mini player (before the page is cleared)
+// A new background tab may stay hidden longer than the metadata deadline
+// or the lifetime of a stream URL. Keep an existing playlist running.
 routes.forEach((r) => {
-  if (r[2]?.name !== "watch") return;
+  const name = r[2]?.name;
+  if (name !== "watch" && name !== "shorts") return;
   const fn = r[1];
   r[1] = async (page, m, alive) => {
-    pageCleanup.push(() => dockMini());
+    if (document.hidden && !player.info) {
+      await new Promise(resolve => {
+        const done = () => {
+          document.removeEventListener("visibilitychange", changed);
+          resolve();
+        };
+        const changed = () => { if (!document.hidden) done(); };
+        document.addEventListener("visibilitychange", changed);
+        pageCleanup.push(done);
+      });
+      if (!alive()) return;
+    }
+    if (name === "watch") pageCleanup.push(() => dockMini());
     return fn(page, m, alive);
   };
 });

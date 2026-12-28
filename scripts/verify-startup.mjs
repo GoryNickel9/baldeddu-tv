@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
@@ -47,8 +49,8 @@ try {
     type="static" mediaPresentationDuration="PT1S" minBufferTime="PT0.1S"><Period>
     <AdaptationSet mimeType="video/webm" contentType="video" codecs="vp8">
       <Representation id="1" bandwidth="200000" width="160" height="90">
-        <SegmentList duration="1"><Initialization sourceURL="init.webm"/>
-        <SegmentURL media="first.webm"/></SegmentList>
+        <SegmentList duration="1"><Initialization sourceURL="/init.webm"/>
+        <SegmentURL media="/first.webm"/></SegmentList>
       </Representation>
     </AdaptationSet></Period></MPD>`]);
   const events = await page.evaluate(async () => {
@@ -73,6 +75,55 @@ try {
   assert.equal(events.filter(e => e.event === "start").length, 1);
   for (const k of ["manifest", "segment", "playFrame", "firstFrame"]) assert.ok(times?.[k] >= 0, k);
   assert.ok(times.firstFrame >= times.playFrame);
+
+  // Headless tabs stay visible. Simulate only the visibility signal and use
+  // the real watch route, player, Shaka and generated video for the rest.
+  const tab = await browser.newPage();
+  const requests = [], errors = [];
+  const id = "testvideo01";
+  const manifest = `/api/p/dash/${id}.mpd`;
+  files.set(manifest, files.get("/test.mpd"));
+  tab.on("pageerror", e => errors.push(e.message));
+  await tab.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    const path = url.pathname;
+    if (path === "/watch") return route.fulfill({ path: fileURLToPath(new URL("../web/index.html", import.meta.url)) });
+    if (/^\/y\/[\w./-]+$/.test(path) && !path.includes("..")) {
+      const file = fileURLToPath(new URL("../web" + path, import.meta.url));
+      return existsSync(file) ? route.fulfill({ path: file }) : route.abort();
+    }
+    if (path === "/api/p/yt/lib") return route.fulfill({ json: {
+      subs: {}, wl: [], likes: [], dislikes: [], playlists: {}, watched: [],
+    } });
+    if (path.startsWith("/api/v1/videos/")) {
+      requests.push(path);
+      return route.fulfill({ json: { videoId: id, title: "Test", lengthSeconds: 1 } });
+    }
+    if (path === manifest) requests.push(path);
+    const entry = files.get(path);
+    return entry ? route.fulfill({ contentType: entry[0], body: entry[1] }) : route.fulfill({ json: {} });
+  });
+  await tab.addInitScript(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.addEventListener("playing", e => {
+      if (e.target.matches(".ytp video")) window.played = true;
+    }, true);
+  });
+  await tab.goto(`${origin}/watch?v=${id}`);
+  await tab.waitForFunction(() => document.body.dataset.route === "watch");
+  await tab.waitForTimeout(16000);
+  assert.deepEqual(requests, []);
+  await tab.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await tab.waitForFunction(() => window.played || document.querySelector(".ytp-err, #page > .empty")?.textContent,
+    null, { timeout: 20000 });
+  assert.deepEqual(errors, []);
+  assert.equal(await tab.evaluate(() => window.played), true, await tab.locator("#page").innerText());
+  assert.equal(requests.filter(path => path === manifest).length, 1);
+  console.log("Background watch started once after 16 seconds hidden");
 } finally {
   await browser.close();
 }
