@@ -4723,6 +4723,27 @@ class FeedLive(unittest.TestCase):
         self.assertTrue(got[0]["live"])
         self.assertEqual(ts.with_live(rss, []), rss)      # not subscribed: not added
 
+    def test_bell_distinguishes_announcement_live_start_and_replay(self):
+        vid = "live0000001"
+        rss = [{"id": vid, "published": 100}, {"id": "up000000001", "title": "LIVE", "published": 99}]
+        self.fake([{"videoId": vid, "isUpcoming": True}, {"videoId": "future00001", "isUpcoming": True}])
+        ts.yt_feed_live(self.CID)
+        self.assertEqual(ts.with_live(rss, [self.CID]), [dict(rss[0], upcoming=True), rss[1]])
+        self.assertNotIn("upcoming", rss[0])
+
+        self.fake([{"videoId": vid, "liveNow": True, "isUpcoming": True}])
+        with patch.object(ts.time, "time", return_value=200):
+            ts.yt_feed_live(self.CID)
+        ts.yt_feed_live(self.CID)
+        live, upload = ts.with_live(rss, [self.CID])
+        self.assertEqual((live["id"], live["live"], live["published"]), (vid, True, 200))
+        self.assertNotIn("upcoming", live)
+        self.assertEqual(upload, rss[1])
+
+        self.fake([{"videoId": vid, "published": 100}])
+        ts.yt_feed_live(self.CID)
+        self.assertEqual(ts.with_live(rss, [self.CID]), rss)
+
     def test_a_channel_with_many_streams_shows_its_most_watched_on_top(self):
         self.fake([{"videoId": "radio%07d" % i, "liveNow": True, "viewCount": i * 100} for i in range(1, 6)])
         ts.yt_feed_live(self.CID)
@@ -4730,6 +4751,7 @@ class FeedLive(unittest.TestCase):
         got = ts.with_live(rss, [self.CID])
         self.assertEqual([e["id"] for e in got], ["radio0000005", "radio0000004", "radio0000003", "radio0000001"])
         self.assertTrue(got[-1]["live"])                  # live, but past the first few: marked where it is
+        self.assertEqual(got[-1]["published"], ts.feed_live[self.CID]["seen"]["radio0000001"])
         self.assertNotIn("live", rss[0])                  # the stored feed itself is not changed
 
     def test_first_seen_time_is_kept_for_every_live_stream(self):

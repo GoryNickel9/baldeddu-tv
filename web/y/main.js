@@ -339,11 +339,11 @@ addEventListener("settings", e => {
   if (!settings.bellOff) bell();
 });
 let bellRequest = 0;
-async function bell() {
+async function bell(refresh = false) {
   const request = ++bellRequest;
   if (settings.bellOff && !Object.keys(state.lib.subs).length) return [];
   try {
-    const f = await lib("feed", { ttl: 120000, quiet: true });
+    const f = await lib("feed", { ttl: refresh ? 0 : 120000, quiet: true });
     renderGuideSubs(f.items);
     if (settings.bellOff) return [];
     const seen = local.get("bellSeen", 0);
@@ -359,9 +359,19 @@ async function bell() {
     return items.slice(0, 25);
   } catch { return []; }
 }
+function notificationTitle(x) {
+  const author = `<bdi>${esc(x.author || state.lib.subs[x.authorId]?.name || "")}</bdi>`;
+  const title = `<bdi>${esc(x.title)}</bdi>`;
+  const live = x.live || x.liveNow;
+  if (!live && !x.upcoming && !x.isUpcoming) return $t("{0}에서 업로드한 동영상: {1}", author, title);
+  const label = live ? (LANG === "it" ? "In diretta" : $t("실시간"))
+    : (LANG === "it" ? "Diretta programmata" : $t("예정"));
+  return `<span class="nt-status ${live ? "live" : "upcoming"}">${esc(label)}</span> ${author}<br>${title}`;
+}
 $("#bell").onclick = async (e) => {
   const anchor = e.currentTarget;
-  const [items] = await Promise.all([bell(), state.libReady]);
+  // An announced stream may have gone live since the badge was refreshed.
+  const [items] = await Promise.all([bell(true), state.libReady]);
   const seen = local.get("bellSeen", 0);
   local.set("bellSeen", Math.floor(Date.now() / 1000));
   $("#bell .badge").hidden = true;
@@ -369,7 +379,7 @@ $("#bell").onclick = async (e) => {
   popup(anchor, `<div class="notif"><div class="nt-h"><b>${$t("알림")}</b><a href="/settings" data-nav>${icon("gear")}</a></div>` +
     (items.length ? items.map((x) => `<div class="nt ${x.published > seen ? "new" : ""}" data-da-thumb="${esc(x.id)}" data-da-channel="${esc(x.authorId || "")}" data-da-length="${+x.len || 0}">
       <span class="nt-av"><img src="${esc(state.lib.subs[x.authorId]?.thumb || "")}" alt=""></span>
-      <div class="nt-tx"><a class="nt-open" href="/watch?v=${esc(x.id)}" data-nav>${$t("{0}에서 업로드한 동영상: {1}", `<bdi>${esc(x.author)}</bdi>`, `<bdi>${esc(x.title)}</bdi>`)}</a>
+      <div class="nt-tx"><a class="nt-open" href="/watch?v=${esc(x.id)}" data-nav>${notificationTitle(x)}</a>
         <div class="nt-meta"><em>${ago(x.published)}</em><button type="button" class="nt-later" data-tvfocus>${icon("later")}${esc($t("나중에 볼 동영상"))}</button></div>
       </div>
       ${thumbSlot(thumb(x.id, "mqdefault"), "", "", "nt-th")}</div>`).join("") : `<div class="sub" style="padding:24px">${$t("새 소식이 없어요")}</div>`) + "</div>",

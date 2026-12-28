@@ -8,6 +8,12 @@ Apri **Iscritto** nella pagina di un canale oppure **Notifiche per canale** nell
 
 Se lasci vuoto **Includi solo**, il filtro cerca parole di almeno quattro caratteri presenti nei titoli di almeno due video diversi tra gli ultimi 100 della cronologia disponibile. Ignora alcune parole comuni e applica sempre le esclusioni. Senza corrispondenze non invia avvisi. Ogni campo accetta fino a 120 caratteri e non ammette la barra verticale.
 
+## Video e dirette sul web
+
+La campanella mostra «ha caricato» per un video. Se la scheda Live del canale conferma che un annuncio nelle iscrizioni riguarda una trasmissione futura, compare **Diretta programmata**. Quando il server rileva l’avvio, **In diretta** appare in rosso. La stessa voce torna tra le novità anche se hai già letto l’annuncio.
+
+Il tempo indicato per una diretta parte dal primo rilevamento del server. Può differire dall’orario effettivo di inizio. Quando apri la campanella, il browser chiede al server gli ultimi dati disponibili. Il server aggiorna periodicamente le iscrizioni. Se manca una conferma, il titolo e la miniatura da soli non fanno scattare l’avviso di diretta.
+
 ## Sincronizzazione
 
 Aggiorna prima il server, poi i client. Accedi con lo stesso account e abilita la sincronizzazione delle preferenze. I profili locali e la modalità bambini restano esclusi. Le preferenze si aggiornano al successivo scambio con il server. Due modifiche su canali diversi si sommano. Sullo stesso canale vale l'ultima modifica ricevuta.

@@ -42,9 +42,9 @@ def live_due(cid, now=None):
 
 
 def live_parse(cid, videos, now=None):
-    """(the streams live now as feed entries, most watched first; whether the channel streamed lately) from its Live tab"""
+    """Current streams, scheduled IDs and recent activity from the channel's Live tab."""
     now = now or time.time()
-    live, recent = [], False
+    live, upcoming, recent = [], set(), False
     for v in videos or []:
         if not isinstance(v, dict) or not v.get("videoId"):
             continue
@@ -52,10 +52,13 @@ def live_parse(cid, videos, now=None):
             live.append({"id": v["videoId"], "title": v.get("title") or "", "author": v.get("author") or "", "authorId": cid,
                          "published": int(now), "views": v.get("viewCount"), "short": False, "live": True, "len": 0})
             recent = True
-        elif v.get("isUpcoming") or now - int(v.get("published") or 0) < LIVE_RECENT:
+        elif v.get("isUpcoming"):
+            upcoming.add(v["videoId"])
+            recent = True
+        elif now - int(v.get("published") or 0) < LIVE_RECENT:
             recent = True
     live.sort(key=lambda e: -(e["views"] or 0))
-    return live, recent
+    return live, upcoming, recent
 
 
 @ch_unkept
@@ -82,7 +85,7 @@ def yt_feed_live(cid, gen=None):
                     live_done[cid] = seq
                     feed_live[cid] = {"at": time.time(), "recent": False, "live": [], "seen": {}}
         return
-    live, recent = live_parse(cid, d.get("videos"))
+    live, upcoming, recent = live_parse(cid, d.get("videos"))
     with feed_live_lk:
         if live_gen.get(cid, 0) != gen or seq < live_done.get(cid, 0):   # unsubscribed, or a later read is in
             return
@@ -92,7 +95,8 @@ def yt_feed_live(cid, gen=None):
         seen = {e["id"]: old.get(e["id"], e["published"]) for e in live}
         for e in live:
             e["published"] = seen[e["id"]]
-        feed_live[cid] = {"at": time.time(), "recent": recent, "live": live[:LIVE_PER_CHANNEL], "seen": seen}
+        feed_live[cid] = {"at": time.time(), "recent": recent, "live": live[:LIVE_PER_CHANNEL],
+                          "seen": seen, "upcoming": upcoming}
 
 
 def yt_feed_lives(cids, ex, gens=None):
@@ -123,8 +127,20 @@ def with_live(items, cids):
     states = sorted((s for s in snap if s["live"]), key=lambda s: -max(s["seen"].values()))   # all its streams
     live = [e for s in states for e in s["live"]]
     top = {e["id"] for e in live}
-    on = {i for s in snap for i in s["seen"]}
-    return live + [dict(e, live=True) if e["id"] in on else e for e in items if e["id"] not in top]
+    on = {vid: at for s in snap for vid, at in s["seen"].items()}
+    upcoming = {vid for s in snap for vid in s.get("upcoming", ())}
+    # RSS publication may predate the broadcast. Use the first live sighting
+    # for the bell, including streams below the per-channel display limit.
+    for entry in items:
+        vid = entry["id"]
+        if vid in top:
+            continue
+        if vid in on:
+            entry = dict(entry, live=True, published=on[vid])
+        elif vid in upcoming:
+            entry = dict(entry, upcoming=True)
+        live.append(entry)
+    return live
 
 
 @ch_unkept
