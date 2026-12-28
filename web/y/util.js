@@ -2,6 +2,7 @@
 import { $t, $tMsg, fmtShort, fmtAgo, LANG, LOCALE } from "./i18n.js";
 import * as L from "./locallib.js";
 import { safeHref } from "./safe-href.js";
+import { edgeCode } from "./playback-metrics.js";
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -193,10 +194,20 @@ export async function api(path, { method = "GET", body, ttl = 0, signal, quiet =
       body: body ? JSON.stringify(body) : undefined,
     });
     if (r.status === 401 && !quiet) { toGate(); throw new HttpError(401, $t("로그인이 필요해요")); }
-    let d = null;
-    try { d = await r.json(); } catch { }
+    let d = null, edge;
+    try {
+      if (r.status === 530) {
+        const text = await r.text();
+        edge = edgeCode(text);
+        d = JSON.parse(text);
+      } else d = await r.json();
+    } catch { }
     if (signal?.aborted) throw signal.reason || new DOMException("Aborted", "AbortError");
-    if (!r.ok) throw new HttpError(r.status, d && d.error ? $tMsg(d.error) : $t("서버 오류 ") + r.status);
+    if (!r.ok) {
+      const err = new HttpError(r.status, d && d.error ? $tMsg(d.error) : $t("서버 오류 ") + r.status);
+      if (edge) err.edge = edge;
+      throw err;
+    }
     if (method === "GET" && ttl && asked === dropped) {
       // kept answers expire, and at most 200 stay: every video the mouse rests on is fetched early
       // (a full video answer is large), so an open tab used to grow until the computer ran out of memory

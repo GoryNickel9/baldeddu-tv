@@ -45,6 +45,32 @@ class DashStartup(unittest.TestCase):
         self.assertIn('id="v"', result)
         self.assertNotIn("slow", result)
 
+    def test_isolated_probe_compares_ranges_and_does_not_print_urls(self):
+        from contextlib import redirect_stdout
+        from scripts import probe_dash_cache as probe
+
+        def fake_fetch(url, headers, timeout):
+            self.assertEqual(headers["Range"], "bytes=8-15")
+            response = io.BytesIO(b"abcdefgh")
+            response.status = 206
+            response.headers = {"Content-Range": "bytes 8-15/100"}
+            return response
+
+        def source(token):
+            return {"adaptiveFormats": [
+                dict(self.track(kind, tag, True), url=f"https://rr1.googlevideo.com/videoplayback?sig={token}")
+                for kind, tag in [("audio", "140"), ("video", "399")]]}
+
+        output = io.StringIO()
+        with patch.object(probe, "snapshot", side_effect=[time.time() - 4915, time.time()]), \
+                patch.object(probe.time, "sleep"), patch.object(ts, "gv_fetch", side_effect=fake_fetch) as fetch, \
+                patch.object(ts, "_video_json", side_effect=[source("secret"), source("new")]), redirect_stdout(output):
+            self.assertTrue(probe.compare(ts, "abcdefghijk", 4915))
+            self.assertEqual(fetch.call_count, 4)
+        self.assertNotIn("secret", output.getvalue())
+        self.assertNotIn("googlevideo", output.getvalue())
+        self.assertEqual(output.getvalue().count("same_index True"), 2)
+
     def test_confirmed_video_does_not_probe_avc_even_when_audio_needs_work(self):
         for mime, tag in [('video/mp4; codecs="av01.0.08M.08"', "399"),
                           ('video/webm; codecs="vp9"', "248"),
@@ -91,9 +117,36 @@ class DashStartup(unittest.TestCase):
         handler.qs.side_effect = [{"ready": "248"}, {}]
         with patch.object(ts, "dash_mpd", return_value="<MPD/>") as build:
             ts.H.dash(handler, "/dash/abcdefghijk.mpd")
-            build.assert_called_with("abcdefghijk", ready_itag="248")
+            build.assert_called_with("abcdefghijk", ready_itag="248", diagnostics={})
             ts.H.dash(handler, "/dash/abcdefghijk.mpd")
-            build.assert_called_with("abcdefghijk", ready_itag=None)
+            build.assert_called_with("abcdefghijk", ready_itag=None, diagnostics={})
+
+    def test_dash_reports_the_copy_used_even_if_refresh_finishes_during_build(self):
+        import json
+        from unittest.mock import Mock
+
+        full = "/api/v1/videos/abcdefghijk?hl=it"
+        fast = full + "&fast=1"
+        def body(tag):
+            return json.dumps({"adaptiveFormats": [self.track("video", tag, True)]}).encode()
+
+        cache = {full: (5085, 200, body("old")), fast: (9999, 200, body("quick"))}
+        def refresh(*args):
+            cache[full] = (10000, 200, body("fresh"))
+
+        with patch.object(ts.time, "time", return_value=10000), patch.object(ts, "vid_cache", cache), \
+                patch.object(ts, "_dash_ranges", side_effect=refresh), \
+                patch.object(ts, "vid_fetch_once", return_value=(200, body("cold"))) as fetch:
+            for expected, age in [("old", "4915"), ("fresh", "0"), ("quick", "1"), ("cold", "miss")]:
+                handler = Mock()
+                ts.H.dash(handler, "/dash/abcdefghijk.mpd")
+                handler.send_header.assert_any_call("X-Video-Cache-Age", age)
+                self.assertIn(f'id="{expected}"', handler.wfile.write.call_args.args[0].decode())
+                if expected == "fresh":
+                    cache[full] = (10000 - ts.VID_STALE, 200, body("expired"))
+                if expected == "quick":
+                    cache.clear()
+            fetch.assert_called_once_with("/api/v1/videos/abcdefghijk")
 
     def test_indexed_av1_does_not_hide_unindexed_h264(self):
         for codec in ("avc1.640028", "avc3.4d401f"):

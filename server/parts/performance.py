@@ -10,10 +10,32 @@ _PERF_METHODS = ("direct", "hls", "sabr", "local", "unknown")
 _PERF_KINDS = ("video", "shorts", "live")
 _PERF_CLIENTS = ("web", "android")
 _PERF_PHASES = ("metadata", "manifest", "segment", "playFrame", "firstFrame")
+_STARTUP_PHASES = ("metadata", "setup", "native", "preload", "manifest", "tracks", "segment", "play")
+_FAILURE_LIMIT = 10
 _perf_events = _PerfQueue(maxlen=_PERF_CAP)
 _perf_samples = _PerfQueue(maxlen=61)
 _perf_lock = threading.Lock()
 _perf_since = time.monotonic()
+
+
+def _startup_valid(event, detail):
+    if not isinstance(detail, dict):
+        return False
+    age = detail.get("cacheAge", "miss")
+    if age != "miss" and not (type(age) is int and 0 <= age < VID_STALE):
+        return False
+    if event == "start":
+        return set(detail) == {"cacheAge"}
+    if event not in ("failed", "timeout") or detail.get("phase") not in _STARTUP_PHASES:
+        return False
+    if "cacheAge" in detail and detail["phase"] in ("metadata", "setup", "native", "preload"):
+        return False
+    bounds = {"http": (400, 599), "shaka": (1000, 9999), "edge": (1000, 1999)}
+    if "edge" in detail and detail.get("http") != 530:
+        return False
+    return (set(detail) <= {"phase", "cacheAge", *bounds}
+            and all(key not in detail or (type(detail[key]) is int and lo <= detail[key] <= hi)
+                    for key, (lo, hi) in bounds.items()))
 
 
 def _perf_valid(e):
@@ -35,6 +57,10 @@ def _perf_valid(e):
                         for k, v in timings.items()))
     if type(e.get("ms")) is not int or not 0 <= e["ms"] <= 3600000:
         return False
+    if "diagnostic" in e:
+        if e.get("client", "web") != "web" or not _startup_valid(e.get("event"), e["diagnostic"]):
+            return False
+        fields.add("diagnostic")
     fields.add("ms")
     if e.get("event") in ("failed", "timeout"):
         return (e.get("client", "web") == "web" and set(e) == fields | {"method"}
@@ -59,15 +85,23 @@ def perf_record(events):
         now = time.monotonic()
         _perf_trim(now)
         _perf_events.extend((now, e["format"], e["event"], e.get("timings", e.get("ms")), e.get("method"),
-                             e.get("client", "web")) for e in events)
+                             e.get("client", "web"), e.get("diagnostic")) for e in events)
 
 
-def _perf_summary(events):
+def _perf_summary(events, *, recent=False):
     starts, stalls = [], []
     phases = {k: [] for k in _PERF_PHASES}
     methods = dict.fromkeys(_PERF_METHODS, 0)
     used = discarded = failures = timeouts = 0
-    for _, _, event, value, method, _ in events:
+    cache = {k: dict(starts=0, failures=0) for k in ("miss", "fresh", "aging")}
+    errors = _PerfQueue(maxlen=_FAILURE_LIMIT)
+    for received, fmt, event, value, method, _, detail in events:
+        if detail and "cacheAge" in detail:
+            age = detail["cacheAge"]
+            bucket = "miss" if age == "miss" else "fresh" if age <= VID_FRESH else "aging"
+            cache[bucket]["starts" if event == "start" else "failures"] += 1
+        if recent and detail and event in ("failed", "timeout"):
+            errors.append((received, dict(detail, format=fmt, method=method, ms=value, timeout=event == "timeout")))
         if event == "timings":
             for key, elapsed in value.items():
                 phases[key].append(elapsed)
@@ -93,31 +127,36 @@ def _perf_summary(events):
     # A cached segment or an unavailable frame callback has no sample.
     timings = {k: dict(samples=len(v), meanMs=round(sum(v) / len(v), 1))
                for k, v in phases.items() if v}
-    return dict(starts=n, failures=failures, timeouts=timeouts, timings=timings,
-                bins=bins, meanMs=round(sum(starts) / n) if n else None,
-                p95Ms=starts[(95 * n - 1) // 100] if n else None,  # nearest rank
-                stalls=len(stalls), stallMs=sum(stalls), methods=methods,
-                used=used, discarded=discarded)
-
-
-def _perf_groups(rows):
-    return {k: _perf_summary(r for r in rows if r[1] == k) for k in _PERF_KINDS}
-
-
-def _perf_clients(rows):
-    result = {}
-    for client in _PERF_CLIENTS:
-        subset = [r for r in rows if r[5] == client]
-        result[client] = dict(_perf_groups(subset), all=_perf_summary(subset))
+    result = dict(starts=n, failures=failures, timeouts=timeouts, timings=timings, dashCache=cache,
+                  bins=bins, meanMs=round(sum(starts) / n) if n else None,
+                  p95Ms=starts[(95 * n - 1) // 100] if n else None,  # nearest rank
+                  stalls=len(stalls), stallMs=sum(stalls), methods=methods,
+                  used=used, discarded=discarded)
+    if errors:
+        now = time.monotonic()
+        result["recentFailures"] = [dict(error, ageSeconds=max(0, int(now - received)))
+                                    for received, error in reversed(errors)]
     return result
 
 
-def _perf_sabr_playback(rows):
+def _perf_groups(rows, *, recent=False):
+    return {k: _perf_summary((r for r in rows if r[1] == k), recent=recent) for k in _PERF_KINDS}
+
+
+def _perf_clients(rows, *, recent=False):
+    result = {}
+    for client in _PERF_CLIENTS:
+        subset = [r for r in rows if r[5] == client]
+        result[client] = dict(_perf_groups(subset, recent=recent), all=_perf_summary(subset, recent=recent))
+    return result
+
+
+def _perf_sabr_playback(rows, *, recent=False):
     # Legacy stall events lack a method. Never attribute those to the last
     # start in a process-wide queue shared by concurrent players.
     selected = [r for r in rows if r[4] == "sabr"]
-    return dict(groups=dict(_perf_groups(selected), all=_perf_summary(selected)),
-                clients=_perf_clients(selected))
+    return dict(groups=dict(_perf_groups(selected, recent=recent), all=_perf_summary(selected, recent=recent)),
+                clients=_perf_clients(selected, recent=recent))
 
 
 def _perf_read(path):
@@ -249,8 +288,9 @@ def performance_report(minutes):
         events = [row for row in _perf_events if now - row[0] < minutes * 60]
         samples = [dict(s, age=round(now - t)) for t, s in _perf_samples if now - t <= 300]
     return dict(minutes=minutes, uptime=round(now - _perf_since), capped=len(events) == _PERF_CAP,
-                groups=dict(_perf_groups(events), all=_perf_summary(events)), clients=_perf_clients(events),
-                samples=samples, sabr=_perf_sabr, sabrPlayback=_perf_sabr_playback(events))
+                groups=dict(_perf_groups(events, recent=True), all=_perf_summary(events, recent=True)),
+                clients=_perf_clients(events, recent=True), samples=samples, sabr=_perf_sabr,
+                sabrPlayback=_perf_sabr_playback(events, recent=True))
 
 
 def performance_configured():

@@ -6,6 +6,7 @@ let today = null;
 let stallMethods = false;
 let startupFailures = false;
 let startupTimings = false;
+let startupDiagnostics = false;
 
 export function timingsEnabled() {
   return startupTimings && statsEnabled();
@@ -68,6 +69,10 @@ export function recordStat(event) {
   // An unsupported event would invalidate the entire batch on older servers.
   if (!startupFailures && event.kind === "performance" &&
       (event.event === "failed" || event.event === "timeout")) return false;
+  if (!startupDiagnostics && event.kind === "performance" && event.diagnostic) {
+    event = { ...event };
+    delete event.diagnostic;
+  }
   // Servers predating Android diagnostics reject a method on a stall, including
   // all unrelated statistics sharing that batch.
   if (!stallMethods && event.kind === "performance" && event.event === "stall") {
@@ -100,6 +105,7 @@ export function setStatsConsent(user, enabled, data) {
   stallMethods = allowed && data?.account === account && data.androidPerformance === true;
   startupFailures = allowed && data?.account === account && data.startupFailures === true;
   startupTimings = allowed && data?.account === account && data.startupTimings === true;
+  startupDiagnostics = allowed && data?.account === account && data.startupDiagnostics === true;
   if (!allowed) {
     destination = null;
     pending.length = 0;

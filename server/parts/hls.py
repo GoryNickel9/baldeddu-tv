@@ -11,7 +11,7 @@ hls_wait = {}          # (id, itag) -> Event: an in-flight build shared between 
 HLS_WAIT_TIMEOUT = 65  # longer than _video_json + 30s gv_open so a follower does not duplicate an active build
 
 
-def _video_json(vid):
+def _video_json(vid, *, diagnostics=None):
     key = "/api/v1/videos/" + vid
     now = time.time()
     with vid_lk:
@@ -22,6 +22,9 @@ def _video_json(vid):
         hits = [("fast=1" not in k, h) for k, h in vid_cache.items()
                 if k.split("?")[0] == key and "fields" not in urllib.parse.parse_qs(urllib.parse.urlsplit(k).query) and now - h[0] < VID_STALE]
         hit = max(hits, key=lambda x: (x[0], x[1][0]), default=(False, None))[1]
+    if diagnostics is not None:
+        # Record the chosen copy before a background refresh can replace it.
+        diagnostics["cacheAge"] = max(0, int(now - hit[0])) if hit else "miss"
     code, body = (hit[1], hit[2]) if hit else vid_fetch_once(key)
     if code != 200:
         raise ValueError("HTTP %d" % code)
@@ -350,11 +353,11 @@ def _dash_hdr(f):
     return "vp9.2" in (f.get("type") or "") or "BT2020" in str(f.get("colorInfo") or "")
 
 
-def dash_mpd(vid, ready_itag=None):
+def dash_mpd(vid, ready_itag=None, *, diagnostics=None):
     """the DASH list of qualities for the web player, with every SDR video format: H.264 and AV1 (MP4)
     and VP9 (WebM). (The companion's list, used before the built-in engine, had only the MP4 ones.) HDR (VP9.2, BT.2020) is left out where the same size exists
     in SDR (HDR looks washed out on SDR screens); where it is the only one, as 8K often is, it stays."""
-    d = _video_json(vid)
+    d = _video_json(vid) if diagnostics is None else _video_json(vid, diagnostics=diagnostics)
     _dash_ranges(d.get("adaptiveFormats") or [], ready_itag)
     fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and f.get("init") and f.get("index")]
     if not fs:

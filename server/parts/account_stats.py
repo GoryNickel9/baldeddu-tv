@@ -378,7 +378,7 @@ def _stats_control(db, user, now):
             "SELECT COALESCE(SUM(video + shorts), 0) FROM hourly WHERE day=?", (day,)
         ).fetchone()[0]
         result.update(today=day, todaySeconds=seconds, androidPerformance=True, startupFailures=True,
-                      startupTimings=True)
+                      startupTimings=True, startupDiagnostics=True)
     return result
 
 

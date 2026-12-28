@@ -1,4 +1,5 @@
 // Mounted only after the server authorizes a fresh report. No persistent browser storage.
+import { diagnosticLabel } from "./playback-metrics.js";
 const blue = "var(--blue)", teal = "var(--teal)";
 function trend(samples, keys, ceiling) {
   const scale = ceiling || Math.max(1, ...samples.flatMap(s => keys.map(k => s[k] || 0)));
@@ -31,7 +32,38 @@ export async function diagnostics(box, call, locked, lang, password) {
   ];
   const $ = id => box.querySelector("#" + id);
   const clients = { all: t("Tutti i client", "All clients"), web: "Browser", android: "App Android" };
-  let report, timer, busy = false, period = 60, format = "all", client = "all", sabrOnly = false, generation = 0;
+  function startupReport(group) {
+    const cache = group.dashCache;
+    const failures = group.recentFailures || [];
+    const buckets = [
+      ["miss", t("Copia assente", "Cache miss")],
+      ["fresh", t("Fino a 15 min", "Up to 15 min")],
+      ["aging", t("Oltre 15 min", "Over 15 min")],
+    ].filter(([key]) => cache?.[key]?.starts || cache?.[key]?.failures);
+    const rows = failures.map(detail => {
+      const method = methods.find(([key]) => key === detail.method)?.[1] || "—";
+      const format = detail.format === "shorts" ? "Shorts" : detail.format === "live" ? "Live" : "Video";
+      const label = diagnosticLabel(detail, lang).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+      const received = new Date(reportTime - detail.ageSeconds * 1000).toLocaleTimeString(lang);
+      return `<tr><th scope="row">${received}</th><td>${format} · ${method}</td><td>${duration(detail.ms)}</td><td>${label}</td></tr>`;
+    });
+    return (rows.length ? `<div class="perf-compare"><table>
+      <caption>${t("Ultimi errori di avvio nel browser", "Recent browser startup errors")}</caption>
+      <thead><tr><th>${t("Ricezione", "Received")}</th><th>${t("Sorgente", "Source")}</th><th>${t("Attesa", "Elapsed")}</th>
+      <th>${t("Fase e codici", "Phase and codes")}</th></tr></thead><tbody>${rows.join("")}</tbody>
+      </table></div>` : "") + (buckets.length ? `<div class="perf-compare"><table>
+      <caption>${t("Età dei dati usati per il manifest DASH", "Data age at DASH manifest generation")}</caption>
+      <thead><tr><th>Cache</th><th>${t("Avvii", "Starts")}</th><th>${t("Falliti", "Failed")}</th>
+      <th>${t("Quota di errori", "Failure rate")}</th></tr></thead>
+      <tbody>${buckets.map(([key, label]) => {
+        const { starts, failures } = cache[key];
+        return `<tr><th scope="row">${label}</th><td>${number(starts)}</td><td>${number(failures)}</td>
+          <td>${number(100 * failures / (starts + failures), 1)}%</td></tr>`;
+      }).join("")}</tbody></table></div>
+      <small>${t("Solo manifest ricevuti con dati sulla cache. Gli errori precedenti sono esclusi.",
+        "Only manifests received with cache information. Earlier failures are excluded.")}</small>` : "");
+  }
+  let report, reportTime, timer, busy = false, period = 60, format = "all", client = "all", sabrOnly = false, generation = 0;
   function mount() {
     box.parentElement.classList.add("diagnostics");
     document.title = title + " · Baldeddu TV";
@@ -107,6 +139,7 @@ export async function diagnostics(box, call, locked, lang, password) {
       </div>
       ${client !== "android" && g.failures != null ? `<p>${t("Avvii falliti nel browser", "Failed browser starts")}
         <strong>${number(g.failures)}</strong> · ${t("di cui per timeout", "including timeouts")} <strong>${number(g.timeouts)}</strong></p>` : ""}
+      ${client !== "android" ? startupReport(g) : ""}
       ${client !== "android" && Object.keys(g.timings || {}).length ? `
         <h2>${t("Avvio nel browser", "Browser startup")}</h2>
         <table><thead><tr><th>${t("Misura", "Measurement")}</th><th>${t("Media", "Average")}</th><th>${t("Campioni", "Samples")}</th></tr></thead>
@@ -184,6 +217,7 @@ export async function diagnostics(box, call, locked, lang, password) {
       if (request !== generation) return;
       if (!report) mount();
       report = data;
+      reportTime = Date.now();
       render();
       $("updated").textContent = t("Aggiornato alle ", "Updated at ") + new Date().toLocaleTimeString(lang)
         + (password ? "" : t(" · ogni 5 s", " · every 5 s"));

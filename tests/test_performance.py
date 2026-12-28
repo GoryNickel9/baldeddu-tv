@@ -183,6 +183,41 @@ class Performance(unittest.TestCase):
         self.assertEqual(report["clients"]["android"]["all"]["failures"], 0)
         self.assertEqual(report["groups"]["video"]["failures"], 0)
 
+    def test_startup_diagnostics_separate_origin_failures_from_cache_age(self):
+        def sample(kind, **fields):
+            return event(kind, "video", ms=312, method="direct", diagnostic=fields)
+
+        failed = sample("failed", phase="segment", shaka=1001, http=403, cacheAge=4915)
+        edge = sample("failed", phase="metadata", http=530, edge=1033)
+        batch = [sample("start", cacheAge=0), sample("start", cacheAge=ts.VID_FRESH),
+                 sample("start", cacheAge=ts.VID_FRESH + 1), sample("start", cacheAge="miss"),
+                 failed, edge, event("failed", "video", ms=10, method="unknown")]
+        for item in batch:
+            self.assertTrue(ts._stats_valid(item))
+        for invalid in [dict(failed, client="android"), dict(edge, diagnostic=None),
+                        sample("start", phase="metadata"), sample("failed", phase="https://private"),
+                        sample("failed", phase="play", http=403, edge=1033),
+                        *(dict(failed, diagnostic={**failed["diagnostic"], k: v}) for k, v in
+                          [("url", "secret"), ("http", True), ("http", 600), ("shaka", "1001"),
+                           ("cacheAge", -1), ("cacheAge", ts.VID_STALE), ("phase", [])])]:
+            self.assertFalse(ts._stats_valid(invalid))
+        with patch.object(ts._req, "user", "alice", create=True):
+            self.assertTrue(ts.account_stats_get({"control": "1"})[1]["startupDiagnostics"])
+            for _ in range(2):
+                self.assertEqual(ts.account_stats_post(dict(account="alice", batch="startup-diag-12345", events=batch))[0], 200)
+        report = ts.performance_report(15)
+        web = report["clients"]["web"]["video"]
+        self.assertEqual(web["failures"], 3)
+        self.assertEqual(web["dashCache"], dict(miss=dict(starts=1, failures=0), fresh=dict(starts=2, failures=0),
+                                                aging=dict(starts=1, failures=1)))
+        self.assertEqual([d["http"] for d in web["recentFailures"]], [530, 403])
+        self.assertNotIn("cacheAge", web["recentFailures"][0])
+        self.assertNotIn("recentFailures", report["sabrPlayback"]["groups"]["all"])
+        self.assertNotIn("recentFailures", report["clients"]["android"]["all"])
+        self.assertNotIn("recentFailures", ts._perf_summary(ts._perf_events))
+        ts.perf_record([edge] * 12)
+        self.assertEqual(len(ts.performance_report(60)["groups"]["all"]["recentFailures"]), 10)
+
     def test_percentiles_formats_expiry_and_limits(self):
         with patch.object(ts.time, "monotonic", return_value=5000) as clock:
             ts.perf_record([event(ms=i * 250, method="direct") for i in range(1, 21)])
@@ -211,9 +246,9 @@ class Performance(unittest.TestCase):
         with patch.object(ts, "_perf_since", 50):
             ts._perf_capture(52, 1002)
             ts._perf_samples.append((60, dict(cpu=55, tx=130)))
-            ts._perf_events.extend([(51, "shorts", "start", 620, "sabr", "android"),
-                                    (52, "shorts", "timeout", 5000, "direct", "web"),
-                                    (350, "video", "start", 500, "direct", "web")])
+            ts._perf_events.extend([(51, "shorts", "start", 620, "sabr", "android", None),
+                                    (52, "shorts", "timeout", 5000, "direct", "web", {"phase": "play"}),
+                                    (350, "video", "start", 500, "direct", "web", {"cacheAge": 4915})])
             ts._perf_capture(352, 1302)
             ts._perf_capture(353, 1303)
             ts._perf_capture(650, 1600)
@@ -221,6 +256,7 @@ class Performance(unittest.TestCase):
             ts._perf_capture(87300, 88250)
         self.assertEqual(len(list(folder.glob("*.json"))), 4)
         first = json.loads((folder / "1300.json").read_text())
+        self.assertNotIn("recentFailures", json.dumps(first))
         self.assertEqual(first["resources"]["cpu"]["mean"], 55)
         self.assertEqual(first["groups"]["shorts"]["starts"], 1)
         self.assertEqual(first["clients"]["android"]["shorts"]["starts"], 1)
@@ -230,6 +266,7 @@ class Performance(unittest.TestCase):
         self.assertEqual(first["sabrPlayback"]["clients"]["android"]["shorts"]["starts"], 1)
         self.assertEqual(first["groups"]["video"]["starts"], 0)
         second = json.loads((folder / "1600.json").read_text())
+        self.assertEqual(second["clients"]["web"]["video"]["dashCache"]["aging"]["starts"], 1)
         self.assertEqual(second["groups"]["video"]["starts"], 1)
         self.assertTrue((folder / "87400.json").is_file())
 

@@ -166,8 +166,24 @@ test("a terminal DASH failure is counted once without a duplicate manifest reque
     assert.deepEqual(p.requests, ["/api/p/dash/fake.mpd"]);
     assert.equal(p.errors.length, 1);
     assert.deepEqual(p.events.map(e => [e.event, e.method]), [[event, "direct"]]);
+    assert.deepEqual(p.events[0].diagnostic, { phase: "manifest", http: status, shaka: 1001 });
+    assert.match(p.errors[0][3], /Shaka 1001 · HTTP 50[24]/);
     assert.equal(JSON.stringify(p.events).includes("fake"), false);
   }
+});
+
+test("530 on the video API stays a metadata failure with no guessed cache status", async t => {
+  const { api } = await import("../web/y/util.js");
+  const p = player(noop);
+  const savedFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = savedFetch; });
+  globalThis.fetch = async () => new Response('<span class="cf-error-code">1033</span> private', { status: 530 });
+  const err = await api("/api/v1/videos/abcdefghijk").catch(e => e);
+  assert.match(p.metadataFailure("video", performance.now(), err), /HTTP 530 · Cloudflare 1033/);
+  assert.deepEqual(p.events[0].diagnostic, { phase: "metadata", http: 530, edge: 1033 });
+  assert.equal(p.events[0].event, "failed");
+  assert.doesNotMatch(JSON.stringify(p.events), /private|abcdefghijk/);
+  assert.doesNotMatch(p.metadataFailure("video", performance.now(), { status: 530 }), /1033/);
 });
 
 test("a hung load expires, a superseded load and late errors stay silent", async t => {
@@ -219,18 +235,23 @@ test("diagnostics show browser failures even with no successful starts", async (
   const timings = { firstFrame: { samples: 3, meanMs: 370 } };
   const web = { video: row, live: row, shorts: { ...row, failures: 2, timeouts: 1 }, all: { ...row, failures: 2, timeouts: 1, timings } };
   const android = { all: row, video: row, shorts: row, live: row };
+  web.all.recentFailures = [{ format: "shorts", phase: "metadata", method: "unknown", http: 530, edge: 1033, ms: 310, ageSeconds: 30 }];
+  web.all.dashCache = { aging: { starts: 0, failures: 1 } };
   const report = { samples: [], uptime: 60, groups: web, clients: { web, android } };
   const win = globalThis.window;
   globalThis.window = new EventTarget();
   try {
     await diagnostics(box, async () => report, err => { throw err; }, "it", true);
     const html = controls["#results"].innerHTML;
+    assert.match(html, /Metadati · HTTP 530 · Cloudflare 1033/);
+    assert.match(html, /Oltre 15 min[\s\S]*100%/);
     assert.match(html, /Browser · Shorts[\s\S]*?<td>2<\/td><td>1<\/td>/);
     assert.match(html, /Dalla selezione al primo fotogramma<\/td><td>370 ms<\/td><td>3<\/td>/);
     assert.match(html, /App Android · Shorts[\s\S]*?<td>—<\/td><td>—<\/td>/);
     controls["#client"].onchange({ target: { value: "android" } });
     assert.doesNotMatch(controls["#results"].innerHTML, /Avvii falliti nel browser/);
     assert.doesNotMatch(controls["#results"].innerHTML, /Avvio nel browser/);
+    assert.doesNotMatch(controls["#results"].innerHTML, /HTTP 530|Oltre 15 min/);
   } finally {
     window.dispatchEvent(new Event("pagehide"));
     globalThis.window = win;

@@ -219,6 +219,23 @@ Se il browser richiede H.264 o la compatibilità è incerta, il server può dedi
 
 Il browser aspetta fino a 10 secondi per i metadati e 5 per il manifest DASH. Scarta un precaricamento Shorts ancora incompleto dopo 3,2 secondi. Se un precaricamento pronto si blocca nel passaggio al player, dopo 2,5 secondi riprova una volta senza precaricamento. Dall’inizio del caricamento nel player il limite è di 15 secondi per video e Shorts, 30 per le dirette.
 
+### Come leggere un errore di avvio
+
+Il player mostra la fase raggiunta e i codici disponibili. Puoi leggerli anche con le statistiche disattivate. Con le statistiche attive, **Prestazioni → Browser** mostra gli ultimi dieci errori che hanno inviato questi dettagli per i filtri selezionati. L’ora indica quando il server ha ricevuto il gruppo di eventi. Può essere successiva al tentativo, soprattutto dopo un’interruzione della rete.
+
+| Indicazione | Cosa controllare |
+|---|---|
+| Metadati · HTTP 530 | La richiesta dei dati del video si è fermata prima della creazione del manifest. Se la risposta include un codice Cloudflare, confrontalo con i registri del tunnel e gli orari dei riavvii. |
+| Manifest · Shaka 1001 · HTTP 502 | Il player ha ricevuto un errore HTTP sulla lista dei flussi. Controlla il registro DASH del server. |
+| Segmento · Shaka 1001 · HTTP 403 | Il server ha rifiutato la richiesta del flusso. Confronta gli indirizzi in cache con quelli aggiornati prima di attribuire il rifiuto alla scadenza. |
+| Tracce o Riproduzione | Il player ha ricevuto il manifest o ha avviato la riproduzione. Usa il codice Shaka, se presente, per distinguere un errore di formato da un errore di rete. |
+
+**Età dei dati usati per il manifest DASH** confronta gli avvii riusciti e falliti per copia assente, copia fino a 15 minuti e copia più vecchia. La quota è `falliti / (avvii + falliti)`. Ogni tentativo conta una volta. Il server misura in secondi l’età della copia scelta per il manifest, che può essere cambiata dopo la richiesta iniziale del video. Il dato non misura la validità residua degli indirizzi.
+
+Il confronto include solo le risposte DASH in primo piano con l’intestazione `X-Video-Cache-Age`. Un valore di `0` indica una copia di meno di un secondo. `miss` indica che il server ha dovuto richiedere i dati. Un valore assente indica che non è stato possibile attribuire il tentativo a una copia. I precaricamenti, i lettori nativi e gli errori precedenti alla risposta possono quindi mancare dalla tabella. Gli aggregati di cinque minuti escludono i dettagli dei singoli errori.
+
+Per verificare le tracce dirette di un video pubblico, esegui `python -B scripts/probe_dash_cache.py ID_VIDEO --age 905` dalla radice del progetto. La prova usa una cache separata, attende il numero indicato di secondi e confronta gli indici delle stesse tracce audio e video prima e dopo l’aggiornamento. Puoi scegliere da 901 a 7199 secondi. Il codice di uscita è 0 se gli intervalli risultano validi e identici, 1 per differenze o errori di lettura e 2 se manca un confronto valido. Il test esclude il tunnel pubblico, il browser e la decodifica.
+
 ### Tempi di avvio nel browser
 
 In **Prestazioni**, scegli **Browser** e il formato da esaminare. Con le statistiche attive, la 1.0.22 mostra la media e il numero di campioni di ogni misura. La voce **Metadati** termina alla prima risposta utilizzabile, anche dalla cache. **Manifest DASH** e **Primo segmento video** misurano le rispettive richieste in primo piano. Una traccia già precaricata può non generare alcuna richiesta durante l’avvio.

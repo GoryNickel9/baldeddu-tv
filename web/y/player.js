@@ -19,7 +19,7 @@ import { dashSource, installDashCapabilities, needsCodecRetry } from "./dash-cap
 import { SPEEDS, startRate, isPick, caughtUpToLive } from "./speed.js";
 import { thumbSlot } from "./dearrow.js";
 import { recordStat, statsEnabled, timingsEnabled } from "./stats-events.js";
-import { PlaybackMetrics, playbackMethod, observeDash } from "./playback-metrics.js";
+import { PlaybackMetrics, playbackMethod, observeDash, startupDiagnostic, diagnosticLabel } from "./playback-metrics.js";
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const START_LIMIT_MS = 15000;
@@ -247,7 +247,7 @@ export class Player {
     this.sp = new shaka.Player();
     await this.sp.attach(this.video);
     observeDash(this.sp.getNetworkingEngine(), shaka.net.NetworkingEngine,
-      () => this.attempt?.timer && timingsEnabled() ? this.attempt : null);
+      () => this.attempt?.timer ? this.attempt : null);
     const makeCriteria = this.sp.getConfiguration().adaptationSetCriteriaFactory;
     this.sp.configure({
       // A manifest-wide codec filter removes dubs and descriptions available
@@ -293,21 +293,31 @@ export class Player {
     this.metrics.reset();
   }
 
+  metadataFailure(format, since, err) {
+    const detail = startupDiagnostic({ phase: "metadata" }, err);
+    const timeout = err.name === "TimeoutError" || detail.http === 504;
+    this.metrics.failure(format, "unknown", since, timeout, detail);
+    return diagnosticLabel({ ...detail, timeout }, LANG);
+  }
+
   startupError(attempt, err) {
     if (!attempt || this.attempt !== attempt) return;
-    const timeout = err?.name === "TimeoutError" || err?.code === 1003 || err?.data?.[1] === 504;
+    const detail = startupDiagnostic(attempt, err);
+    const timeout = err?.name === "TimeoutError" || err?.code === 1003 || detail.http === 504;
     if (attempt.measure && statsEnabled()) {
-      this.metrics.failure(attempt.format, attempt.method, attempt.since, timeout);
+      this.metrics.failure(attempt.format, attempt.method, attempt.since, timeout, detail);
     }
     this.stop();
     this.setBuffering(false);
-    this.showErr($t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요."), $t("다시 시도"), attempt.retry);
+    this.showErr($t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요."), $t("다시 시도"), attempt.retry,
+      diagnosticLabel({ ...detail, timeout }, LANG));
   }
 
   async load(info, { start = 0, autoplay = true, preloads = null, requestedAt = performance.now(), metadataMs, retry } = {}) {
     this.cancelStartup();
     const format = (preloads || this.mode === "shorts") ? "shorts" : info.liveNow ? "live" : "video";
     const attempt = this.attempt = {
+      phase: "setup",
       timings: autoplay && timingsEnabled() ? { metadata: metadataMs } : null,
       since: requestedAt, format, method: "unknown", loading: true, measure: autoplay && statsEnabled(),
       retry: retry || (() => this.on.reload?.(info.videoId, start)),
@@ -379,6 +389,7 @@ export class Player {
     this.sb = this.pickStoryboard(info.storyboards);
     this.drawSegs();
     r.classList.add("buffering");
+    if (native) attempt.phase = "native";
     if (native && !(await this.loadNative(info, start, attempt))) {
       if (this.attempt !== attempt) return;
       // the server could not make HLS for this video (or the kept file won't play here): Shaka plays it
@@ -403,6 +414,7 @@ export class Player {
       const src = this.live ? info.hlsUrl.replace(/^https?:\/\/[^/]+/, "") : dashSource(info.videoId, info, this.capHeight());
       if (!this.live) attempt.dashPath = standard;
       const prepared = !this.live && preloads?.take(info.videoId, this.sp, this.capHeight());
+      attempt.phase = prepared ? "preload" : "manifest";
       try {
         if (prepared) {
           const { abr, streaming, abrFactory, preferredAudioLanguage } = this.sp.getConfiguration();
@@ -420,6 +432,7 @@ export class Player {
             if (this.attempt !== attempt) return;
             preloads.outcome?.(false);
             if (err?.data?.[1] === 401) throw err;
+            attempt.phase = "manifest";
             await this.sp.load(needsCodecRetry(err) ? standard : src, 0);
           } finally {
             clearTimeout(handoff);
@@ -438,12 +451,15 @@ export class Player {
           // Shaka may reject a combination even when MSE accepts its MIME type.
           await this.sp.load(standard, start || 0);
         } else if ([404, 405].includes(e?.data?.[1])) {
+          attempt.phase = "manifest";
+          delete attempt.cacheAge;
           await this.sp.load(`/api/manifest/dash/id/${info.videoId}?local=true`, start || 0, "application/dash+xml");
         } else throw e;
       }
     }
     if (this.attempt !== attempt) return;
     // A player adjustment lasts only until another load.
+    attempt.phase = "tracks";
     this.rate = startRate(settings.speed);
     this.rateLoading = false;
     this.video.defaultPlaybackRate = this.video.playbackRate = this.rate;
@@ -464,9 +480,10 @@ export class Player {
     }
     if (this.attempt !== attempt) return;
     attempt.loading = false;
+    attempt.phase = "play";
     if (autoplay) {
       if (attempt.measure && statsEnabled()) {
-        this.metrics.arm(attempt.format, attempt.method, attempt.since, attempt.timings);
+        this.metrics.arm(attempt.format, attempt.method, attempt.since, attempt.timings, attempt.cacheAge);
       }
       this.play();
     }
@@ -1607,9 +1624,9 @@ export class Player {
     if (d.severity === 1) return;   // recoverable errors are handled by Shaka itself
     this.showErr(`${$t("재생 중 문제가 생겼어요 (오류 {0})", d.code || "?")}`, $t("다시 시도"), () => this.on.reload?.(this.info?.videoId, this.video.currentTime));
   }
-  showErr(msg, btn, fn) {
+  showErr(msg, btn, fn, detail = "") {
     const e = this.q(".ytp-err");
-    e.innerHTML = `<div>${icon("info")}<p>${esc(msg)}</p>${btn ? `<button>${esc(btn)}</button>` : ""}</div>`;
+    e.innerHTML = `<div>${icon("info")}<p>${esc(msg)}${detail ? `<br><small>${esc(detail)}</small>` : ""}</p>${btn ? `<button>${esc(btn)}</button>` : ""}</div>`;
     e.classList.add("show");
     this.root.classList.remove("buffering");
     if (btn) e.querySelector("button").onclick = (ev) => { ev.stopPropagation(); this.hideErr(); fn(); };

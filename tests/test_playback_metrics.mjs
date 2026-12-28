@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PlaybackMetrics, playbackMethod, observeDash } from "../web/y/playback-metrics.js";
+import { PlaybackMetrics, playbackMethod, observeDash, startupDiagnostic } from "../web/y/playback-metrics.js";
 import { ShortPreloads } from "../web/y/shorts-preload.js";
 
 test("DASH timings use current foreground responses, not preloads, initialization or audio", t => {
@@ -34,6 +34,56 @@ test("DASH timings use current foreground responses, not preloads, initializatio
   attempt = active;
   send(1, { ...ctx });
   assert.deepEqual(active.timings, { manifest: 10, segment: 10 });
+});
+
+test("DASH cache age belongs to the final foreground manifest, even without timing consent", t => {
+  const active = { dashPath: "/api/p/dash/demo.mpd" };
+  globalThis.location = { href: "https://example.test/" };
+  t.after(() => { delete globalThis.location; });
+  let request, response;
+  observeDash({
+    registerRequestFilter(fn) { request = fn; },
+    registerResponseFilter(fn) { response = fn; },
+  }, { RequestType: { MANIFEST: 0 } }, () => active);
+  const start = ctx => request(0, { uris: [active.dashPath] }, ctx);
+  const end = (ctx, value) => response(0, { headers: { "x-video-cache-age": value } }, ctx);
+  const first = {}, second = {}, preload = { isPreload: true };
+  start(first);
+  start(second);
+  end(second, "4915");
+  end(first, "2");
+  start(preload);
+  end(preload, "0");
+  assert.equal(active.cacheAge, 4915);
+  assert.equal(active.phase, "tracks");
+  for (const [value, expected] of [["0", 0], ["miss", "miss"], ["7200", undefined], ["url", undefined], [undefined, undefined]]) {
+    const ctx = {};
+    start(ctx);
+    assert.equal(active.cacheAge, undefined);
+    end(ctx, value);
+    assert.equal(active.cacheAge, expected);
+  }
+});
+
+test("signed addresses and bodies never enter diagnostics, and Shaka status stays separate", () => {
+  const attempt = { phase: "play", cacheAge: 4915 };
+  const url = "https://example.test/companion/videoplayback?private=secret";
+  assert.deepEqual(startupDiagnostic(attempt, { code: 1001, data: [url, 403, "secret"] }),
+    { phase: "segment", cacheAge: 4915, shaka: 1001, http: 403 });
+  assert.deepEqual(startupDiagnostic(attempt, { code: 3016, data: ["private", 504] }),
+    { phase: "play", cacheAge: 4915, shaka: 3016 });
+  assert.deepEqual(startupDiagnostic({ phase: "manifest" }, { code: 1001, data: [url, 530, "error code: 1033\nsecret"] }),
+    { phase: "segment", shaka: 1001, http: 530, edge: 1033 });
+});
+
+test("only successful starts carry the selected cache age, never subsequent stalls", () => {
+  const video = new EventTarget(), events = [];
+  const metrics = new PlaybackMetrics(video, e => events.push(e), () => 10);
+  metrics.arm("video", "direct", 0, null, 0);
+  metrics.playing();
+  metrics.wait = 5;
+  metrics.playing();
+  assert.deepEqual(events.map(e => e.diagnostic), [{ cacheAge: 0 }, undefined]);
 });
 
 test("only one set of timings after playing and first frame, in either order", () => {

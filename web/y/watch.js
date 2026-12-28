@@ -198,8 +198,8 @@ player.on.reload = async (id, t) => {
     if (W.id === id && previous === player.attempt) await player.load(info, { start: t, requestedAt, metadataMs: performance.now() - requestedAt });
   } catch (e) {
     if (W.id !== id || previous !== player.attempt) return;
-    player.metrics.failure(player.mode === "shorts" ? "shorts" : "video", "unknown", requestedAt, e.name === "TimeoutError");
-    player.showErr(e.message, $t("다시 시도"), () => player.on.reload(id, t));
+    const detail = player.metadataFailure(player.mode === "shorts" ? "shorts" : "video", requestedAt, e);
+    player.showErr(e.message, $t("다시 시도"), () => player.on.reload(id, t), detail);
   }
 };
 player.on.keys = () => keysDialog();
@@ -373,7 +373,7 @@ export async function watch(page, m, alive) {
       // not started yet (upcoming live / premiere): Invidious says "This live event will begin in 7 hours."
       const up = /(?:begin|premieres?) in (\d+) (minute|hour|day)/i.exec(e.message || "");
       const soon = /begin in a few moments/i.test(e.message || "");
-      if (!up && !soon) player.metrics.failure("video", "unknown", requestedAt, e.name === "TimeoutError");
+      const detail = up || soon ? "" : player.metadataFailure("video", requestedAt, e);
       const msg = up ? $t("예정된 라이브 방송이에요. {0} 시작해요", new Intl.RelativeTimeFormat(LOCALE).format(+up[1], up[2].toLowerCase()))
         : soon ? $t("곧 시작하는 라이브 방송이에요")
         : e.status === 500 || e.status === 502 ? $t("영상을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.") : e.message;
@@ -399,7 +399,7 @@ export async function watch(page, m, alive) {
         player.showErr(msg, $t("YouTube에서 보기"), () => window.open(`https://www.youtube.com/watch?v=${id}`, "_blank", "noopener"));
         return;
       }
-      player.showErr(msg, $t("다시 시도"), () => navigate(location.pathname + location.search, { replace: true }));
+      player.showErr(msg, $t("다시 시도"), () => navigate(location.pathname + location.search, { replace: true }), detail);
       return;
     }
     if (!alive()) return;
@@ -1446,8 +1446,8 @@ export async function shorts(page, m, alive) {
     } catch (e) {
       if (!alive() || seq !== loadSeq) return;
       player.stop();
-      player.metrics.failure("shorts", "unknown", requestedAt, e.name === "TimeoutError");
-      player.showErr(e.message, $t("다시 시도"), retry);
+      const detail = player.metadataFailure("shorts", requestedAt, e);
+      player.showErr(e.message, $t("다시 시도"), retry, detail);
       return;
     }
     if (!alive() || seq !== loadSeq) return;

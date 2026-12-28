@@ -110,9 +110,14 @@ test("consent, bounded retry, incognito transition and stale tabs", async () => 
   await flushStats();
   assert.deepEqual(JSON.parse(sent.at(-1)).events, [stall]);
   setStatsConsent("alice", true, { ...snapshot, androidPerformance: true, startupFailures: true });
-  assert.equal(recordStat(failure), true);
+  const diagnosed = { ...failure, diagnostic: { phase: "manifest", http: 504, shaka: 1001 } };
+  assert.equal(recordStat(diagnosed), true);
   await flushStats();
   assert.deepEqual(JSON.parse(sent.at(-1)).events, [failure]);
+  setStatsConsent("alice", true, { ...snapshot, startupFailures: true, startupDiagnostics: true });
+  assert.equal(recordStat(diagnosed), true);
+  await flushStats();
+  assert.deepEqual(JSON.parse(sent.at(-1)).events, [diagnosed]);
   const phases = { kind: "performance", format: "video", event: "timings", method: "direct", timings: { metadata: 99 } };
   assert.equal(recordStat(phases), false);
   setStatsConsent("alice", true, { ...snapshot, startupTimings: true });

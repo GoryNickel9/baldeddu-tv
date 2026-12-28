@@ -1091,8 +1091,9 @@ class H(BaseHTTPRequestHandler):
         if not m:
             return self.send(404, {"error": "not found"})
         t0 = time.time()
+        diagnostics = {}
         try:
-            text = dash_mpd(m.group(1), ready_itag=self.qs().get("ready"))
+            text = dash_mpd(m.group(1), ready_itag=self.qs().get("ready"), diagnostics=diagnostics)
         except Exception as ex:
             log("dash", "%s FAIL %s" % (m.group(1), repr(ex)[:120]), t0)
             return self.send(504 if isinstance(ex, TimeoutError) else 502,
@@ -1100,6 +1101,8 @@ class H(BaseHTTPRequestHandler):
         b = text.encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/dash+xml")
+        if "cacheAge" in diagnostics:
+            self.send_header("X-Video-Cache-Age", str(diagnostics["cacheAge"]))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
