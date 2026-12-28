@@ -20,25 +20,30 @@ def _mix_read(d):
     return {k: weights[k] for k in HOME_MIX_DEFAULT} if _mix_valid(weights) else dict(HOME_MIX_DEFAULT)
 
 
-def _mix_filter(lib, libv, pools):
-    # Filter before allocation. A real resume point beats library history without
-    # a duration. Keep the existing stricter server rule at 90% of a known length.
+def _mix_filter(lib, libv, pools, *, shorts=False):
+    # Resume positions control the Continue row, never membership in history.
+    # Keep the 90% cutoff for legacy video positions without metadata.
+    # Shorts retain their own rule: a partial position overrides history.
     pos = lib.get("pos", {})
     ids = {v["id"] for pool in pools for v in pool if v}
 
+    seen = {v.get("id") for v in lib.get("hist", []) if isinstance(v, dict)}
     check = []
     for vid in ids - libv["skip"]:
         p = pos.get(vid)
         if (isinstance(p, list) and len(p) >= 2 and all(type(x) in (int, float) for x in p[:2]) and p[1] > 0):
-            if p[0] / p[1] >= 0.93:
+            if p[0] / p[1] >= (0.93 if shorts else 0.90):
                 libv["skip"].add(vid)
+                continue
+            if shorts:
+                continue
+        if vid in seen:
+            libv["skip"].add(vid)
         else:
             check.append(vid)
-    seen = {v.get("id") for v in lib.get("hist", []) if isinstance(v, dict)}
     with yt_lock:
         for i in range(0, len(check), 400):
-            seen.update(_takeout_index(check=check[i:i+400]))
-    libv["skip"].update(seen.intersection(check))
+            libv["skip"].update(_takeout_index(check=check[i:i+400]))
 
 
 def _mix_rank(d, libv, ranked, order, n, fresh, rnd, affinity):

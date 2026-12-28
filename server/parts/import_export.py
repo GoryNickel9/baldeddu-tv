@@ -473,7 +473,8 @@ def ytlib_import(b):
                 by_id[vid] = entry
         if by_id:
             d["hist"] = sorted(d["hist"] + list(by_id.values()),
-                               key=lambda h: -(h.get("at") or 0))[:HIST_MAX]
+                               key=lambda h: -(h.get("at") or 0))
+            _yt_trim_history(d)
             n["hist"] = len(by_id)
         for lst in ("wl", "likes"):
             ids = {x["id"] for x in d[lst]}

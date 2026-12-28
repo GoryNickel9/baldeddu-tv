@@ -182,9 +182,33 @@ def _yt_merge_meta(old, meta, vid, now):
     return h
 
 
+def _yt_trim_history(d):
+    # Keep only IDs beyond the metadata window. The existing per-account
+    # archive also implements individual unmark and explicit history reset.
+    if len(d["hist"]) > HIST_MAX:
+        _takeout_index(add=[h["id"] for h in d["hist"][HIST_MAX:] if _yt_kind(h) == "long"])
+        del d["hist"][HIST_MAX:]
+
+
+def _archive_completed_positions(d, ids):
+    """Keep legacy completions even if their last seek point is replaced or cleared."""
+    completed = set()
+    for vid in ids:
+        p = d["pos"].get(vid)
+        if (isinstance(p, list) and len(p) >= 2 and all(type(x) in (int, float) for x in p[:2])
+                and p[1] > 0 and p[0] >= 0.9 * p[1]):
+            completed.add(vid)
+    if completed:
+        completed.difference_update(h["id"] for h in d["hist"])
+        if completed:
+            _takeout_index(add=completed)
+
+
 def _yt_trim_pos(d):
     if len(d["pos"]) > 5000:
-        for k in sorted(d["pos"], key=lambda k: d["pos"][k][2])[:len(d["pos"]) - 5000]:
+        oldest = sorted(d["pos"], key=lambda k: d["pos"][k][2])[:len(d["pos"]) - 5000]
+        _archive_completed_positions(d, oldest)
+        for k in oldest:
             del d["pos"][k]
 
 
@@ -237,6 +261,8 @@ def ytlib_post(path, b):
             if not re.fullmatch(r"[\w-]{11}", vid):
                 return 400, {"error": "bad id"}
             t, ln = int(b.get("t") or 0), int(b.get("len") or 0)
+            if not b.get("meta") and (ln <= 0 or t < 0.9 * ln):
+                _archive_completed_positions(d, [vid])
             d["pos"][vid] = [t, ln, now]
             _yt_trim_pos(d)
             raw_meta = b.get("meta")
@@ -245,7 +271,10 @@ def ytlib_post(path, b):
             if meta or old:
                 h = _yt_merge_meta(old, meta, vid, now)
                 d["hist"] = [h] + [x for x in d["hist"] if x["id"] != vid]
-                d["hist"] = d["hist"][:HIST_MAX]
+                _yt_trim_history(d)
+            elif ln > 0 and t >= 0.9 * ln:
+                # Older clients can send a completed position without metadata.
+                _takeout_index(add=[vid])
         elif path.endswith("/yt/sub"):
             cid = str(b.get("id", ""))
             if not re.fullmatch(r"UC[\w-]{22}", cid):
@@ -358,11 +387,13 @@ def ytlib_post(path, b):
             res["hidden"] = len(d["hidden"])      # only the count: the list can be 5,000 long
         elif path.endswith("/yt/pos/del"):          # resume points only (Home's "Resume playback"): the history stays
             if b.get("all"):
+                _archive_completed_positions(d, d["pos"])
                 d["pos"] = {}
             else:
                 ids = b.get("ids")
                 if not isinstance(ids, list):
                     return 400, {"error": "bad ids"}
+                _archive_completed_positions(d, map(str, ids))
                 for vid in ids:
                     d["pos"].pop(str(vid), None)
         elif path.endswith("/yt/watched"):
@@ -389,7 +420,8 @@ def ytlib_post(path, b):
                 h = _yt_merge_meta(old_hist, base_meta, vid, now)
                 if ln > 0 and not h.get("len"):
                     h["len"] = ln
-                d["hist"] = ([h] + [x for x in d["hist"] if x["id"] != vid])[:HIST_MAX]
+                d["hist"] = [h] + [x for x in d["hist"] if x["id"] != vid]
+                _yt_trim_history(d)
                 res.update(watched=True, pos=[pos_len, pos_len])
             else:
                 _yt_del_hist(d, vid)

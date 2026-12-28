@@ -9,7 +9,7 @@ import { $t, $tMsg, fmtShort, LANG, LOCALE } from "./i18n.js";
 import { acceptsVideo, channelLists, recentSubscriptions } from "./content-options.js";
 import { playlistSync } from "./playlist-edit.js";
 import { videoSeconds } from "./playlist-duration.js";
-import { isVideoWatched, progressFraction, createPosStore } from "./watched.js";
+import { excludedFromRecommendations, isVideoWatched, progressFraction, createPosStore } from "./watched.js";
 import { canContinueOnHome } from "./home-layout.js";
 
 export const player = new Player();
@@ -365,7 +365,8 @@ function paintCardProgress(c) {
   if (!id) return;
   const p = posStore.get(id);
   const watched = isVideoWatched(p, c.dataset.inHistory === "1");
-  if (watched && c.closest("[data-home-unseen], .w-related, .sr-sugg")) {
+  if (c.closest("[data-home-unseen], .w-related, .sr-sugg") &&
+      excludedFromRecommendations(p, c.dataset.inHistory === "1", !!c.closest(".shorts-shelf"))) {
     const row = c.closest(".shorts-shelf,.topic-shelf");
     c.remove();
     if (row && !row.querySelector(".card")) row.remove();
@@ -441,8 +442,8 @@ export async function refreshRecommendations() {
   for (const c of cards) {
     if (!c.isConnected) continue;
     const id = c.dataset.vid;
-    if (history.has(id)) c.dataset.inHistory = "1";
-    if (isWatched(id, history.has(id)) && c.closest(".w-related")) watchedListener?.(id, true);
+    c.dataset.inHistory = history.has(id) ? "1" : "0";
+    if (excludedFromRecommendations(getPos(id), history.has(id)) && c.closest(".w-related")) watchedListener?.(id, true);
     paintCardProgress(c);
   }
   for (const c of resume) {

@@ -15,7 +15,7 @@ import java.nio.file.Files
 
 class WatchedTest {
     @Test
-    fun relatedSkipsHistoryAndCompletedButKeepsPartialAndLive() {
+    fun relatedSkipsHistoryEvenWithAResumePointButKeepsLive() {
         val done = Video("aaaaaaaaaaa", "Done")
         val past = Video("bbbbbbbbbbb", "Imported")
         val partial = Video("ccccccccccc", "Partial")
@@ -25,8 +25,8 @@ class WatchedTest {
         val live = done.copy(id = "eeeeeeeeeee", live = true)
         assertFalse(Watched.showRelated(lib, done.copy(live = true), current.id))
         val items = listOf(current, done, past, live, partial)
-        assertEquals(listOf(live, partial), items.filter { Watched.showRelated(lib, it, current.id) })
-        assertEquals(partial, Watched.nextRelated(lib, items, current.id))
+        assertEquals(listOf(live), items.filter { Watched.showRelated(lib, it, current.id) })
+        assertNull(Watched.nextRelated(lib, items, current.id))
         val marked = Watched.applyWatched(lib, partial, true, 10L)
         assertNull(Watched.nextRelated(marked, items, current.id))
         assertEquals(partial, Watched.nextRelated(Watched.applyWatched(marked, partial, false, 11L), items, current.id))

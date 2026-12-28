@@ -198,18 +198,23 @@ private fun HomeUploads(app: AppState, choice: HomeChoice) {
 @Composable
 private fun RecommendedHome(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
+    val rotation = remember(settings.server, settings.recAccount, settings.profile, app.homeChoice) { HomeRotation() }
+    val allow = homeVisibility(app, HomeCache.items)
     val scope = rememberQuietScope()
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    suspend fun load(more: Boolean) {
+    suspend fun load(more: Boolean, previous: List<Video> = emptyList()) {
         if (loading) return
         loading = true; error = null
         val person = app.store.people.value.current
         try {
             val skip = if (more) HomeCache.items.map { it.id }.toSet() else emptySet()
             val got = if (app.discover) app.rec.discover(40, skip)
-                else if (app.newToYou) newToYou(app, skip)
-                else app.homeRecommendations(40, skip)
+                else rotation.load(previous, 40, more) { reserve ->
+                    val batch = if (app.newToYou) newToYou(app, skip, reserve)
+                    else app.homeRecommendations(120, skip, reserve)
+                    batch.filter { it.short || allow(it) }
+                }
             currentCoroutineContext().ensureActive()
             if (app.store.people.value.current != person) return
             if (!more) HomeCache.items.clear()
@@ -234,10 +239,13 @@ private fun RecommendedHome(app: AppState) {
         if (HomeCache.items.isEmpty() || Sys.nowMs() - HomeCache.at > 30 * 60_000) load(false)
     }
     // the chip already chosen, tapped again, brings a fresh feed (as does the refresh at the end)
-    HomeCtl.fresh = { app.rec.clearCache(); scope.launch { load(false) }; Unit }
-    HomeCtl.changed = { HomeCache.items.clear(); app.rec.clearCache(); scope.launch { load(false) } }
-    val allow = homeVisibility(app, HomeCache.items)
     val visible = HomeCache.items.filter { it !is Video || allow(it) }
+    suspend fun refreshFeed() {
+        app.rec.clearCache()
+        load(false, visible.filterIsInstance<Video>())
+    }
+    HomeCtl.fresh = { scope.launch { refreshFeed() }; Unit }
+    HomeCtl.changed = { HomeCache.items.clear(); app.rec.clearCache(); scope.launch { load(false) } }
     when {
         visible.isEmpty() && loading -> Skeleton()
         visible.isEmpty() && error != null -> Problem(error!!) { scope.launch { load(false) } }
@@ -246,7 +254,7 @@ private fun RecommendedHome(app: AppState) {
             visible, app, loading = loading,
             onEnd = { load(true) },
             hero = LocalLook.current == 1 && !app.discover,
-            refresh = { app.rec.clearCache(); load(false) },
+            refresh = { refreshFeed() },
             header = {
                 // the chips (All, Discover, the region...) are in the one row of tabs above the page
                 if (app.discover) Text(tr("Videos from topics you don't usually watch. Your likes aren't used here."),
@@ -271,26 +279,11 @@ private fun RecommendedHome(app: AppState) {
 
 fun profileLabel(name: String) = name.ifEmpty { tr("Main") }
 
-/**
- * The home feed without subscribed channels and without anything watched: a few rounds of it,
- * since a feed built on your taste is mostly those, until there are enough (or nothing new comes).
- */
-internal suspend fun newToYou(app: AppState, skip: Set<String>): List<Video> {
+/** HomeRotation requests a single expansion if too few unsubscribed channels remain. */
+internal suspend fun newToYou(app: AppState, skip: Set<String>, reserve: Int): List<Video> {
     val lib = app.store.lib.value
     val seen = HashSet<String>(skip).apply { lib.hist.forEach { add(it.id) }; addAll(lib.pos.keys) }
-    val out = ArrayList<Video>()
-    repeat(4) {
-        val got = app.homeRecommendations(40, seen)
-        if (got.isEmpty()) return out
-        for (v in got) {
-            if (!seen.add(v.id)) continue
-            if (v.channelId.isNotEmpty() && v.channelId in lib.subs) continue
-            if (app.store.isWatched(v.id)) continue
-            out.add(v)
-        }
-        if (out.size >= 24) return out
-    }
-    return out
+    return app.homeRecommendations(120, seen, reserve).filter { it.channelId !in lib.subs }
 }
 
 /** Imports a profile file; shows what it was added as, or returns null (nothing said) when it isn't one. */

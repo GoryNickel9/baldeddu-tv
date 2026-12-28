@@ -128,7 +128,7 @@ def _home_queries(d, rnd):
         yield groups.pop(i)[0]
 
 
-def home_candidates(d, libv, feed, region, hl, rel=True, trend=True, rnd=None):
+def home_candidates(d, libv, feed, region, hl, rel=True, trend=True, rnd=None, reserve=0):
     """Candidate pools: subscriptions' uploads, what YouTube relates to the last videos watched, channels you like
     that you don't subscribe to, a few of your words, what's popular. Only the first doesn't need the network."""
     import random
@@ -142,8 +142,22 @@ def home_candidates(d, libv, feed, region, hl, rel=True, trend=True, rnd=None):
         jobs.append((f"hkw:{region}:{q}", 1800, "kw", lambda q=q: _home_search(q, hl, region)))
     if trend:
         jobs.append((f"htr:{region}:{hl}", 1800, "trend", lambda: _home_trend(hl, region)))
-    chans = [c for c, s in sorted(d.get("query_ch", d["ch"]).items(), key=lambda kv: -kv[1])
-             if s > 1 and c not in libv["subs"] and c not in libv["blocked"]][:4]
+    eligible = [c for c, s in sorted(d.get("query_ch", d["ch"]).items(), key=lambda kv: -kv[1])
+                if s > 1 and c not in libv["subs"] and c not in libv["blocked"]]
+    chans = eligible[:4]
+    if reserve:
+        # A depleted client can ask for ONE bounded expansion, using the
+        # existing caches, timeout and worker pool, never arbitrary client IDs.
+        extra = eligible[4:12]
+        if extra:
+            offset = 2 * (reserve - 1) % len(extra)
+            chans = chans + (extra[offset:] + extra[:offset])[:2]
+        if rel:
+            seeds = libv.get("older", [])
+            if seeds:
+                offset = 2 * (reserve - 1) % len(seeds)
+                for vid in (seeds[offset:] + seeds[:offset])[:2]:
+                    jobs.append(("hrel:" + vid, 1800, "rel", lambda vid=vid: _home_rel(vid, hl, region)))
     for cid in chans:                                # last: a feed can take seconds, the engine's cache doesn't
         jobs.append(("hch:" + cid, 3600, "chan", lambda cid=cid: _home_chan(cid)))
     futs = []                                        # (job, what the pool had before)
@@ -312,7 +326,16 @@ def home_next(qs):
     try:
         feed = ytlib_query("/yt/feed", {})["items"]          # here: the request's own account (_req is per thread)
         libv = dict(_home_view(lib, state["seen"]), tired=tired)
-        pools = home_candidates(d, libv, feed, region, hl, qs.get("rel") != "0", qs.get("trend") != "0")
+        reserve = qs.get("reserve", "")
+        reserve = int(reserve) if reserve in ("1", "2", "3", "4") else 0
+        if reserve:
+            known = _yt_known_shorts(state["seen"])
+            libv["older"] = [h["id"] for h in lib.get("hist", [])[:40]
+                             if isinstance(h, dict) and isinstance(h.get("id"), str) and VID_RE.fullmatch(h["id"])
+                             and _yt_kind(h, known) == "long" and h["id"] not in libv["recent"]
+                             and h.get("authorId") not in libv["blocked"]][:8]
+        pools = home_candidates(d, libv, feed, region, hl, qs.get("rel") != "0", qs.get("trend") != "0",
+                                reserve=reserve)
         _mix_filter(lib, libv, pools)
         if mix:
             libv["mix"] = mix

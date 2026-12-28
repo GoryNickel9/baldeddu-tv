@@ -76,7 +76,7 @@ class MixTests(unittest.TestCase):
         self.lib["pos"][ids[1]] = [30, 240]
         items[6]["live"] = True
         s._mix_filter(self.lib, view, [items])
-        self.assertEqual(view["skip"], {ids[0], ids[2]})  # live replays count, partial resumes do not
+        self.assertEqual(view["skip"], set(ids))  # A replay cannot undo Takeout.
 
     def test_resume_and_history(self):
         s = self.s
@@ -86,8 +86,8 @@ class MixTests(unittest.TestCase):
         self.lib["pos"][items[2]["id"]] = [30, 100]
         self.lib["hist"] = [items[i] for i in (0, 1, 2, 3, 6)]
         s._mix_filter(self.lib, view, [items])
-        self.assertEqual(view["skip"], {items[i]["id"] for i in (0, 1, 3, 6)})
-        self.assertNotIn(items[2]["id"], view["skip"])
+        self.assertEqual(view["skip"], {items[i]["id"] for i in (0, 1, 2, 3, 6)})
+        self.assertEqual(self.lib["pos"][items[2]["id"]], [30, 100])
         self.assertNotIn(items[5]["id"], view["skip"])
         view["blocked"].add(items[4]["authorId"])
         out = self.rank(view, items)

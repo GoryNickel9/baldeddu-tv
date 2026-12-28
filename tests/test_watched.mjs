@@ -42,11 +42,14 @@ import { libGet, libQuery, libPost, libAll, libMerge } from "../web/y/locallib.j
   const pos = { complete: [94, 100], partial: [50, 100], boundary: [93, 100], unknown: [0, 0] };
   const items = ["complete", "new", "imported", "partial", "boundary", "unknown"].map((id) => ({ id }));
   items.push({ live: true, id: "live" }, { upcoming: true, id: "next" }, { pl: {} });
-  assert.deepEqual(unseenHomeItems(items, history, (id) => pos[id]), [items[1], items[3], items[8]]);
+  assert.deepEqual(unseenHomeItems(items, history, (id) => pos[id]), [items[1], items[8]]);
+  assert.deepEqual(unseenHomeItems([{id:"partial", short:true}], history, id => pos[id]), [{id:"partial", short:true}]);
+  assert.deepEqual(unseenHomeItems([{id:"partial"}], history, id => pos[id], true), [{id:"partial"}]);
+  assert.deepEqual(unseenHomeItems([{id:"done"}], new Set(), () => [90,100]), []);
   assert.equal(items.length, 9);
   const visible = unseenHomeItems(items, history, (id) => pos[id]).filter((v) => v.id);
   const session = new Set(["boundary"]);
-  assert.equal(nextRelated(visible, "new", session, () => false).id, "partial");
+  assert.equal(nextRelated(visible, "new", session, () => false), undefined);
   // A manual mark after rendering must not fall back to the first suggestion.
   assert.equal(nextRelated(visible, "new", session, (id) => id === "partial"), undefined);
 }

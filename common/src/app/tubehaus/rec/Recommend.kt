@@ -756,12 +756,9 @@ class Recommender(private val store: Store, private val feed: Feed) {
             if (v.id in hiddenV || v.channelId in hiddenC) continue
             var lower = 0.0
             if (!shorts) {
-                // already watched most of it
+                // Replays still belong to history. Partial videos have a separate resume row.
                 val p = lib.pos[v.id]
-                if (p != null && (p.getOrNull(1) ?: 0) > 0 && p[0] > (p[1] * 0.8)) continue
-                if (v.id in hist && p == null) continue
-                // opened and left early: a little lower, it can come back
-                if (p != null && (p.getOrNull(1) ?: 0) > 0 && p[0] > p[1] * 0.15) lower += 0.2
+                if (v.id in hist || Watched.excludesPosition(p)) continue
                 val n = impressions[v.id] ?: 0
                 if (n >= 5) continue
                 lower += when { n >= 3 -> 0.8; n >= 1 -> 0.3; else -> 0.0 }

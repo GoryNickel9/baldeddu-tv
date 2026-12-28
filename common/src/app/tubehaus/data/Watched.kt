@@ -34,8 +34,18 @@ object Watched {
         for ((id, p) in lib.pos) if (isWatchedPos(p)) add(id)
     }
 
+    /** A replay changes the seek point, never the history filter. Keep badges separate. */
+    fun excludesPosition(pos: List<Long>?): Boolean =
+        pos != null && pos.size >= 2 && pos[1] > 0 && pos[0].toDouble() / pos[1] >= 0.90
+
+    fun excludedVideos(lib: Library): Set<String> = buildSet {
+        lib.hist.forEach { add(it.id) }
+        for ((id, p) in lib.pos) if (excludesPosition(p)) add(id)
+    }
+
     fun showRelated(lib: Library, video: Video, currentId: String?): Boolean =
-        video.id != currentId && !isWatched(lib, video.id)
+        video.id != currentId && if (video.short) !isWatched(lib, video.id)
+        else !excludesPosition(lib.pos[video.id]) && lib.hist.none { it.id == video.id }
 
     fun nextRelated(lib: Library, items: List<app.tubehaus.engine.Item>, currentId: String?): Video? =
         items.asSequence().filterIsInstance<Video>().firstOrNull {

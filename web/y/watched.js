@@ -44,9 +44,15 @@ export function isVideoWatched(pos, inHist = false) {
   return !!inHist;
 }
 
-// Only recommendations are filtered. A resume point beats a history-only import.
-export function unseenHomeItems(items, history, getPos) {
-  return items.filter((v) => v.pl || !isVideoWatched(getPos(v.id), history.has(v.id)));
+// History is independent of the current seek point. Partial plays can still resume
+// in Continue. The 93% badge and Shorts keep their own semantics.
+export function excludedFromRecommendations(pos, inHist, short = false) {
+  if (short) return isVideoWatched(pos, inHist);
+  return inHist || (Array.isArray(pos) && +pos[1] > 0 && +pos[0] / +pos[1] >= 0.9);
+}
+
+export function unseenHomeItems(items, history, getPos, shorts = false) {
+  return items.filter((v) => v.pl || !excludedFromRecommendations(getPos(v.id), history.has(v.id), shorts || v.short));
 }
 
 export function nextRelated(videos, currentId, session, watched) {

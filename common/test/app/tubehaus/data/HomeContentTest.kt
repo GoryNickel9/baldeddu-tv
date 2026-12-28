@@ -226,8 +226,10 @@ class HomeContentTest {
             "aaaaaaaaaaa":[93,100],"bbbbbbbbbbb":[92,100]}""").obj!!
         val seen = setOf(done.id, past.id)
         assertEquals(seen, Watched.completed(lib))
-        assertEquals(seen, serverWatched(all.map { it.id }.toSet(), wire))
-        assertEquals(listOf(part, fresh), all.filter { Watched.showRelated(lib, it, null) })
+        assertEquals(seen + part.id, serverWatched(all.map { it.id }.toSet(), wire))
+        assertEquals(seen, serverWatched(all.map { it.id }.toSet(), wire, emptySet()))
+        assertEquals(seen + part.id, Watched.excludedVideos(lib))
+        assertEquals(listOf(fresh), all.filter { Watched.showRelated(lib, it, null) })
         assertEquals(fresh, Watched.nextRelated(lib, all, part.id))
         val marked = Watched.applyWatched(lib, fresh, true, 10L)
         assertNull(Watched.nextRelated(marked, all, part.id))

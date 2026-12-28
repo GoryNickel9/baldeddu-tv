@@ -251,17 +251,18 @@ fun ItemGrid(
     val own = app.ownList()
     val library = app.store.lib.state.collectAsState().value
     val watched = remember(library) { Watched.completed(library) }
+    val videos = remember(library) { Watched.excludedVideos(library) }
     val fixed = app.current == Screen.Home || app.current == Screen.Recommended || app.current is Screen.Topic
     val tagOnly = app.current == Screen.Subs || app.current is Screen.Channel || app.current is Screen.Search
     val candidates = if (tagOnly || app.current is Screen.Topic) items else emptyList()
-    val accountWatched = accountExclusions(app, candidates, pending = !tagOnly)
+    val accountWatched = accountExclusions(app, candidates, pending = !tagOnly, recommendations = fixed)
     val words = app.store.settings.state.collectAsState().value.blockWords
     val slop = aiSlopSet(app)
     val list = items.distinctBy { it.id }.filter { item ->
         if (own || item !is Video) return@filter true
         val suggested = app.current is Screen.Search && item.section.isNotEmpty()
         item.id !in dismissed && (!(fixed || suggested) || item.id !in accountWatched) && !(suggested && app.store.settings.value.hideRelated) &&
-            (!(fixed || suggested) || item.id !in watched) &&
+            (!(fixed || suggested) || item.id !in (if (item.short) watched else videos)) &&
             !blockedBy(words, item) && item.channelId !in slop
     }
     // TV: the first card takes the remote's focus when the list arrives, so the arrows work at once

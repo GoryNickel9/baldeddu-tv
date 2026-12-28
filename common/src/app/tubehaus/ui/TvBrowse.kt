@@ -233,6 +233,8 @@ internal fun forgetTvHome() { TvHomeCache.rec.clear(); TvHomeCache.topics.clear(
 @Composable
 fun TvHome(app: AppState) {
     val settings by app.store.settings.state.collectAsState()
+    val rotation = remember(settings.server, settings.recAccount, settings.profile) { HomeRotation() }
+    val local = homeVisibility(app)
     val profile = settings.profile
     var askTopics by remember(profile) { mutableStateOf(!settings.homeOff && app.rec.needsTopics()) }
     if (askTopics) { TopicPicker(app) { askTopics = false }; return }
@@ -250,7 +252,10 @@ fun TvHome(app: AppState) {
                 val topics = listOfNotNull("Live", "Gaming").map { k ->
                     async { k to runCatching { YouTube.channel(TOPICS[k]!!, null as String?).items.items.filterIsInstance<Video>() }.getOrDefault(emptyList()) }
                 }
-                val got = if (app.discover) app.rec.discover(48) else app.homeRecommendations(48)
+                val got = if (app.discover) app.rec.discover(48)
+                    else rotation.load(TvHomeCache.rec.filter(local), 48, false) { reserve ->
+                        app.homeRecommendations(120, reserve = reserve).filter { it.short || local(it) }
+                    }
                 if (app.store.people.value.current != person) throw kotlinx.coroutines.CancellationException("another person")
                 TvHomeCache.rec.clear(); TvHomeCache.rec.addAll(got.filter { !(noShorts && it.short) })
                 if (!app.discover) app.saveHomeSnap(got)
@@ -282,7 +287,6 @@ fun TvHome(app: AppState) {
     val cont = listOfNotNull(resumeVideo(app))
     // the parts of Home switched off in Settings → Home page: the TV has the subscriptions' row and the topics'
     val off = settings.homeHidden.toSet()
-    val local = homeVisibility(app)
     val latest = if ("subs" in off) emptyList() else subsFeed.asSequence()
         .filter { !it.short && local(it) && it.channelId in lib.subs }.take(24).toList()
     val candidates = TvHomeCache.rec + latest + TvHomeCache.topics.flatMap { it.second }

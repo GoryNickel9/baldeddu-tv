@@ -585,7 +585,7 @@ def shorts_next(qs):
         _miss_load(d, items)
     if lib:
         skip = set(skip)
-        _mix_filter(lib, {"skip": skip}, [items])
+        _mix_filter(lib, {"skip": skip}, [items], shorts=True)
     return {**({"taxonomy": True} if "_taxonomy" in d else {}),
             **({"personal": True} if "_personal" in d else {}), "items": shorts_rank(d, items, n, skip, blocked=lib.get("blocked", ())),
             "learned": {"channels": len([1 for s in d["ch"].values() if s > 0]), "keywords": len(d["kw"])}}

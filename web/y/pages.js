@@ -17,6 +17,7 @@ import { LOCAL_SORTS, viewLimit, refineSearch, searchSourceSort } from "./search
 import { withTimeout, serverHomeUsable, recRestart } from "./homerec.js";
 import { takeoutPayload } from "./takeout-history.js";
 import { unseenHomeItems } from "./watched.js";
+import { homeRotation, needsReserve, rotateHome } from "./home-rotation.js";
 import { observeHome, mountProfiles, mountPersonal } from "./personal.js";
 import { mountHomeMix } from "./home-mix.js";
 import { watchState } from "./watch.js";
@@ -81,7 +82,7 @@ async function subscriptionFeed(group, channels) {
 }
 
 // Keep only the history matches for the current page. Guests use their local library.
-export function unseenFilter(scope = "home") {
+export function unseenFilter(scope = "home", shorts = false) {
   const history = new Set(PUBLIC ? localLibrary().hist.map((v) => v.id) : []);
   const checked = new Set();
   return async (items) => {
@@ -90,7 +91,7 @@ export function unseenFilter(scope = "home") {
     const ids = [...new Set(items.map((v) => v.id).filter((id) => id && !checked.has(id)))];
     if (!await fetchPositions(ids, history)) return [];
     ids.forEach((id) => checked.add(id));
-    return unseenHomeItems(items, history, getPos);
+    return unseenHomeItems(items, history, getPos, shorts);
   };
 }
 
@@ -130,10 +131,25 @@ export async function home(page, m, alive) {
   } else if (chip === "discover") {
     pool = shuffle(norm(await api(`/api/v1/trending?region=${REGION}`, { ttl: 600000 })));
   }
-  const hadItems = pool.length > 0;
+  let hadItems = pool.length > 0;
   if (!alive()) return;
   if (hadItems) pool = await filter(pool);
   if (!alive()) return;
+  if (chip === "all" || chip === "new") {
+    const rotation = homeRotation(ACCOUNT, incognito.on, chip);
+    const expand = needsReserve(pool, rotation);
+    if (expand) {
+      // One additional request at most, with the same language, source and visibility filters.
+      const extra = await homeMix(rotation.reserve).catch(() => []);
+      if (!alive()) return;
+      const more = chip === "new" ? extra.filter(v => !state.lib.subs[v.authorId]) : extra;
+      hadItems ||= more.length > 0;
+      pool.push(...await filter(more));
+      if (!alive()) return;
+    }
+    pool = rotateHome(pool, rotation);
+    rotation.save(pool, expand);
+  }
   box.innerHTML = "";
   const shelf = $(".shorts-shelf", page);
   if (!PUBLIC) {
@@ -164,7 +180,7 @@ export async function home(page, m, alive) {
       ? empty("subs", $t("구독한 채널이 없어서 보여줄 영상이 아직 없어요. 검색해서 마음에 드는 채널을 구독해 보세요."), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`)
       : empty("info", $t("영상이 없어요"));
   }
-  if (showShorts) later.push(shortsShelf(shelf, filter, alive, placements));
+  if (showShorts) later.push(shortsShelf(shelf, unseenFilter("home", true), alive, placements));
   return { settled: Promise.allSettled(later) };   // for refresh(): the parts that fill in after this
 }
 
@@ -223,12 +239,12 @@ function shuffle(a) {
   return a;
 }
 
-async function homeMix() {
+async function homeMix(reserve = 0) {
   const S = settings, wantRel = S.homeRelated !== false, wantTrend = !S.homeFocused && S.homeTrending !== false;
   // the account's own order from this server, when switched on for it (#267); anything else: the mix below
   if (!PUBLIC && state.lib.rec?.learn && state.lib.rec?.home) {
-    const r = await withTimeout(lib(`home?n=120&region=${REGION}&hl=${LANG}&rel=${wantRel ? 1 : 0}&trend=${wantTrend ? 1 : 0}`,
-      { quiet: true, ttl: 120000 }), 2500);
+    const r = await withTimeout(lib(`home?n=120&region=${REGION}&hl=${LANG}&rel=${wantRel ? 1 : 0}&trend=${wantTrend ? 1 : 0}&reserve=${reserve}`,
+      { quiet: true }), 2500);
     if (serverHomeUsable(r) || (r?.mixActive && Array.isArray(r.items))) {
       let items = remember(r.items.filter(isRegularVideo).map((x) => ({...normVideo({ ...x, authorThumb: state.lib.subs[x.authorId]?.thumb }),recReason:x.recReason,mixSource:homeSource(x)})));
       return items;
@@ -237,7 +253,7 @@ async function homeMix() {
   const trendP = wantTrend ? api(`/api/v1/trending?region=${REGION}`, { ttl: 600000 }).catch(() => []) : Promise.resolve([]);
   const [feed, hist] = await Promise.allSettled([
     lib("feed", { ttl: 120000 }),
-    lib("hist?n=6", { ttl: 30000 }),
+    lib("hist?n=12", { ttl: 30000 }),
   ]);
   const watched = new Set();
   const histItems = hist.status === "fulfilled" ? hist.value.items : [];
@@ -248,7 +264,7 @@ async function homeMix() {
   // items are ready, cap the wait so cold YouTube lookups never block first paint (they still warm the cache)
   const cap = (p, fb) => (hasUnwatched ? Promise.race([p, new Promise((r) => setTimeout(() => r(fb), 250))]) : p);
   const [relRes, trendVal] = await Promise.all([
-    Promise.allSettled(histItems.filter(isRegularVideo).slice(0, wantRel ? 2 : 0).map((h) => cap(api(`/api/v1/videos/${h.id}`, { ttl: 1800000 }), null))),
+    Promise.allSettled(histItems.filter(isRegularVideo).slice(2 * reserve, wantRel ? 2 * reserve + 2 : 0).map((h) => cap(api(`/api/v1/videos/${h.id}`, { ttl: 1800000 }), null))),
     cap(trendP, []),
   ]);
   const rel = relRes.filter((r) => r.status === "fulfilled" && r.value).map((r) => norm(r.value.recommendedVideos || []));
@@ -259,7 +275,7 @@ async function homeMix() {
     // Home, which otherwise looked the same on every visit (Discord: "the home page never updates for guests")
     shuffle(norm(trendVal || [])),
     feedItems.filter((v) => Date.now() / 1000 - v.published >= 7 * 86400),
-  ];  // the final Home filter also respects partial playback
+  ];  // The final Home filter checks full account history, including imported IDs.
   const out = [], seen = new Set();
   let added = true;
   while (added) {

@@ -30,12 +30,14 @@ internal fun <T : Item> limitHomeShorts(items: List<T>, alreadyShown: List<Video
 
 /** A Takeout import can contain more IDs than the 20,000 history entries on the device.
  * Query only IDs in the current selection, using the same account endpoint as the browser. */
-internal fun serverWatched(ids: Set<String>, response: JsonObject): Set<String> {
+internal fun serverWatched(ids: Set<String>, response: JsonObject, ordinary: Set<String> = ids): Set<String> {
     val history = response["history"].arr.mapNotNull { it.str }.toSet()
     return ids.filterTo(mutableSetOf()) { id ->
         val p = response[id].arr
         val len = p.getOrNull(1)?.long ?: 0L
-        if (len > 0) Watched.isWatchedPos(listOf(p.firstOrNull()?.long ?: 0L, len)) else id in history
+        val position = listOf(p.firstOrNull()?.long ?: 0L, len)
+        if (id in ordinary) id in history || Watched.excludesPosition(position)
+        else if (len > 0) Watched.isWatchedPos(position) else id in history
     }
 }
 
@@ -44,7 +46,7 @@ private fun AppState.historyEndpoint() = sync.endpoint()?.takeIf {
     s.profile.isEmpty() && !s.kids && !store.incognito.value
 }
 
-internal suspend fun AppState.checkHistory(ids: Set<String>): Set<String> {
+internal suspend fun AppState.checkHistory(ids: Set<String>, ordinary: Set<String> = ids): Set<String> {
     val endpoint = historyEndpoint() ?: return emptySet()
     val (base, headers) = endpoint
     val watched = mutableSetOf<String>()
@@ -54,7 +56,7 @@ internal suspend fun AppState.checkHistory(ids: Set<String>): Set<String> {
                 if (historyEndpoint() != endpoint) break
                 val url = "$base/api/p/yt/pos?history=1&ids=" + batch.joinToString(",")
                 val response = parse(Net.get(url, headers)).obj ?: continue
-                watched.addAll(serverWatched(batch.toSet(), response))
+                watched.addAll(serverWatched(batch.toSet(), response, ordinary))
             }
         }
     } catch (e: CancellationException) { throw e }
@@ -65,29 +67,33 @@ internal suspend fun AppState.checkHistory(ids: Set<String>): Set<String> {
 internal suspend fun AppState.unseenShorts(items: List<Video>): List<Video> {
     if (items.isEmpty()) return emptyList()
     val ids = items.map { it.id }.filter(Watched::isValidVideoId).toSet()
-    val excluded = checkHistory(ids) + Watched.completed(store.lib.value)
+    val excluded = checkHistory(ids, emptySet()) + Watched.completed(store.lib.value)
     return items.filter { it.id in ids && it.id !in excluded }
 }
 
 internal suspend fun AppState.checkRelated(page: Page<Item>): Page<Item> {
     val ids = page.items.filterIsInstance<Video>().map { it.id }.filter(Watched::isValidVideoId).toSet()
-    val excluded = checkHistory(ids)
+    val excluded = checkHistory(ids, page.items.filterIsInstance<Video>().filterNot { it.short }.mapTo(hashSetOf()) { it.id })
     return page.copy(items = page.items.filterNot { it is Video && it.id in excluded })
 }
 
 /** Only recheck the additional IDs as a list grows. The library below stays authoritative offline. */
 @Composable
-internal fun accountExclusions(app: AppState, candidates: List<Item>, pending: Boolean = true): Set<String> {
+internal fun accountExclusions(app: AppState, candidates: List<Item>, pending: Boolean = true,
+                               recommendations: Boolean = true): Set<String> {
     val s by app.store.settings.state.collectAsState()
     val privateTab by app.store.incognito.collectAsState()
     if (candidates.isEmpty() || privateTab || s.kids || s.profile.isNotEmpty() || !app.sync.connected) return emptySet()
     val syncedAt by app.sync.syncedAt.collectAsState()
     val checked = remember(s.server, s.recAccount, s.serverUser) { mutableStateMapOf<String, Pair<Long, Boolean>>() }
     val ids = candidates.filterIsInstance<Video>().map { it.id }.filter(Watched::isValidVideoId).toSet()
-    LaunchedEffect(ids, s.server, s.recAccount, s.serverUser, syncedAt) {
+    val ordinary = candidates.filterIsInstance<Video>().filter {
+        !it.short && (recommendations || it.section.isNotEmpty())
+    }.mapTo(hashSetOf()) { it.id }
+    LaunchedEffect(ids, ordinary, s.server, s.recAccount, s.serverUser, syncedAt) {
         val missing = ids.filterTo(mutableSetOf()) { checked[it]?.first != syncedAt }
         if (missing.isNotEmpty()) {
-            val seen = app.checkHistory(missing)
+            val seen = app.checkHistory(missing, ordinary)
             checked.putAll(missing.associateWith { syncedAt to (it in seen) })
         }
     }
@@ -100,10 +106,11 @@ internal fun homeVisibility(app: AppState, candidates: List<Item> = emptyList())
     val library by app.store.lib.state.collectAsState()
     val prefs by app.store.settings.state.collectAsState()
     val watched = remember(library) { Watched.completed(library) }
+    val videos = remember(library) { Watched.excludedVideos(library) }
     val excluded = accountExclusions(app, candidates)
     val slop = aiSlopSet(app)
     return { v ->
-        v.id !in watched && v.id !in excluded && !blockedBy(prefs.blockWords, v) && v.channelId !in slop
+        v.id !in (if (v.short) watched else videos) && v.id !in excluded && !blockedBy(prefs.blockWords, v) && v.channelId !in slop
     }
 }
 
@@ -159,10 +166,10 @@ internal fun recentUploads(items: List<Video>, channels: Set<String>, taste: Tas
 }
 
 /** Only an opted-in primary profile can use the account's ranked Home. */
-internal suspend fun AppState.homeRecommendations(n: Int, skip: Set<String> = emptySet()): List<Video> {
+internal suspend fun AppState.homeRecommendations(n: Int, skip: Set<String> = emptySet(), reserve: Int = 0): List<Video> {
     val s = store.settings.value
     if (subscriptionsOnly) {
-        val done = Watched.completed(store.lib.value)
+        val done = Watched.excludedVideos(store.lib.value)
         return feed.all().filter { !it.short && it.id !in skip && it.id !in done }.take(n)
     }
     val endpoint = sync.endpoint()
@@ -172,10 +179,10 @@ internal suspend fun AppState.homeRecommendations(n: Int, skip: Set<String> = em
         val trends = if (s.homeTrending && !s.homeFocused) 1 else 0
         val query = "n=200&region=" + InnerTube.gl + "&hl=" + InnerTube.hl + "&rel=" + related + "&trend=" + trends
         val response = try {
-            withTimeoutOrNull(4500) { parse(Net.get("$base/api/p/yt/home?$query", headers)).obj }
+            withTimeoutOrNull(4500) { parse(Net.get("$base/api/p/yt/home?$query&reserve=$reserve", headers)).obj }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (response != null && sync.endpoint() == endpoint && RecSync.on(store.settings.value)) {
-            val picks = serverPicks(response, skip + Watched.completed(store.lib.value))
+            val picks = serverPicks(response, skip + Watched.excludedVideos(store.lib.value))
             if (picks != null && (picks.isNotEmpty() || response.at("mixActive").bool)) {
                 return picks.filter { !it.members }.take(n)
             }

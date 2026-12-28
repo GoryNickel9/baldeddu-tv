@@ -1192,7 +1192,7 @@ export async function shorts(page, m, alive) {
     !(channel === author && channelIds.has(id));
   if (i0 < 0) { ids = [first, ...ids.filter((x) => x !== first)]; i0 = 0; }
   // Keep the explicitly opened Short. Recheck the remaining suggestions from the saved list.
-  const filterShorts = unseenFilter("related");
+  const filterShorts = unseenFilter("related", true);
   const pending = ids.slice(i0 + 1).map(id => known.get(id) || { id });
   ids = [first, ...(pending.length ? await filterShorts(pending) : []).map(v => v.id)];
   if (!alive()) return;

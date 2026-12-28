@@ -1950,7 +1950,7 @@ class HomeEndpoint(unittest.TestCase):
         self.assertEqual(code, 200)
         ids = {v["id"] for v in result["items"]}
         self.assertFalse(ids.intersection({"sub00000000", "sub00000001", "sub00000003", "sub00000004"}))
-        self.assertIn("sub00000002", ids)
+        self.assertNotIn("sub00000002", ids)  # Its partial position belongs only in Continue.
         self.assertIn("sub00000005", ids)
 
     def test_a_slow_pool_doesnt_hold_home_up(self):
