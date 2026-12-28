@@ -16,6 +16,12 @@ Il tempo indicato per una diretta parte dal primo rilevamento del server. Può d
 
 Al riavvio, il server dà priorità ai canali con pubblicazioni recenti senza durata. Verifica lo stato nella scheda Live anche quando YouTube mostra «Upcoming» su un’etichetta generica. La durata mancante, da sola, non identifica una diretta.
 
+## Video e dirette su Android
+
+La campanella e gli avvisi di sistema distinguono i video dalle dirette. Quando Android rileva l’inizio di una **Diretta programmata**, la campanella la mostra come **In diretta** fra le novità, anche se hai già letto l’annuncio. Se l’avviso è ancora sul telefono, la diretta lo sostituisce. Il comando **Guarda più tardi** resta disponibile.
+
+L’app verifica lo stato nella scheda Live di YouTube. Gli avvisi di sistema richiedono il permesso per le notifiche e arrivano quando l’app è in secondo piano. Il controllo è programmato ogni 15 minuti e Android può rinviarlo. Al primo controllo l’app memorizza le voci presenti senza inviare avvisi arretrati.
+
 ## Sincronizzazione
 
 Aggiorna prima il server, poi i client. Accedi con lo stesso account e abilita la sincronizzazione delle preferenze. I profili locali e la modalità bambini restano esclusi. Le preferenze si aggiornano al successivo scambio con il server. Due modifiche su canali diversi si sommano. Sullo stesso canale vale l'ultima modifica ricevuta.

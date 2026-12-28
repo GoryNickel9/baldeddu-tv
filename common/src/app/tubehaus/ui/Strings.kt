@@ -18340,6 +18340,7 @@ private val IT by lazy { mapOf(
     "Your page" to "La tua pagina",
     "Liked videos" to "Video piaciuti",
     "Live" to "In diretta",
+    "Scheduled live stream" to "Diretta programmata",
     "Loading..." to "Caricamento…",
     "More" to "Altro",
     "More comments" to "Altri commenti",

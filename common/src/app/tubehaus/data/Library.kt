@@ -254,6 +254,8 @@ data class Settings(
     val bellOff: Boolean = false,
     /** when the bell's page was last opened, epoch seconds; uploads after it count as new */
     val notifSeen: Long = 0,
+    /** Live detection times are local to the process. Remember read starts across restarts. */
+    val notifReadLives: List<String> = emptyList(),
     /** channels whose uploads the bell leaves out (their "None" in the Subscribed menu) */
     val bellRules: Map<String, String> = emptyMap(),
     val bellMuted: List<String> = emptyList(),

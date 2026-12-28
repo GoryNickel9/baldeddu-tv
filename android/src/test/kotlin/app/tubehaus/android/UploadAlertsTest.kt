@@ -59,9 +59,26 @@ class UploadAlertsTest {
         )
         val (fresh, keep) = UploadAlerts.step(seen, all, setOf("UCmuted"), from)
         assertEquals(listOf("new", "live2"), fresh.map { it.id })
-        assertEquals(listOf("old", "new", "short", "muted", "stale", "live2"), keep)
+        assertEquals(listOf("old", "new", "short", "muted", "stale", "live:live2"), keep)
         val (again, _) = UploadAlerts.step(keep, all, setOf("UCmuted"), from)
         assertTrue(again.isEmpty())
+    }
+
+    @Test fun anAnnouncementAndItsStartAreDistinctButEachIsToldOnlyOnce() {
+        val scheduled = upload("stream").copy(upcoming = true)
+        val live = stream("stream")
+        val (announcement, seen) = UploadAlerts.step(emptyList(), listOf(scheduled), emptySet(), from)
+        assertEquals(listOf(scheduled), announcement)
+        assertEquals(listOf("stream"), seen) // also the format written by 1.0.39
+        val (start, started) = UploadAlerts.step(seen, listOf(scheduled, live), emptySet(), from)
+        assertEquals(listOf(live), start)
+        assertEquals(listOf("live:stream"), started)
+        for (next in listOf(live, scheduled, upload("stream"))) {
+            val (again, kept) = UploadAlerts.step(started, listOf(next), emptySet(), from)
+            assertTrue(again.isEmpty())
+            assertEquals(started, kept)
+        }
+        assertTrue(UploadAlerts.step(seen, listOf(live), setOf(live.channelId), from).first.isEmpty())
     }
 
     @Test

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
 import app.tubehaus.engine.Video
+import app.tubehaus.ui.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -14,6 +15,34 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class UploadAlertsInstrumentedTest {
+    @Test fun liveStartReplacesScheduledNotification() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ctx = instrumentation.targetContext
+        if (Build.VERSION.SDK_INT >= 33) {
+            instrumentation.uiAutomation.grantRuntimePermission(ctx.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val nm = ctx.getSystemService(NotificationManager::class.java)!!
+        val person = ctx.tube.state.store.people.value.current
+        val video = Video("event", "Title", "Channel", upcoming = true)
+        val tag = "upload:$person:${video.id}"
+        suspend fun checkStatus(v: Video, label: String) {
+            UploadAlerts.notify(ctx, listOf(v), person) { null }
+            val expected = "${tr(label)} · Channel"
+            fun posted() = nm.activeNotifications.singleOrNull { it.tag == tag }?.notification
+            withTimeoutOrNull(5000) { while (posted()?.extras?.getString(Notification.EXTRA_TITLE) != expected) delay(50) }
+            val alert = requireNotNull(posted())
+            assertEquals(expected, alert.extras.getString(Notification.EXTRA_TITLE))
+            assertEquals("Title", alert.extras.getString(Notification.EXTRA_TEXT))
+            assertEquals(!v.live, alert.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        }
+        try {
+            checkStatus(video, "Scheduled live stream")
+            checkStatus(video.copy(live = true, upcoming = false), "Live")
+        } finally {
+            nm.cancel(tag, UploadAlerts.NOTIFY_ID)
+        }
+    }
+
     @Test fun onlyAllowedPicturesArePosted() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val ctx = instrumentation.targetContext

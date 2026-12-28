@@ -209,6 +209,22 @@ private const val NOTIF_DAYS = 14L
 /** when the bell was last opened; a first start counts the last two days as new, not every upload ever */
 private fun AppState.notifSeen(): Long = store.settings.value.notifSeen.takeIf { it > 0 } ?: (nowSec() - 2 * 86400)
 
+internal fun Video.broadcastLabel(): String? = when {
+    live -> tr("Live")
+    upcoming -> tr("Scheduled live stream")
+    else -> null
+}
+
+internal fun Video.isNewAlert(seen: Long, readLives: Collection<String>): Boolean =
+    publishedAt > seen && !(live && id in readLives)
+
+private fun AppState.markAlertsRead(items: List<Video>) {
+    val starts = items.filter { it.live }.map { it.id }
+    store.settings.update {
+        it.copy(notifSeen = nowSec(), notifReadLives = (starts + it.notifReadLives).distinct().take(150))
+    }
+}
+
 /** the uploads the bell is about: the subscriptions' videos of the last two weeks, newest first */
 private fun AppState.notifItems(all: List<Video>): List<Video> {
     val subs = store.lib.value.subs
@@ -236,11 +252,16 @@ fun NotifBell(app: AppState) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(person) {
         delay(8000)
-        if (app.feed.cached().isEmpty()) runCatching { app.feed.all() }
-        while (true) { tick++; delay(180_000) }
+        while (true) {
+            if (nowSec() - app.feed.updated >= 900) runCatching { app.feed.all() }
+            tick++
+            delay(180_000)
+        }
     }
     val seen = remember(set.notifSeen) { app.notifSeen() }
-    val n = remember(tick, seen, person, set.bellRules, set.bellMuted) { app.notifItems(app.feed.cached()).count { it.publishedAt > seen } }
+    val n = remember(tick, seen, person, set.bellRules, set.bellMuted, set.notifReadLives) {
+        app.notifItems(app.feed.cached()).count { it.isNewAlert(seen, set.notifReadLives) }
+    }
     Box {
         IconButton(onClick = { app.go(Screen.Notifications) }) {
             Icon(if (n > 0) Sym.Notifications.fill else Sym.Notifications.outline, tr("Notifications"))
@@ -276,7 +297,7 @@ fun NotificationsScreen(app: AppState) {
     LaunchedEffect(reload, preferences.bellRules, preferences.bellMuted) {
         loading = items.isEmpty()
         failed = false
-        runCatching { app.feed.all(force = reload > 0) }
+        runCatching { app.feed.all(force = true) }
             .onSuccess { items = app.notifItems(it) }
             .onFailure { failed = items.isEmpty() }
         loading = false
@@ -284,10 +305,10 @@ fun NotificationsScreen(app: AppState) {
     // whatever was on the page when it is left is read now (left for another person: theirs isn't)
     DisposableEffect(Unit) {
         val person = app.store.people.value.current
-        onDispose { if (app.store.people.value.current == person) app.store.settings.update { it.copy(notifSeen = nowSec()) } }
+        onDispose { if (app.store.people.value.current == person) app.markAlertsRead(items) }
     }
     var read by remember { mutableStateOf(false) }
-    val (fresh, older) = items.partition { !read && it.publishedAt > seen }
+    val (fresh, older) = items.partition { !read && it.isNewAlert(seen, preferences.notifReadLives) }
     val c = MaterialTheme.colorScheme
     Narrow {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -296,7 +317,7 @@ fun NotificationsScreen(app: AppState) {
                     Text(tr("Notifications"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     if (fresh.isNotEmpty()) TextButton(onClick = {
                         read = true
-                        app.store.settings.update { it.copy(notifSeen = nowSec()) }
+                        app.markAlertsRead(items)
                     }) { Text(tr("Mark all as read")) }
                     IconButton(onClick = { reload++ }) { Icon(Sym.Replay.outline, tr("Refresh")) }
                 }
@@ -348,7 +369,17 @@ private fun NotifRow(v: Video, app: AppState, unread: Boolean) {
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(
                 buildAnnotatedString {
-                    // the words come from the language ("{a} uploaded: {t}"), the channel's name in bold wherever it falls
+                    val status = v.broadcastLabel()
+                    if (status != null) {
+                        withStyle(SpanStyle(color = if (v.live) c.error else c.onSurfaceVariant, fontWeight = FontWeight.Bold)) {
+                            append(status)
+                        }
+                        append(" · ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(v.author) }
+                        append("\n")
+                        append(titleOf(v, app))
+                        return@buildAnnotatedString
+                    }
                     val tpl = tr("{a} uploaded: {t}").replace("{t}", titleOf(v, app))
                     val at = tpl.indexOf("{a}")
                     if (at < 0) append(tpl) else {

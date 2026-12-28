@@ -25,6 +25,7 @@ import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
 import app.tubehaus.ui.L
 import app.tubehaus.ui.Quiet
+import app.tubehaus.ui.broadcastLabel
 import app.tubehaus.ui.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,10 +95,19 @@ object UploadAlerts {
      * new) was among the first remembered and the first let go, and came back as news again and again.
      */
     internal fun step(seen: Collection<String>, all: List<Video>, muted: Set<String>, from: Long): Pair<List<Video>, List<String>> {
+        // Old files contain plain video IDs. Promote one entry to live:<id> at
+        // the start and never downgrade it on a transient RSS-only read or replay.
         val known = seen.toHashSet()
-        val fresh = all.filter { it.id !in known && !it.short && it.channelId !in muted && it.publishedAt > from }.distinctBy { it.id }
-        val now = all.mapTo(LinkedHashSet()) { it.id }
-        val keep = (seen.filter { it !in now } + now).takeLast(now.size + KEEP)
+        val current = linkedMapOf<String, Video>()
+        for (v in all) if (v.live || v.id !in current) current[v.id] = v
+        val fresh = mutableListOf<Video>()
+        val now = current.values.map { v ->
+            val start = "live:${v.id}"
+            val key = if (v.live || start in known) start else v.id
+            if (key !in known && !v.short && v.channelId !in muted && v.publishedAt > from) fresh.add(v)
+            key
+        }
+        val keep = seen.filter { it.removePrefix("live:") !in current }.takeLast(KEEP) + now
         return fresh to keep
     }
 
@@ -147,9 +157,11 @@ object UploadAlerts {
             putExtra("person", person)
             putExtra("video", storeJson.encodeToString(Meta.serializer(), video.meta()))
         }
+        val channel = video.author.ifEmpty { "Baldeddu TV" }
+        val status = video.broadcastLabel()
         return NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(video.author.ifEmpty { "Baldeddu TV" })
+            .setContentTitle(if (status == null) channel else "$status · $channel")
             .setContentText(video.title)
             .apply {
                 if (picture == null) setStyle(NotificationCompat.BigTextStyle().bigText(video.title))
@@ -161,7 +173,9 @@ object UploadAlerts {
             }
             .setGroup(tag)
             .setSilent(quiet)
-            .setOnlyAlertOnce(true)
+            // Same tag replaces the announcement. The start can ring even
+            // when the announcement is still in the notification shade.
+            .setOnlyAlertOnce(!video.live)
             .setContentIntent(PendingIntent.getActivity(ctx, 0, open, flags))
             .addAction(R.drawable.ic_notification, tr("Watch later"), PendingIntent.getBroadcast(ctx, 0, save, flags))
             .setAutoCancel(true)

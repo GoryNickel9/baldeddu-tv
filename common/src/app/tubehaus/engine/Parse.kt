@@ -150,6 +150,9 @@ private fun videoRenderer(v: JsonElement): Video? {
     )
 }
 
+private val liveLabels = setOf("live", "in diretta", "dal vivo")
+private val upcomingLabels = setOf("upcoming", "in programma", "programmata", "in arrivo", "prossimamente")
+
 private fun lockup(v: JsonElement): Item? {
     val id = v.at("contentId").str ?: return null
     // an ad among the results (search sorted by views has them): no title, nothing to open
@@ -163,7 +166,11 @@ private fun lockup(v: JsonElement): Item? {
     val image = v.at("contentImage")
     val badges = image?.findAll("thumbnailBadgeViewModel") ?: emptyList()
     val badgeText = badges.mapNotNull { it.at("text").str }.firstOrNull() ?: ""
-    val live = badges.any { (it.at("badgeStyle").str ?: "").contains("LIVE") }
+    // Some lockups use the default style even for a broadcast. Only inspect
+    // YouTube's badges and schedule metadata, never the uploader's title.
+    val live = badges.any {
+        it.at("badgeStyle").str?.contains("LIVE") == true || it.at("text").str?.trim()?.lowercase() in liveLabels
+    }
     val channelId = (meta?.findAll("browseId", skip = setOf("menuButton"))?.mapNotNull { it.str } ?: emptyList())
         .firstOrNull { UC.matches(it) } ?: ""
     val reel = type == "LOCKUP_CONTENT_TYPE_SHORTS" || type == "LOCKUP_CONTENT_TYPE_SHORT"
@@ -190,7 +197,9 @@ private fun lockup(v: JsonElement): Item? {
             publishedText = dateText,
             live = live,
             avatar = bestImage(meta?.at("image")),
-            upcoming = badges.any { it.at("badgeStyle").str?.contains("UPCOMING") == true },
+            upcoming = !live && (badges.any {
+                it.at("badgeStyle").str?.contains("UPCOMING") == true || it.at("text").str?.trim()?.lowercase() in upcomingLabels
+            } || stats.any { it.startsWith("Scheduled for ", true) || it.startsWith("Programmata per ", true) }),
             experimentThumb = variant(image, id),
             // channel pages put a "Members only" badge in a metadata row of its own
             members = meta?.findAll("badgeStyle")?.any { (it.str ?: "").contains("MEMBERS") } == true,

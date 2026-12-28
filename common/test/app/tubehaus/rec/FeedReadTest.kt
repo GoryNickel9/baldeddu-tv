@@ -2,7 +2,14 @@ package app.tubehaus.rec
 
 import app.tubehaus.data.Store
 import app.tubehaus.data.Sub
+import app.tubehaus.engine.ChannelPage
+import app.tubehaus.engine.Page
 import app.tubehaus.engine.Video
+import app.tubehaus.engine.parseItem
+import app.tubehaus.ui.L
+import app.tubehaus.ui.broadcastLabel
+import app.tubehaus.ui.isNewAlert
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -31,6 +38,57 @@ class FeedReadTest {
 
     private fun store(n: Int) = Store(tmp.newFolder().toOkioPath()).also { s ->
         s.lib.update { it.copy(subs = (1..n).associate { i -> "UC$i" to Sub("Channel $i") }) }
+    }
+
+    @Test fun genericBadgesAndBellLabelsDistinguishTheStartFromAnUpload() {
+        fun video(label: String) = parseItem("lockupViewModel", Json.parseToJsonElement("""
+            {"contentId":"live0000001","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+             "metadata":{"lockupMetadataViewModel":{"title":{"content":"LIVE Upcoming"}}},
+             "contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBadgeViewModel":{
+                 "badgeStyle":"THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT","text":"$label"}}]}}}
+        """)) as Video
+        val before = L.lang
+        try {
+            L.lang = "it"
+            assertEquals(null, video("12:30").broadcastLabel())
+            assertEquals("Diretta programmata", video("Upcoming").broadcastLabel())
+            assertEquals("Diretta programmata", video("In programma").broadcastLabel())
+            assertEquals("In diretta", video("LIVE").copy(upcoming = true).broadcastLabel())
+            assertEquals("In diretta", video("In diretta").broadcastLabel())
+        } finally {
+            L.lang = before
+        }
+    }
+
+    @Test fun forcedBellReadFindsAnnouncementThenStartAndReplayEvenOnWeakDevices() = runBlocking {
+        var time = 1_800_000_000L
+        val rss = Video("event", "Announcement", channelId = "UC50", publishedAt = time - 3600)
+        var stream = rss.copy(upcoming = true)
+        val feed = Feed(store(50), weak = true, clock = { time },
+            readFeed = { cid, _ -> if (cid == rss.channelId) listOf(rss) else emptyList() },
+            readLiveTab = { cid ->
+                liveTabs.incrementAndGet()
+                val videos = if (cid == rss.channelId) listOf(stream) else emptyList()
+                ChannelPage(cid, "Channel", "", "", "", "", "", Page(videos))
+            })
+        val announcement = feed.all(force = true).single()
+        assertTrue(announcement.upcoming && !announcement.live)
+        assertEquals(20, liveTabs.get())
+        assertEquals(announcement, feed.cached().single())
+        val readAt = time
+        stream = stream.copy(live = true)
+        time += 90
+        val live = feed.all(force = true).single()
+        assertTrue(live.live && !live.upcoming && live.isNewAlert(readAt, emptyList()))
+        assertEquals(time, live.publishedAt)
+        assertEquals(live, feed.cached().single())
+        assertTrue(!live.isNewAlert(readAt, listOf(live.id)))
+        time += 90
+        assertEquals(live, feed.all(force = true).single())
+        time += 90
+        stream = rss
+        assertEquals(rss, feed.all(force = true).single())
+        assertEquals(rss, feed.cached().single())
     }
 
     private fun feed(store: Store, weak: Boolean, go: CompletableDeferred<Unit>? = null) = Feed(store, weak,
