@@ -3,7 +3,7 @@
 # (a 24/7 radio, a news channel's live desk) is not in it, and one that is shows as a plain upload (#237).
 # The channel's Live tab says what is live right now. It is read every refresh for channels that streamed
 # lately, and once a day for the others (one may start streaming); at most LIVE_ASK_MAX per refresh, the
-# longest unread first, so a big subscription list costs a few dozen pages per 15 minutes, not hundreds.
+# with at least half the slots kept for the longest unread channels.
 feed_live = {}                # cid -> {"at": last read, "recent": streamed in the last LIVE_RECENT,
                               #         "live": the entries shown on top, "seen": {id: first seen live} of all live now}
 feed_live_lk = threading.Lock()
@@ -15,6 +15,7 @@ live_done = {}                # ...cid -> the number of the read last kept: an o
 LIVE_RECENT = 30 * 86400
 LIVE_OTHER_EVERY = 86400
 LIVE_ASK_MAX = 40
+LIVE_HINT_AGE = 86400
 LIVE_PER_CHANNEL = 3          # on top: a channel's most watched streams (Lofi Girl has a dozen radios on at once)
 
 
@@ -33,12 +34,19 @@ def live_gens(cids):
         return {c: live_gen.get(c, 0) for c in cids}
 
 
+def live_hint(cid, now):
+    """A recent upload without a duration warrants a check. Only the Live tab confirms its status."""
+    return any(not e.get("short") and not e.get("len") and (e.get("published") or 0) > now - LIVE_HINT_AGE
+               for e in yt_feed["items"].get(cid, ()))
+
+
 def live_due(cid, now=None):
     """whether the channel's Live tab should be read in this refresh"""
     s = feed_live.get(cid)
     if not s:
         return True
-    return (now or time.time()) - s["at"] > (840 if s["recent"] or s["live"] else LIVE_OTHER_EVERY)
+    now = now or time.time()
+    return now - s["at"] > (840 if s["recent"] or s["live"] or live_hint(cid, now) else LIVE_OTHER_EVERY)
 
 
 def live_parse(cid, videos, now=None):
@@ -100,14 +108,15 @@ def yt_feed_live(cid, gen=None):
 
 
 def yt_feed_lives(cids, ex, gens=None):
-    """reads the Live tabs due among cids with the executor ex: the longest untried first, at most LIVE_ASK_MAX
-    (the rest stay due for the next refresh; a tab that failed waits behind them, not in front). gens: as
-    live_gens(cids) when the channel list was read"""
+    """Check likely starts promptly while rotating through all due channels, including after a restart."""
     gens = gens or live_gens(cids)
     now = time.time()
     with feed_live_lk:
         due = [c for c in dict.fromkeys(cids) if c not in live_busy and CH_GONE.get(c, 0) <= now and live_due(c, now)]
-        due = sorted(due, key=lambda c: live_tried.get(c, 0))[:LIVE_ASK_MAX]
+        due.sort(key=lambda c: live_tried.get(c, 0))
+        if len(due) > LIVE_ASK_MAX:
+            priority = [c for c in due if (feed_live.get(c) or {}).get("upcoming") or live_hint(c, now)]
+            due = list(dict.fromkeys(priority[:LIVE_ASK_MAX // 2] + due))[:LIVE_ASK_MAX]
         live_busy.update(due)
         for c in due:
             live_tried[c] = now

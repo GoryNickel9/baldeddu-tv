@@ -14,6 +14,8 @@ La campanella mostra «ha caricato» per un video. Se la scheda Live del canale 
 
 Il tempo indicato per una diretta parte dal primo rilevamento del server. Può differire dall’orario effettivo di inizio. Quando apri la campanella, il browser chiede al server gli ultimi dati disponibili. Il server aggiorna periodicamente le iscrizioni. Se manca una conferma, il titolo e la miniatura da soli non fanno scattare l’avviso di diretta.
 
+Al riavvio, il server dà priorità ai canali con pubblicazioni recenti senza durata. Verifica lo stato nella scheda Live anche quando YouTube mostra «Upcoming» su un’etichetta generica. La durata mancante, da sola, non identifica una diretta.
+
 ## Sincronizzazione
 
 Aggiorna prima il server, poi i client. Accedi con lo stesso account e abilita la sincronizzazione delle preferenze. I profili locali e la modalità bambini restano esclusi. Le preferenze si aggiornano al successivo scambio con il server. Due modifiche su canali diversi si sommano. Sullo stesso canale vale l'ultima modifica ricevuta.

@@ -4723,6 +4723,30 @@ class FeedLive(unittest.TestCase):
         self.assertTrue(got[0]["live"])
         self.assertEqual(ts.with_live(rss, []), rss)      # not subscribed: not added
 
+    def test_default_thumbnail_badge_confirms_stream_status(self):
+        for label, live, upcoming in [("Upcoming", False, True), ("LIVE", True, False), ("12:34", False, False)]:
+            badge = {"text": label, "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"}
+            root = {"lockupViewModel": {"contentId": "live0000001", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                    "contentImage": {"thumbnailViewModel": {"overlays": [{"thumbnailBadgeViewModel": badge}]}},
+                    "metadata": {"lockupMetadataViewModel": {"title": {"content": "LIVE Upcoming"}}}}}
+            video, = ts.eng_items(root)
+            self.assertEqual((video["liveNow"], video["isUpcoming"]), (live, upcoming))
+
+    def test_recent_unknown_duration_gets_checked_after_restart_without_assuming_live(self):
+        from concurrent.futures import ThreadPoolExecutor
+        now = int(time.time())
+        rss = [{"id": "live0000001", "len": 0, "published": now}]
+        cids = ["UC%022d" % i for i in range(ts.LIVE_ASK_MAX)] + [self.CID]
+        self.fake([])
+        with patch.dict(ts.yt_feed["items"], {self.CID: rss}), ThreadPoolExecutor(4) as ex:
+            ts.yt_feed_lives(cids, ex)
+            self.assertEqual(len(self.calls), ts.LIVE_ASK_MAX)
+            self.assertIn(self.CID, self.calls)
+            self.assertIn(cids[0], self.calls)
+            self.assertEqual(ts.with_live(rss, [self.CID]), rss)
+            self.assertTrue(ts.live_due(self.CID, now + 900))
+            self.assertFalse(ts.live_hint(self.CID, now + ts.LIVE_HINT_AGE))
+
     def test_bell_distinguishes_announcement_live_start_and_replay(self):
         vid = "live0000001"
         rss = [{"id": vid, "published": 100}, {"id": "up000000001", "title": "LIVE", "published": 99}]

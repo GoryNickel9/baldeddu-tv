@@ -146,14 +146,17 @@ def topic_item(kind, v, lists=False):
                       and any(isinstance(i, str) and i.startswith("UC") for i in _all(p.get("text") or {}, "browseId"))), "")
         badges = _all(v.get("contentImage") or {}, "thumbnailBadgeViewModel")
         badge = next((b.get("text") for b in badges if isinstance(b, dict) and isinstance(b.get("text"), str)), "")
-        live = any("LIVE" in str(b.get("badgeStyle", "")) for b in badges if isinstance(b, dict))
+        # YouTube also uses the default thumbnail style with a plain status label.
+        styles = [str(b.get("badgeStyle", "")) for b in badges if isinstance(b, dict)]
+        live = badge.strip().lower() == "live" or any("LIVE" in style for style in styles)
+        upcoming = badge.strip().lower() == "upcoming" or any("UPCOMING" in style for style in styles)
         ids = [i for i in _all(meta, "browseId", skip=("menuButton",)) if isinstance(i, str) and re.fullmatch(r"UC[\w-]{22}", i)]
         ctype = v.get("contentType") or ""
         if ctype == "LOCKUP_CONTENT_TYPE_VIDEO" or (not ctype and re.fullmatch(r"[\w-]{11}", cid_)):
             author = rows[0][0] if len(rows) > 1 else ""
             stats = rows[-1] if rows else []
             return _video(cid_, title, author, ids[0] if ids else "", _secs(badge), stats[0] if stats else "",
-                          stats[1] if len(stats) > 1 else "", live, any("UPCOMING" in str(b.get("badgeStyle")) for b in badges if isinstance(b, dict)),
+                          stats[1] if len(stats) > 1 else "", live, upcoming,
                           False, _thumbs(_dig(meta, "image", "decoratedAvatarViewModel", "avatar", "avatarViewModel", "image") or {}),
                           image=v.get("contentImage"))
         # a mix next to a video: it plays from its first video, which YouTube names (RD + that video's id, or not)
