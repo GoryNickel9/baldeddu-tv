@@ -3,6 +3,13 @@
 import { $, $$, el, esc, icon, fmtTime, settings, toast, copy, localUrl, parseT, toGate, SERVER_MAX_H, PUBLIC, IPHONE, IPAD, siteName, LIVE_CC_ENGINES, kept, modeReady } from "./util.js";
 // a track's quality is its shorter side: 1080p is 1920 x 1080 and, on its side, 1080 x 1920
 const Q = (t) => (t.width && t.height ? Math.min(t.width, t.height) : t.height || 0);
+// Keep Shaka's first audio codec when selecting a quality. Switching codecs
+// immediately can reopen MediaSource before the first frame.
+const SOUND = ["ec-3", "ac-3", "opus"];
+const soundRank = (t) => {
+  const rank = SOUND.indexOf(t.audioCodec);
+  return rank < 0 ? SOUND.length : rank;
+};
 import { $t, LANG, LANGS, LOCALE } from "./i18n.js";
 import { preferredAudio } from "./audio-choice.js";
 import { fitBufferRange } from "./buffer.js";
@@ -111,7 +118,7 @@ export function loadShaka() {
   if (window.shaka) return Promise.resolve();
   return shakaP || (shakaP = new Promise((ok, fail) => {
     const s = document.createElement("script");
-    s.src = new URL("./lib/shaka-player.compiled.js?v=4.16.51", import.meta.url).href;
+    s.src = new URL("./lib/shaka-player.compiled.js?v=4.16.61", import.meta.url).href;
     s.async = true;
     s.onload = () => ok();
     s.onerror = () => { shakaP = null; fail(new Error($t("재생 엔진을 불러오지 못했어요"))); };
@@ -241,7 +248,16 @@ export class Player {
     await this.sp.attach(this.video);
     observeDash(this.sp.getNetworkingEngine(), shaka.net.NetworkingEngine,
       () => this.attempt?.timer && timingsEnabled() ? this.attempt : null);
+    const makeCriteria = this.sp.getConfiguration().adaptationSetCriteriaFactory;
     this.sp.configure({
+      // A manifest-wide codec filter removes dubs and descriptions available
+      // only in AAC. Rank codecs within Shaka's language and role selection.
+      adaptationSetCriteriaFactory: () => {
+        const criteria = makeCriteria();
+        const configure = criteria.configure.bind(criteria);
+        criteria.configure = (config) => configure({ ...config, preferredAudioCodecs: SOUND });
+        return criteria;
+      },
       streaming: {
         bufferingGoal: +settings.buffer || (settings.dataSaver ? 30 : 120),
         rebufferingGoal: 1,
@@ -569,11 +585,11 @@ export class Player {
     return [...m.values()].filter((t) => Q(t) <= SERVER_MAX_H).sort((a, b) => Q(b) - Q(a));
   }
   pickHeight(h) {
-    // same height: 60 fps first -> a codec this device plays smoothly -> codecs that dropped frames last -> higher bitrate
+    // Keep frame rate and video decoding ahead of audio codec and bitrate.
     const fps = (t) => Math.round(t.frameRate || 0);
     const ts = this.tracks().filter((t) => Q(t) === h).sort((a, b) =>
       fps(b) - fps(a) || (this.badCodec.has(a.videoCodec) - this.badCodec.has(b.videoCodec)) ||
-      (this.smooth.get(b.id) || 0) - (this.smooth.get(a.id) || 0) || b.bandwidth - a.bandwidth);
+      (this.smooth.get(b.id) || 0) - (this.smooth.get(a.id) || 0) || soundRank(a) - soundRank(b) || b.bandwidth - a.bandwidth);
     return ts[0];
   }
   async rateTracks() {
@@ -1487,9 +1503,10 @@ export class Player {
     const fps = (t) => Math.round(t.frameRate || 0);
     const ts = this.sp.getVariantTracks().filter((t) => audioKey(t) === key);
     if (!ts.length) return;
-    // the same height, then the same video codec, then the highest frame rate and bitrate
+    // Preserve picture height and codec when switching languages or roles.
     const best = ts.sort((a, b) => (Math.abs(Q(a) - h) - Math.abs(Q(b) - h)) ||
-      ((b.videoCodec === cur?.videoCodec) - (a.videoCodec === cur?.videoCodec)) || fps(b) - fps(a) || b.bandwidth - a.bandwidth)[0];
+      ((b.videoCodec === cur?.videoCodec) - (a.videoCodec === cur?.videoCodec)) || fps(b) - fps(a) ||
+      soundRank(a) - soundRank(b) || b.bandwidth - a.bandwidth)[0];
     if (cur && best.id === cur.id) return;
     this.sp.selectVariantTrack(best, true, this.mode === "shorts" ? 0 : 4);
     this.syncQualityLabel?.();
