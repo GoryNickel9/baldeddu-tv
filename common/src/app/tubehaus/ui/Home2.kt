@@ -307,6 +307,7 @@ private fun YtFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: su
     val shorts = "shorts" !in prefs.homeHidden
     val compact = prefs.compactList
     val list = rememberLazyListState()
+    PreloadVisible(app, videos, list)
     val scope = rememberQuietScope()
     LaunchedEffect(list, items.size) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->

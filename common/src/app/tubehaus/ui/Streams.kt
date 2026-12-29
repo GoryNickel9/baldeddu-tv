@@ -64,6 +64,13 @@ object Streams {
         return request(scope, id).await()
     }
 
+    /** Bound outstanding lookups even when scrolling cancels the consumers. */
+    internal suspend fun speculative(scope: CoroutineScope, id: String): Stream? {
+        cached(id)?.let { return it }
+        if (id !in going && going.size >= PRELOAD_COUNT) return null
+        return request(scope, id).await()
+    }
+
     /** asks for [id] now, for later; does nothing when it is kept or on its way already */
     fun prefetch(scope: CoroutineScope, id: String) {
         if (cached(id) != null) return

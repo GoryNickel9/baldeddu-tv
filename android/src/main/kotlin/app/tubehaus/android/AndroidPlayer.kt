@@ -51,6 +51,7 @@ import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.preload.DefaultPreloadManager
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -460,6 +461,51 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         }
     }
 
+    // Share ExoPlayer's playback thread, allocator and network stack. No second decoder or audio focus.
+    private val preloads by lazy {
+        DefaultPreloadManager.Builder(ctx) { DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(650L) }
+            .setPreloadLooper(exo.playbackLooper)
+            .setLoadControl(memoryControl)
+            .setDataSourceFactory(dataSource)
+            .build()
+    }
+    private val pending = mutableMapOf<String, MediaItem>()
+    private var adopted: MediaItem? = null
+    internal val usingPreload get() = adopted != null
+    private var expiry: kotlinx.coroutines.Job? = null
+
+    override fun preload(s: Stream, o: PlayOptions, rank: Int) {
+        if (!onScreen || tv || stream != null || o.audioOnly || s.live || s.video.isEmpty() ||
+            s.video.any { sabrIndex(it) != null } || s.id in pending || pending.size >= app.tubehaus.ui.PRELOAD_COUNT) return
+        val media = item(s, o, o.standbyCaption, o.standbyTranslate)
+        preloads.add(media, rank)
+        pending[s.id] = media
+        if (expiry == null) expiry = scope.launch { delay(30_000L); cancelPreloads() }
+        preloads.invalidate()
+    }
+
+    override fun cancelPreloads() {
+        expiry?.cancel()
+        expiry = null
+        pending.values.forEach { preloads.remove(it) }
+        pending.clear()
+    }
+
+    private fun setPreparedSource(media: MediaItem, pos: Long) {
+        val warm = pending[media.mediaId]
+        // Details can replace the card title while the same DASH tracks are loading.
+        val source = if (pos == 0L && !opts.audioOnly && warm != null && warm.localConfiguration == media.localConfiguration)
+            preloads.getMediaSource(warm) else null
+        if (source != null) {
+            adopted = pending.remove(media.mediaId)
+            exo.setMediaSource(source, pos)
+            if (warm != media) exo.replaceMediaItem(0, media)
+        } else {
+            exo.setMediaItem(media, pos)
+        }
+        cancelPreloads()
+    }
+
     override fun load(s: Stream, o: PlayOptions) {
         if (!o.autoplay || (o.diagnostics != null && opts.diagnostics === o.diagnostics)) o.diagnostics?.interrupt()
         // the same video again (fresh stream URLs) keeps the language you picked
@@ -498,6 +544,8 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     /** the video into the player at [pos]: a SABR one as its own conversation, anything else as a media item */
     private fun setSource(s: Stream, pos: Long) {
         sabr?.close(); sabr = null
+        adopted?.let { preloads.remove(it) }
+        adopted = null
         val host = app.tubehaus.engine.Sabr.host as? WebSabr
         val a = if (host != null && !s.live && s.video.isNotEmpty()) sabrAudio(s) else null
         if (host == null || a == null) {
@@ -507,9 +555,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
                 s.video.any { "/companion/sabr" in it.url } -> "sabr"
                 else -> "direct"
             }
-            exo.setMediaItem(item(s), pos)
+            setPreparedSource(item(s), pos)
             return
         }
+        cancelPreloads()
         playbackMethod = "sabr"
         val v = if (opts.audioOnly) null else sabrVideo(s)
         val p = SabrPlay(host, s.id, a, v, sabrIndex(a) ?: return, v?.let { sabrIndex(it) } ?: -1, s.lengthSec * 1000L, pos)
@@ -584,7 +633,10 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         exo.replaceMediaItem(exo.currentMediaItemIndex, cur.buildUpon().setMediaMetadata(cur.mediaMetadata.buildUpon().setTitle(title).build()).build())
     }
 
-    private fun item(s: Stream): MediaItem {
+    private fun item(
+        s: Stream, opts: PlayOptions = this.opts, loadedCaption: Caption? = this.loadedCaption,
+        loadedTranslate: String? = this.loadedTranslate,
+    ): MediaItem {
         // An empty video artwork is deliberate. ArtProvider would otherwise rebuild the YouTube URL from the ID.
         val artUri = if (opts.artwork.isEmpty()) null else
             ArtProvider.uriFor(ctx, s.id, opts.artwork) ?: opts.artwork.takeIf { it.isNotEmpty() }?.let(Uri::parse)
@@ -710,6 +762,7 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
     fun onScreen(shown: Boolean) {
         if (onScreen == shown) return
         onScreen = shown
+        if (!shown) cancelPreloads()
         pictureTracks()
     }
 
@@ -825,6 +878,9 @@ class AndroidPlayer(private val ctx: Context) : VideoPlayer {
         sabr?.close(); sabr = null
         exo.stop()
         exo.clearMediaItems()
+        cancelPreloads()
+        adopted?.let { preloads.remove(it) }
+        adopted = null
         stream = null
         st.value = PlayerState()
     }

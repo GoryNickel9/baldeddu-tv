@@ -481,6 +481,7 @@ object YouTube {
             featuredText = player.at("description").text ?: "",
             shelves = Page(parseShelves(sections, id), continuationOf(sel)),
             posts = Page(parsePosts(sel), continuationOf(sel)),
+            sortTokens = channelSortTokens(sel),
         )
     }
 

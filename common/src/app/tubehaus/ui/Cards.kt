@@ -98,7 +98,7 @@ fun VideoRow(v: Video, app: AppState, queue: List<Video> = emptyList(), earlier:
     // a narrow column (a small window, a split screen): the picture gives way so the title stays readable
     androidx.compose.foundation.layout.BoxWithConstraints { val tw = minOf(thumbWidth, maxWidth * 0.42f)
     Row(
-        Modifier.fillMaxWidth().homeImpression(app, v).let { if (onClick == null) it.warmOnPress(app, v) else it }.tvClickable(Round(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue, before = earlier) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().homeImpression(app, v).let { if (onClick == null || (app.platform.preloadVisibleVideos && (app.current is Screen.Local || app.current is Screen.Playlist))) it.warmOnPress(app, v) else it }.tvClickable(Round(16.dp), onLongClick = { menu.value = true }) { if (onClick != null) onClick() else app.watch(v, queue, before = earlier) }.padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         // big: YouTube's search results on a computer, a large picture and a larger title beside it
         Thumb(v, app, Modifier.width(tw), rounded = if (big) 18 else 12)

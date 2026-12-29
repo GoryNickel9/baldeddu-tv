@@ -43,6 +43,7 @@ interface Platform {
     fun setAutostart(on: Boolean): Boolean = false
     /** new video notifications come while TubeHaus is closed: Android's job scheduler (android/UploadAlerts.kt) */
     val notifiesUploads: Boolean get() = false
+    val preloadVisibleVideos: Boolean get() = false
     val player: VideoPlayer
     /** a picture request whose pixels code can read (Android draws to the GPU by default, which software canvases refuse) */
     fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b
@@ -224,6 +225,8 @@ data class PlayOptions(
 
 interface VideoPlayer {
     val state: StateFlow<PlayerState>
+    fun preload(s: Stream, o: PlayOptions, rank: Int) {}
+    fun cancelPreloads() {}
     fun load(s: Stream, o: PlayOptions)
     fun play()
     fun pause()

@@ -272,6 +272,11 @@ fun ItemGrid(
     if (tv) LaunchedEffect(list.isNotEmpty()) {
         if (list.isNotEmpty() && !focused) { delay(150); focused = runCatching { first.requestFocus() }.isSuccess }
     }
+    PreloadVisible(app, list) {
+        if (state.isScrollInProgress) emptyList() else with(state.layoutInfo) {
+            visibleItemsInfo.filter { it.offset.y + it.size.height / 2 in viewportStartOffset until viewportEndOffset }.map { it.key }
+        }
+    }
     val big = rows && wideRows
     // the cards already shown: those arrive once, not again each time they scroll back into view
     val seen = remember { HashSet<Any>() }

@@ -189,8 +189,11 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
     val androidPlayer by playerLazy
     /** the app is on the phone's screen (#129: the picture with Android Auto connected); never makes the player itself */
-    var appOnScreen = true
-        set(v) { field = v; if (playerLazy.isInitialized()) androidPlayer.onScreen(v) }
+    private val foreground = androidx.compose.runtime.mutableStateOf(true)
+    var appOnScreen: Boolean
+        get() = foreground.value
+        set(v) { foreground.value = v; if (playerLazy.isInitialized()) androidPlayer.onScreen(v) }
+    override val preloadVisibleVideos get() = appOnScreen && !tv
     override val player: VideoPlayer get() = androidPlayer
 
     /** lets multicast packets in while looking for Cast devices (Android drops them otherwise) */

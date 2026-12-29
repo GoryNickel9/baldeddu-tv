@@ -59,6 +59,7 @@ import androidx.compose.foundation.horizontalScroll
 import app.tubehaus.data.meta
 import app.tubehaus.engine.Channel
 import app.tubehaus.engine.ChannelAbout
+import app.tubehaus.engine.ChannelOrder
 import app.tubehaus.engine.ChannelPage
 import app.tubehaus.engine.ChannelTab
 import app.tubehaus.engine.Item
@@ -142,9 +143,21 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
         "posts" -> ChannelPosts(app, id, tab, ::load, header)
         else -> {
             val scope = rememberQuietScope()
-            val pager = rememberKeptPager(app.keptPages, Triple(id, tab, query), {
+            val sortable = query == null && (kind == "videos" || kind == "streams")
+            val controlsKey = "channelOrder" to Triple(id, tab, query)
+            val controls = remember(controlsKey) {
+                app.keptPages[controlsKey] as? ChannelControls
+                    ?: ChannelControls().also { app.keptPages[controlsKey] = it }
+            }
+            val order = if (sortable) controls.order else ChannelOrder.NEWEST
+            val pageKey = Triple(id, tab, query ?: order)
+            val pager = rememberKeptPager(app.keptPages, pageKey, {
                 val q = query
-                if (q != null) YouTube.channelSearch(id, q) else load().items
+                when {
+                    q != null -> YouTube.channelSearch(id, q)
+                    order == ChannelOrder.NEWEST -> load().also { controls.tokens = it.sortTokens }.items
+                    else -> YouTube.browseMore(controls.tokens.getValue(order))
+                }
             }, { YouTube.browseMore(it) }) { started ->
                 // The kept list can outlive its header. A channel search has no header of its own.
                 if (head == null) head = app.keptPages[keptHead] as? ChannelPage
@@ -157,18 +170,16 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
             if (kind == "shorts") LaunchedEffect(pager.items.size) { app.channelShorts = pager.items.filterIsInstance<Video>() }
             if (pager.items.isEmpty() && pager.error != null && head == null) Problem(pager.error!!) { scope.launch { pager.load() } }
             else ItemGrid(
-                pager.items, app, state = rememberKeptGridState(app.keptPages, Triple(id, tab, query)), loading = pager.loading, onEnd = { pager.loadMore() },
+                pager.items, app, state = rememberKeptGridState(app.keptPages, pageKey), loading = pager.loading, onEnd = { pager.loadMore() },
                 rows = kind in ROW_TABS,
                 header = {
                     Column {
                         header()
-                        // the tab's videos one after another, in the order shown (#395)
-                        val vids = pager.items.filterIsInstance<Video>().filter { !it.live }
-                        if (query == null && kind in setOf("videos", "streams") && vids.size > 1) TextButton(
-                            onClick = { app.watch(vids[0], vids.drop(1)) }, modifier = Modifier.padding(horizontal = 8.dp),
-                        ) {
-                            Icon(Sym.PlayArrow.fill, null, Modifier.size(18.dp))
-                            Text(tr("Play all"), modifier = Modifier.padding(start = 4.dp))
+                        if (sortable) {
+                            val videos = pager.items.filterIsInstance<Video>().filterNot { it.live || it.upcoming }
+                            ChannelOrderBar(controls, videos.isNotEmpty()) {
+                                app.watch(videos.first(), videos.drop(1))
+                            }
                         }
                         if (pager.items.isEmpty() && pager.started && !pager.loading) {
                             val error = pager.error
@@ -179,6 +190,31 @@ fun ChannelScreen(app: AppState, id: String, name: String) {
                 },
             )
         }
+    }
+}
+
+internal class ChannelControls {
+    var order by mutableStateOf(ChannelOrder.NEWEST)
+    var tokens by mutableStateOf(emptyMap<ChannelOrder, String>())
+}
+
+@Composable
+internal fun ChannelOrderBar(controls: ChannelControls, canPlay: Boolean, play: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (order in ChannelOrder.entries) {
+            if (order != ChannelOrder.NEWEST && order !in controls.tokens) continue
+            val label = when (order) {
+                ChannelOrder.NEWEST -> tr("Latest")
+                ChannelOrder.POPULAR -> tr("Popular")
+                ChannelOrder.OLDEST -> tr("Oldest")
+            }
+            Chip(controls.order == order, { controls.order = order }, label, pill = true)
+        }
+        if (canPlay) Chip(false, play, tr("Play all"), Sym.PlayArrow.fill, pill = true)
     }
 }
 

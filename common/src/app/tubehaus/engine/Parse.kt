@@ -53,6 +53,22 @@ private fun searchShelfTitle(v: JsonElement): String? {
     return t
 }
 
+/** The selected Latest chip can omit its token. Preserve each position so
+ * Popular and Oldest never shift when one action is missing. */
+internal fun channelSortTokens(root: JsonElement?): Map<ChannelOrder, String> {
+    val grid = root.at("richGridRenderer") ?: root ?: return emptyMap()
+    val header = grid.at("header") ?: grid
+    val chips = header.findAll("chipViewModel", limit = 3).ifEmpty {
+        header.findAll("chipCloudChipRenderer", limit = 3)
+    }
+    return buildMap {
+        for (order in listOf(ChannelOrder.POPULAR, ChannelOrder.OLDEST)) {
+            val token = chips.getOrNull(order.ordinal)?.findFirst("token").str
+            if (!token.isNullOrBlank()) put(order, token)
+        }
+    }
+}
+
 /** The last "load more" token below [root] (the one that continues this list). */
 fun continuationOf(root: JsonElement?): String? {
     if (root == null) return null

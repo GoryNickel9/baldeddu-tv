@@ -157,16 +157,16 @@ fun Modifier.tvClickable(shape: Shape = Round(12.dp), onLongClick: (() -> Unit)?
  * dark, black on light), the others a quiet grey. Home, Subscriptions' groups, search, comments.
  */
 @Composable
-fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+fun Chip(selected: Boolean, onClick: () -> Unit, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, pill: Boolean = false) {
     val c = MaterialTheme.colorScheme
     // YouTube's chips: rounded rectangles (a TV keeps the pills, easier to see from the sofa)
     val tvChip = LocalPlatform.current.tv
-    val shape = if (tvChip) Round(50) else Round(8.dp)
+    val shape = if (tvChip || pill) Round(50) else Round(8.dp)
     // the colours turn over smoothly when it is chosen
     val bg by animateColorAsState(if (selected) c.onSurface else c.surfaceVariant, tween(Motion.SHORT))
     val fg by animateColorAsState(if (selected) c.surface else c.onSurface, tween(Motion.SHORT))
     Row(
-        Modifier.height(if (tvChip) 36.dp else 32.dp).tvClickable(shape, sink = 0.94f, onClick = onClick).semantics { this.selected = selected }.clip(shape).background(bg)
+        Modifier.height(if (tvChip || pill) 36.dp else 32.dp).tvClickable(shape, sink = 0.94f, onClick = onClick).semantics { this.selected = selected }.clip(shape).background(bg)
             .padding(horizontal = if (icon != null && label.isEmpty()) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -244,7 +244,7 @@ fun SectionLabel(t: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
-    if (v.live || v.short || v.id.isEmpty()) return this
+    if (v.live || v.short || v.upcoming || v.id.isEmpty()) return this
     return pointerInput(v.id) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -256,7 +256,11 @@ fun Modifier.warmOnPress(app: AppState, v: Video): Modifier {
                 }
                 @Suppress("UNREACHABLE_CODE") false
             } ?: true
-            if (still && !app.platform.metered()) { Streams.prefetch(app.scope, v.id); Infos.prefetch(app.scope, v.id) }
+            if (still && !app.platform.metered() && !app.store.incognito.value &&
+                !app.store.settings.value.kids && !app.offline.has(v.id)) {
+                Streams.prefetch(app.scope, v.id)
+                Infos.prefetch(app.scope, v.id)
+            }
         }
     }
 }

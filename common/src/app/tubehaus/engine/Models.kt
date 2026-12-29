@@ -234,7 +234,10 @@ data class ChannelPage(
     val shelves: Page<Shelf> = Page(emptyList()),
     /** the Posts tab */
     val posts: Page<Post> = Page(emptyList()),
+    val sortTokens: Map<ChannelOrder, String> = emptyMap(),
 )
+
+enum class ChannelOrder { NEWEST, POPULAR, OLDEST }
 
 /** One tab of a channel: its name as YouTube shows it, what to ask for it, and what it is ("videos", "posts"...). */
 data class ChannelTab(val title: String, val params: String, val kind: String)

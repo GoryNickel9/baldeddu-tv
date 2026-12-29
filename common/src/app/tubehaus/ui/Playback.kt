@@ -589,10 +589,22 @@ class Playback(private val app: AppState) {
     }
 
     private fun start(s: Stream, startSec: Long?, autoplay: Boolean = true) {
+        prepareSource(s, video, startSec, autoplay, player::load)
+        player.setSound(soundFor(store.settings.value, s))
+    }
+
+    internal fun preload(s: Stream, v: Video, rank: Int) {
+        prepareSource(s, v, 0L, false) { source, options ->
+            app.platform.player.preload(source, options, rank)
+        }
+    }
+
+    private inline fun prepareSource(s: Stream, video: Video?, startSec: Long?, autoplay: Boolean,
+                                     apply: (Stream, PlayOptions) -> Unit) {
         val set = store.settings.value
         val cap = heightCap(s, if (app.platform.metered()) set.maxHeightMobileData else set.maxHeight)
         val choice = captionChoice(s)
-        player.load(
+        apply(
             // Settings → Frame rate (#411): the tracks it allows under the limit
             if (set.fpsPref.isEmpty()) s else s.copy(video = FrameRate.filter(s.video, cap, set.fpsPref)),
             PlayOptions(
@@ -614,7 +626,6 @@ class Playback(private val app: AppState) {
                 artwork = if (set.hideThumbs) "" else video?.thumbHigh.orEmpty(),
             ),
         )
-        player.setSound(soundFor(set, s))
     }
 
     /** the sound settings changed: the video playing now hears them at once */

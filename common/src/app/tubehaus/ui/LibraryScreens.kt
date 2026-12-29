@@ -804,7 +804,10 @@ fun LocalListScreen(app: AppState, key: String) {
             }
         }
     }
-    SplitList({ header(true) }) { inList -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (inList) 0.dp else 8.dp)) {
+    SplitList({ header(true) }) { inList ->
+        val listState = rememberLazyListState()
+        PreloadVisible(app, videos, listState)
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = if (inList) 0.dp else 8.dp)) {
         if (inList) item { header(false) }
         if (all.size > 8) item {
             OutlinedTextField(
