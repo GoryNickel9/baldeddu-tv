@@ -89,6 +89,12 @@ def jsave(p, v):
 
 
 def get(url, t=15):
+    # Reuse TLS for the subscription sweep only. Other downloads retain their opener.
+    if url.startswith("https://www.youtube.com/feeds/videos.xml?"):
+        status, _, body = _img_fetch_ka(url, t, agent="Mozilla/5.0", fallback=False)
+        if status >= 400:
+            raise urllib.error.HTTPError(url, status, http.client.responses.get(status, ""), {}, None)
+        return body
     return PIC.open(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=t).read()
 
 

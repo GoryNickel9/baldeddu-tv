@@ -11,6 +11,39 @@ def gv_url(path):
     return "https://%s/videoplayback?%s" % (host, rest)
 
 
+# Keep large, closed player ranges below the upstream throttling threshold.
+# Only one request is open at a time. SABR and URL-encoded ranges stay untouched.
+GV_PIECE = 10 << 20
+
+
+def gv_piece(rng):
+    match = re.fullmatch(r"bytes=(\d{1,20})-(\d{1,20})", (rng or "").strip())
+    if not match:
+        return rng, None
+    start, last = map(int, match.groups())
+    if last - start < GV_PIECE:
+        return rng, None
+    return "bytes=%d-%d" % (start, start + GV_PIECE - 1), (start, last)
+
+
+def gv_piece_headers(headers, start, last, total=None):
+    """Validate a partial reply before promising bytes from multiple requests."""
+    m = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", (headers.get("Content-Range") or "").strip())
+    if not m:
+        raise ValueError("Missing range")
+    a, e, size = map(int, m.groups())
+    last = min(last, size - 1)
+    if a != start or last < a or e != min(last, a + GV_PIECE - 1) or (total is not None and size != total):
+        raise ValueError("Inconsistent range")
+    length = headers.get("Content-Length")
+    if length is not None and str(length) != str(e - a + 1):
+        raise ValueError("Inconsistent length")
+    out = {k: headers[k] for k in ("Content-Type", "Accept-Ranges", "Content-Disposition") if headers.get(k)}
+    out["Content-Range"] = "bytes %d-%d/%d" % (a, last, size)
+    out["Content-Length"] = str(last - a + 1)
+    return out, size
+
+
 def gv_agent(url):
     """the User-Agent of the client a stream address was made for (its c=): YouTube may refuse another one"""
     c = _qarg(url, "c") or ""

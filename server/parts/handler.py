@@ -1,4 +1,47 @@
 # TubeHaus server, part "handler": loaded by tubehaus_server.py into its one namespace, in order
+def _accepts_gzip(value):
+    coding, sep, options = value.strip().lower().partition(";")
+    if coding.strip() != "gzip":
+        return False
+    if not sep:
+        return True
+    key, _, quality = options.partition("=")
+    try:
+        return key.strip() == "q" and 0 < float(quality) <= 1
+    except ValueError:
+        return False
+
+
+def _send_manifest(handler, text, content_type, diagnostics=None):
+    import zlib
+    # Compress long replays in batches, without allocating the full text first.
+    replay = isinstance(text, tuple)
+    large = replay or len(text) > 20000
+    accepted = handler.headers.get("Accept-Encoding", "") if large else ""
+    compressed = any(_accepts_gzip(value) for value in accepted.split(","))
+    if replay:
+        body = bytearray()
+        encoder = zlib.compressobj(3, wbits=16 + zlib.MAX_WBITS) if compressed else None
+        for batch in _replay_lines(text):
+            part = batch.encode()
+            body.extend(encoder.compress(part) if encoder else part)
+        if encoder:
+            body.extend(encoder.flush())
+    else:
+        body = gzip.compress(text.encode(), compresslevel=3) if compressed else text.encode()
+    handler.send_response(200)
+    handler.send_header("Content-Type", content_type)
+    if diagnostics and "cacheAge" in diagnostics:
+        handler.send_header("X-Video-Cache-Age", str(diagnostics["cacheAge"]))
+    if large:
+        handler.send_header("Vary", "Accept-Encoding")
+    if compressed:
+        handler.send_header("Content-Encoding", "gzip")
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
 class H(BaseHTTPRequestHandler):
     # Invidious re-dialled TCP for every companion call under HTTP/1.0; 1.1 keeps
     # the socket. Every reply below either sends a real Content-Length or sets
@@ -755,7 +798,7 @@ class H(BaseHTTPRequestHandler):
         self.send(404, {"error": "not found"})
 
 
-    def _pipe_resume(self, req, resp, code, hdrs, t0):
+    def _pipe_resume(self, req, resp, code, hdrs, t0, piece_total=None):
         """Copy an upstream body to the client, resuming with Range when the
         connection is cut short. Nothing is buffered, so length does not matter."""
         want = hdrs.get("Content-Length")
@@ -787,10 +830,12 @@ class H(BaseHTTPRequestHandler):
             base = None
         elif base is not None and last and want is not None and int(last) - base + 1 != want:
             base = None                         # Content-Range and Content-Length disagree: which is right isn't known
+        piece_end = min(GV_PIECE, want) if piece_total is not None else None
         while True:
             try:
                 a = time.time()
-                chunk = (getattr(resp, "read1", None) or resp.read)(1 << 20)
+                size = min(1 << 20, piece_end - sent) if piece_end else 1 << 20
+                chunk = (getattr(resp, "read1", None) or resp.read)(size)
                 wait_s += time.time() - a
                 wait_b += len(chunk)
             except Exception as ex:
@@ -812,22 +857,30 @@ class H(BaseHTTPRequestHandler):
                     # more (a replacement longer than asked for) isn't the player's, so it isn't waited for
                     getattr(resp, "close", lambda: None)()
                     break
-                if wait_s < GV_SLOW_S:
-                    continue
-                if wait_b >= slow_bps * wait_s or want is None or base is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
-                    wait_s, wait_b = 0.0, 0
-                    continue
-                slow += 1
-                getattr(resp, "close", lambda: None)()
-            if want is None or base is None or sent >= want or resumes >= 8:
+                if piece_end is None or sent < piece_end:
+                    if wait_s < GV_SLOW_S:
+                        continue
+                    if wait_b >= slow_bps * wait_s or want is None or base is None or want - sent < GV_SLOW_LEFT or resumes >= 8:
+                        wait_s, wait_b = 0.0, 0
+                        continue
+                    slow += 1
+            getattr(resp, "close", lambda: None)()
+            # Completing a piece doesn't consume the retry budget for broken connections.
+            next_piece = piece_end is not None and sent == piece_end
+            if want is None or base is None or sent >= want or (resumes >= 8 and not next_piece):
                 break
             wait_s, wait_b = 0.0, 0
-            resumes += 1
+            if not next_piece:
+                resumes += 1
             r2 = urllib.request.Request(req.full_url, method="GET")
             for k, v in req.header_items():
                 if k.lower() != "range":
                     r2.add_header(k, v)
-            r2.add_header("Range", "bytes=%d-%s" % (base + sent, last))
+            to = last
+            if piece_end is not None:
+                piece_end = min(want, sent + GV_PIECE)
+                to = base + piece_end - 1
+            r2.add_header("Range", "bytes=%d-%s" % (base + sent, to))
             try:
                 # WARP sometimes refuses a new tunnel (502 on CONNECT): try again twice before giving up
                 for i in range(3):
@@ -844,6 +897,12 @@ class H(BaseHTTPRequestHandler):
                 if resp.status != 206 or not (resp.headers.get("Content-Range") or "").startswith("bytes %d-" % (base + sent)):
                     getattr(resp, "close", lambda: None)()
                     raise ValueError("answered %s, not bytes from %d" % (resp.status, base + sent))
+                if piece_total is not None:
+                    try:
+                        gv_piece_headers(resp.headers, base + sent, to, piece_total)
+                    except ValueError:
+                        resp.close()
+                        raise
             except Exception as ex:
                 log("stream", "resume FAIL %dB %s" % (sent, repr(ex)[:60]), t0)
                 if isinstance(ex, urllib.error.HTTPError) and ex.code == 403:
@@ -888,6 +947,9 @@ class H(BaseHTTPRequestHandler):
         h = {"User-Agent": VIS_UA, "Origin": "https://www.youtube.com", "Referer": "https://www.youtube.com/"}
         if self.headers.get("Range"):
             h["Range"] = self.headers["Range"]
+        bounds = None
+        if h.get("Range") and "range" not in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query, keep_blank_values=True):
+            h["Range"], bounds = gv_piece(h["Range"])
         req = urllib.request.Request(url, headers=h)
         t0 = time.time()
         try:
@@ -900,6 +962,13 @@ class H(BaseHTTPRequestHandler):
         except Exception as ex:
             log("stream", "FAIL %s" % repr(ex)[:80], t0)
             return self.send(502, {"error": "No connection to YouTube"})
+        if bounds and r.status == 206:
+            try:
+                headers, total = gv_piece_headers(r.headers, *bounds)
+            except ValueError:
+                r.close()
+                return self.send(502, {"error": "Inconsistent stream range"})
+            return self._pipe_resume(req, r, r.status, headers, t0, piece_total=total)
         return self._pipe_resume(req, r, r.status, r.headers, t0)
 
     def sabr_stream(self):
@@ -1098,15 +1167,7 @@ class H(BaseHTTPRequestHandler):
             log("dash", "%s FAIL %s" % (m.group(1), repr(ex)[:120]), t0)
             return self.send(504 if isinstance(ex, TimeoutError) else 502,
                              {"error": "Couldn't make the stream list: %s" % ex})
-        b = text.encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/dash+xml")
-        if "cacheAge" in diagnostics:
-            self.send_header("X-Video-Cache-Age", str(diagnostics["cacheAge"]))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+        _send_manifest(self, text, "application/dash+xml", diagnostics)
 
     def hls(self, p):
         # /api/p/hls/<id>.m3u8 (the list of qualities), /api/p/hls/<id>/<itag>.m3u8 (one of them)
@@ -1119,17 +1180,11 @@ class H(BaseHTTPRequestHandler):
                 h = max(0, min(4320, int(self.qs().get("h") or 0)))
             except ValueError:
                 h = 0
-            text = hls_media(m.group(1), m.group(2)) if m.group(2) else hls_master(m.group(1), h)
+            text = _hls_value(m.group(1), m.group(2)) if m.group(2) else hls_master(m.group(1), h)
         except Exception as ex:
             log("hls", "%s FAIL %s" % (p.rsplit("/hls/", 1)[-1][:24], repr(ex)[:120]), t0)
             return self.send(502, {"error": "Couldn't make the stream list: %s" % ex})
-        b = text.encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/vnd.apple.mpegurl")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+        _send_manifest(self, text, "application/vnd.apple.mpegurl")
 
     def sabr_live(self, part, t0, vid=None):
         """/api/p/live/sabr/<master.m3u8|media.m3u8|seg>?v=..: the SABR helper's live HLS, its relative

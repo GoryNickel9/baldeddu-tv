@@ -5,7 +5,7 @@
 # format's index (sidx box) gives its segments as byte ranges of the one file,
 # fetched through this server's stream proxy like everything else.
 HLS_KEEP = 300
-hls_cache = {}         # (id, itag) -> (ts, playlist text)
+hls_cache = {}         # (id, itag) -> (ts, playlist text or compact replay parameters)
 hls_lk = threading.Lock()
 hls_wait = {}          # (id, itag) -> Event: an in-flight build shared between warmup and client requests
 HLS_WAIT_TIMEOUT = 65  # longer than _video_json + 30s gv_open so a follower does not duplicate an active build
@@ -215,6 +215,84 @@ def _dash_ranges(formats, ready_itag=None):
         raise ValueError("no streams: missing " + "/".join(sorted(missing)) + " index")
 
 
+# A finished live stream can still consist of numbered fragments without a
+# seek index. Only direct post-live formats use this path. Ordinary MP4s keep
+# the fork's bounded index probes and SABR keeps its own transport.
+SQ_FRESH, SQ_TRIES, SQ_KEEP = 600, 3, 200
+SQ_MAX_SEGMENTS = 43200  # 12 hours at one segment per second
+sq_cache = {}
+
+
+def _replay_formats(d):
+    if not d.get("isPostLiveDvr") or d.get("liveNow"):
+        return []
+    formats = [f for f in d.get("adaptiveFormats") or [] if f.get("url")]
+    if any(f.get("index") for f in formats):
+        return []
+    return [f for f in formats if f["url"].startswith("https://")]
+
+
+def _sq_head(f, number):
+    url = f["url"] + ("&" if "?" in f["url"] else "?") + "sq=%d" % number
+    with gv_open(url, "bytes=0-1023", 8) as response:
+        return response.headers, response.read(1024)
+
+
+def _sq_probe(formats, length):
+    # The last timestamp marks the beginning of the last piece.
+    audio_first = sorted(formats, key=lambda f: not (f.get("type") or "").startswith("audio/"))
+    for f in audio_first[:SQ_TRIES]:
+        try:
+            headers, _ = _sq_head(f, 0)
+            last = int(headers.get("X-Head-Seqnum"))
+            at_ms = int(headers.get("X-Head-Time-Millis"))
+            if not 0 < last <= 2**31 - 1 or not 0 < at_ms <= 2**53:
+                continue
+            seconds = at_ms / (1000 * last)
+            if not 0.1 <= seconds <= 60:
+                continue
+            missing = last + 1 - length / seconds if length > 0 else 0
+            first = int(missing) if missing > 3 else 0
+            if 1 <= last + 1 - first <= SQ_MAX_SEGMENTS:
+                return first, last, seconds
+        except (OSError, ValueError, TypeError, http.client.HTTPException):
+            continue
+    raise ValueError("No valid post-live segment timeline")
+
+
+def _sq_timeline(vid, d, formats):
+    # HLS video, audio and DASH can start simultaneously. Share the metadata
+    # probe, never the media payload. A shortened DVR window changes the key.
+    length = max(0, int(d.get("lengthSeconds") or 0))
+    key = (vid, None)
+    with hls_lk:
+        hit = sq_cache.get(vid)
+        if hit and hit[1] == length and time.monotonic() - hit[0] < SQ_FRESH:
+            return hit[2]
+        pending = hls_wait.get(key)
+        if pending is None:
+            hls_wait[key] = threading.Event()
+    if pending is not None:
+        if not pending.wait(HLS_WAIT_TIMEOUT):
+            raise TimeoutError("Post-live metadata timed out")
+        with hls_lk:
+            hit = sq_cache.get(vid)
+        if hit and hit[1] == length and time.monotonic() - hit[0] < SQ_FRESH:
+            return hit[2]
+        raise ValueError("Post-live metadata unavailable")
+    try:
+        timeline = _sq_probe(formats, length)
+        with hls_lk:
+            sq_cache.pop(vid, None)
+            sq_cache[vid] = (time.monotonic(), length, timeline)
+            if len(sq_cache) > SQ_KEEP:
+                sq_cache.pop(next(iter(sq_cache)))
+        return timeline
+    finally:
+        with hls_lk:
+            hls_wait.pop(key).set()
+
+
 def _fill_ranges(d):
     """Recordings of a stream that has just ended come without YouTube's initRange/indexRange for their
     formats (#86), and the HLS and DASH lists need both: read them from each MP4 stream's first bytes."""
@@ -237,8 +315,10 @@ def _fill_ranges(d):
 
 def _hls_formats(d):
     """(video formats, [the best AAC audio per language, the original first]) Apple's player can take: H.264 and AAC in MP4"""
-    _fill_ranges(d)
-    fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and f.get("init") and f.get("index")]
+    fs = _replay_formats(d)
+    if not fs:
+        _fill_ranges(d)
+        fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and f.get("init") and f.get("index")]
     video = [f for f in fs if (f.get("type") or "").startswith("video/mp4") and 'codecs="avc1' in f["type"]]
     best, drc_best = {}, {}
     for f in fs:
@@ -264,6 +344,12 @@ def hls_master(vid, h=0):
     """all qualities, or with h only the best one up to h high (so the player can't step down on its own)"""
     d = _video_json(vid)
     video, audios = _hls_formats(d)
+    if not _replay_formats(d):
+        # A previous master may have pointed to a temporary numbered replay.
+        with hls_lk:
+            sq_cache.pop(vid, None)
+            for key in [k for k, hit in hls_cache.items() if k[0] == vid and isinstance(hit[1], tuple)]:
+                del hls_cache[key]
     if not video or not audios:
         raise ValueError("no H.264/AAC streams")
     audio = audios[0]
@@ -311,7 +397,7 @@ def hls_master(vid, h=0):
         warm_tags = [str(video[0]["itag"]), aref]
         def _warm_hls(v, tag):
             try:
-                hls_media(v, tag)
+                _hls_value(v, tag)  # Only warm the cache, don't render a large playlist.
             except Exception:
                 pass
         for tag in warm_tags:
@@ -358,8 +444,16 @@ def dash_mpd(vid, ready_itag=None, *, diagnostics=None):
     and VP9 (WebM). (The companion's list, used before the built-in engine, had only the MP4 ones.) HDR (VP9.2, BT.2020) is left out where the same size exists
     in SDR (HDR looks washed out on SDR screens); where it is the only one, as 8K often is, it stays."""
     d = _video_json(vid) if diagnostics is None else _video_json(vid, diagnostics=diagnostics)
-    _dash_ranges(d.get("adaptiveFormats") or [], ready_itag)
-    fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and f.get("init") and f.get("index")]
+    fs = _replay_formats(d)
+    if fs:
+        first, last, seconds = _sq_timeline(vid, d, fs)
+        duration = "%.3f" % ((last - first + 1) * seconds)
+        ticks = round(seconds * 1_000_000)
+    else:
+        first = None
+        duration = str(int(d.get("lengthSeconds") or 0))
+        _dash_ranges(d.get("adaptiveFormats") or [], ready_itag)
+        fs = [f for f in d.get("adaptiveFormats") or [] if f.get("url") and f.get("init") and f.get("index")]
     if not fs:
         raise ValueError("no streams")
     esc = lambda s: str(s).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
@@ -388,7 +482,7 @@ def dash_mpd(vid, ready_itag=None, *, diagnostics=None):
         sets.setdefault(gkey, group)
     out = ['<?xml version="1.0" encoding="utf-8"?>',
            '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" minBufferTime="PT1.500S" profiles="urn:mpeg:dash:profile:isoff-main:2011" '
-           'type="static" mediaPresentationDuration="PT%dS"><Period>' % int(d.get("lengthSeconds") or 0)]
+           'type="static" mediaPresentationDuration="PT%sS"><Period>' % duration]
     for n, ((kind, mime, tid), group) in enumerate(sorted(sets.items(), key=lambda x: x[0][0])):
         tr = _atrack(group[0]) if kind == "audio" else {}
         lang = ' lang="%s"' % esc(tr["lang"]) if tr.get("lang") else ""
@@ -412,6 +506,12 @@ def dash_mpd(vid, ready_itag=None, *, diagnostics=None):
             out.append("<Representation %s>" % attrs)
             if kind == "audio":
                 out.append('<AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="%d"/>' % int(f.get("audioChannels") or 2))
+            if first is not None:
+                media = esc(_companion_url(f["url"]).replace("$", "$$"))
+                out.append('<SegmentTemplate media="%s&amp;sq=$Number$" startNumber="%d" timescale="1000000" '
+                           'duration="%d" presentationTimeOffset="%d"/></Representation>' %
+                           (media, first, ticks, first * ticks))
+                continue
             out.append("<BaseURL>%s</BaseURL>" % esc(_companion_url(f["url"])))
             out.append('<SegmentBase indexRange="%s"><Initialization range="%s"/></SegmentBase></Representation>' % (esc(f["index"]), esc(f["init"])))
         out.append("</AdaptationSet>")
@@ -424,7 +524,9 @@ def _hls_media_build(vid, itag):
     num, _, lang = itag.partition("-")
     ad = lang.endswith("-ad")
     lang = lang[:-3] if ad else lang
-    cands = [f for f in d.get("adaptiveFormats") or [] if str(f.get("itag")) == num and f.get("index") and f.get("url")]
+    replay = _replay_formats(d)
+    formats = replay or d.get("adaptiveFormats") or []
+    cands = [f for f in formats if str(f.get("itag")) == num and (replay or f.get("index")) and f.get("url")]
     if cands and (cands[0].get("type") or "").startswith("audio/"):
         tr = lambda f: _atrack(f)
         if lang:
@@ -438,6 +540,16 @@ def _hls_media_build(vid, itag):
     if not f:
         raise ValueError("no such format")
     url = _companion_url(f["url"])
+    if replay:
+        first, last, seconds = _sq_timeline(vid, d, replay)
+        _, head = _sq_head(f, first)
+        pos = 0
+        for kind in (b"ftyp", b"moov"):
+            size = int.from_bytes(head[pos:pos + 4], "big")
+            if head[pos + 4:pos + 8] != kind or not 8 <= size <= 1 << 20:
+                raise ValueError("Missing MP4 replay initialization")
+            pos += size
+        return _hls_keep(vid, itag, (url, first, last, seconds, pos))
     i0, i1 = (int(x) for x in f["index"].split("-"))
     init_end = int(f["init"].split("-")[1])
     refs, pos = _sidx(gv_open(f["url"], "bytes=%d-%d" % (i0, i1), 30).read())
@@ -449,7 +561,23 @@ def _hls_media_build(vid, itag):
         out += ["#EXTINF:%.3f," % dur, "#EXT-X-BYTERANGE:%d@%d" % (size, pos), url]
         pos += size
     out.append("#EXT-X-ENDLIST")
-    text = "\n".join(out) + "\n"
+    return _hls_keep(vid, itag, "\n".join(out) + "\n")
+
+
+def _replay_lines(value):
+    url, first, last, seconds, header = value
+    # Don't hold hls_lk or retain thousands of copies of a signed URL.
+    prefix = ("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-PLAYLIST-TYPE:VOD\n"
+              "#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-INDEPENDENT-SEGMENTS\n"
+              '#EXT-X-MAP:URI="%s&sq=%d",BYTERANGE="%d@0"\n') % (math.ceil(seconds) + 1, first, url, first, header)
+    piece = "#EXTINF:%.3f,\n%s&sq=" % (seconds, url)
+    yield prefix
+    for start in range(first, last + 1, 64):
+        yield "".join(piece + str(n) + "\n" for n in range(start, min(start + 64, last + 1)))
+    yield "#EXT-X-ENDLIST\n"
+
+
+def _hls_keep(vid, itag, text):
     with hls_lk:
         hls_cache[(vid, itag)] = (time.time(), text)
         if len(hls_cache) > HLS_KEEP:
@@ -460,16 +588,23 @@ def _hls_media_build(vid, itag):
 
 def hls_media(vid, itag):
     """one format's list; itag is "140", or "140-ko" / "140-en-ad" for one language of a dubbed audio format"""
+    value = _hls_value(vid, itag)
+    return value if isinstance(value, str) else "".join(_replay_lines(value))
+
+
+def _hls_value(vid, itag):
+    """Return an indexed playlist or the compact parameters of a numbered replay."""
     key = (vid, itag)
     for attempt in range(2):
         with hls_lk:
             hit = hls_cache.get(key)
-            if hit and time.time() - hit[0] < VID_FRESH:
-                return hit[1]
+            fresh = hit and time.time() - hit[0] < VID_FRESH
             ev = hls_wait.get(key)
-            mine = ev is None
+            mine = not fresh and ev is None
             if mine:
                 ev = hls_wait[key] = threading.Event()
+        if fresh:
+            return hit[1]
         if mine:
             try:
                 return _hls_media_build(vid, itag)

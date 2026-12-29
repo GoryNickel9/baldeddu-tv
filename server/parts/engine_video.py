@@ -219,6 +219,7 @@ def gv_cut_off(url, rng):
         for k in [k for k in vid_cache if k.split("?")[0] == "/api/v1/videos/" + vid]:
             vid_cache.pop(k, None)
     with hls_lk:
+        sq_cache.pop(vid, None)
         for k in [k for k in hls_cache if k[0] == vid]:
             hls_cache.pop(k, None)
     with eng_futs_lk:

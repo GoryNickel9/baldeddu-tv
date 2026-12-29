@@ -616,11 +616,40 @@ On web and Android, refreshing All or New to you prioritizes videos absent from 
 
 **Validation.** The final server and web build passed 114 Node tests and 666 Python tests locally, with five Python skips. [GitHub checks](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/52292709544) and the [ARM64 build and smoke tests](https://github.com/GoryNickel9/baldeddu-tv/actions/runs/52292930042) passed. Both Raspberry Pi containers reported healthy at `ff627a67`. The data volume stayed unchanged. The APK signature matched 1.0.37 and its SHA-256 matched the published digest. Physical Android playback remains unverified.
 
+## 2026-12-29 — Baldeddu TV 1.0.41 for server and web
+
+**Included in [server-v1.0.41](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/server-v1.0.41).** These six changes from TubeHaus `main` build on fork revision `b4713d4e`. Server read-ahead (#529) remains disabled. The Android app, Home ranking and Takeout filters are unchanged. See the [release notes](RELEASE-1.0.41.md).
+
+| TubeHaus commit | Adaptation and regression coverage |
+| --- | --- |
+| [`cb11b72c`](https://github.com/biolend83/tubehaus/commit/cb11b72c) | Live transcripts preserve the preferred subtitle language. The web player repairs the old `au` value using the interface language and accepts three-letter language codes. |
+| [`4958dff6`](https://github.com/biolend83/tubehaus/commit/4958dff6) | DASH and HLS use numbered pieces for direct post-live streams without an index. Tests cover a shortened DVR window, concurrent requests, audio descriptions, DRC, malformed timelines and the transition to indexed media. Ordinary DASH probes and SABR keep their existing paths. The upstream worker changes do not apply. |
+| [`98216a4a`](https://github.com/biolend83/tubehaus/commit/98216a4a) | The proxy splits closed ranges over 10 MiB into sequential requests. Tests verify byte continuity, cancellation, expired URLs, mismatched responses and the absence of requests ahead of the client. |
+| [`3d7cfaa5`](https://github.com/biolend83/tubehaus/commit/3d7cfaa5) | Subscription feeds reuse HTTPS connections. Tests cover stale sockets, redirects, configured proxies and HTTP errors. Other downloads retain their previous opener. |
+| [`a4cdfca1`](https://github.com/biolend83/tubehaus/commit/a4cdfca1) · #735 | Rooms count members active in the last 60 seconds. Inactive members can reconnect without reserving a seat. Tests cover the 20-member limit, reconnects and invalid cast times. Guest access rules remain unchanged. |
+| [`c844c9c9`](https://github.com/biolend83/tubehaus/commit/c844c9c9) · #729 | The server recognizes abbreviated dates such as `13d ago` and `3mo ago`. Tests preserve localized dates and reject bare channel names such as `1D`. |
+
+**Validation.** The Pi passed all 717 Python checks on the candidate and all 694 on the baseline, including three checks run separately with Caddy 2.11.9 on each tree. Windows passed 712 Python tests with five skips. All 139 Node tests passed, including subtitle preference recovery, audio and Shorts. The translation check passed. The two production containers stayed healthy at `b4713d4e`.
+
+### Raspberry Pi 5 measurements
+
+The [HTTPS benchmark](../scripts/benchmark_streaming.py) ran on a Raspberry Pi 5 with 8 GiB RAM, Linux ARM64 and Python 3.13.5. Run `python3 scripts/benchmark_streaming.py BASE CANDIDATE` with two source trees. Each result is the median of five trials with alternating order and a fresh client process. The fixture ran on loopback. Each transfer matched the expected SHA-256 digest.
+
+| Workload | Base | Candidate | Change |
+| --- | ---: | ---: | ---: |
+| 30 sequential feed requests | 90.57 ms | 13.11 ms | 30 TLS connections reduced to one |
+| 12 MiB at 150 Mbit/s for every request | 676.30 ms | 677.54 ms | +0.18% |
+| 12 MiB at 30 Mbit/s above 10 MiB per request, otherwise 150 Mbit/s | 3,360.69 ms | 677.64 ms | −79.84% under simulated throttling |
+
+The proxy kept one TLS connection for both pieces. In the separate public RSS check, three feeds required one connection and one resolver call instead of three each. Network timings varied widely across the two runs per version. The loopback timings do not predict YouTube throughput or the number of DNS packets.
+
+For a synthetic 12-hour HLS replay with 8,640 pieces, compressing batches of 64 reduced peak Python allocations from 24.11 MiB to 1.09 MiB compared with assembling the full playlist before compression. The 12,113,730-byte playlist compressed to 102,943 bytes. These values measure the test operation only. Playback immediately after a real broadcast and playback on physical TVs remain unverified.
+
 ## Next comparison
 
 **Published in 1.0.39.** Close `5658ca81` (#744), `cffde0ff` and `f5fddce7` on TubeHaus `main`. Skip equivalent fixes for SABR window cleanup, startup audio and Shaka 4.16.61 under other hashes or release notes. Also skip duplicate proposals for watched-ID retention, separate resume history, Home and Related filtering, first-page rotation and extra candidates. Keep `034ce4d3` (#464) marked as already covered. Revisit only new behavior or a reproduced regression.
 
-Defer the remaining December 26–27 proposals, including live captions (`cb11b72c`), replay after a stream ends (`4958dff6`) and the optional resume test (`979f48c6`). Keep them in this log for reference. Revisit only on request, new behavior or a new regression. Excluded and already covered entries stay closed. The review limits below do not authorize a merge.
+**Included in 1.0.41.** Skip `cb11b72c`, `4958dff6` (DASH and HLS only), `98216a4a`, `3d7cfaa5`, `a4cdfca1` (#735) and `c844c9c9` (#729), including equivalent changes under new hashes. Keep the remaining December 26–27 proposals deferred, including the optional resume test (`979f48c6`). Revisit only on request, new behavior or a new regression. Excluded and already covered entries stay closed. The review limits below do not authorize a merge.
 
 **Published in 1.0.38.** Close `62211b4b`, `62d78bbc`, `6946d0f4` and `bddf86bd`. Skip equivalent proposals for sign-in routes, first-owner verification, Googlevideo mirror limits and SABR buffer retention, even under new commit IDs. The 1.0.37 reader already released written buffers. The 1.0.38 release added regression coverage. Revisit only new behavior or a reproduced regression.
 

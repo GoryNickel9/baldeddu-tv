@@ -151,6 +151,8 @@ export const settings = new Proxy(initialSettings, {
     return true;
   },
 });
+// Older players saved the first two letters of "auto" after a live transcript.
+if (settings.capLang === "au") settings.capLang = LANG;
 export const local = {
   get(k, d) { try { const v = localStorage.getItem("yt." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("yt." + k, JSON.stringify(v)); return true; } catch { return false; } },   // false: not stored (full)

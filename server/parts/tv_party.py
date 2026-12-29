@@ -37,7 +37,10 @@ def cast_send(b):
         if not re.fullmatch(r"[\w-]{11}", str(cmd.get("id", ""))):
             return 400, {"error": "Invalid video ID"}
         clean["id"] = cmd["id"]
-        clean["t"] = max(0, int(cmd.get("t") or 0))
+        try:
+            clean["t"] = max(0, min(86400, int(cmd.get("t") or 0)))
+        except (TypeError, ValueError, OverflowError):
+            return 400, {"error": "Bad request"}
         if cmd.get("list") and re.fullmatch(r"[\w-]{2,64}", str(cmd["list"])):
             clean["list"] = cmd["list"]
     if typ == "seek":
@@ -46,7 +49,7 @@ def cast_send(b):
                 clean["to"] = max(0, min(86400, int(cmd.get("to") or 0)))
             else:
                 clean["d"] = max(-3600, min(3600, int(cmd.get("d") or 0)))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 400, {"error": "Bad request"}
     me = _uid()
     sender = str(b.get("from") or "")[:40]
@@ -75,7 +78,7 @@ def screen_state_post(b):
             return 400, {"error": "Invalid video ID"}
         try:
             pos, length = max(0, int(b.get("pos") or 0)), max(0, int(b.get("len") or 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 400, {"error": "Bad request"}
         now = {"v": v, "pos": min(pos, 86400000), "len": min(length, 86400000),
                "playing": bool(b.get("playing")), "ended": bool(b.get("ended")), "title": str(b.get("title") or "")[:200]}
@@ -144,9 +147,12 @@ PARTY_CODE = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 PARTY_REACTS = ("❤️", "😂", "😮", "👏", "🔥")
 
 
+PARTY_ACTIVE_S, PARTY_REJOIN_S, PARTY_CAPACITY = 60, 1800, 20
+
+
 def _party_gc():
     now = time.time()
-    for code in [c for c, r in parties.items() if not any(now - m["seen"] < 1800 for m in r["members"].values())]:
+    for code in [c for c, r in parties.items() if not any(now - m["seen"] < PARTY_REJOIN_S for m in r["members"].values())]:
         del parties[code]
 
 
@@ -159,8 +165,9 @@ def _party_state(b, old=None):
     if not re.fullmatch(r"[\w-]{11}", v):
         return None
     try:
-        t = max(0.0, min(float(b.get("t") or 0), 86400.0))
-    except (TypeError, ValueError):
+        value = float(b.get("t") or 0)
+        t = max(0.0, min(value, 86400.0)) if math.isfinite(value) else 0.0
+    except (TypeError, ValueError, OverflowError):
         t = 0.0
     return {"v": v, "t": t, "playing": bool(b.get("playing")), "at": time.time()}
 
@@ -168,7 +175,7 @@ def _party_state(b, old=None):
 def _party_view(r, mid):
     now = time.time()
     return {"seq": r["seq"], "state": r["state"], "me": mid, "now": now,
-            "members": [m["name"] for k, m in r["members"].items() if now - m["seen"] < 60],
+            "members": [m["name"] for k, m in r["members"].items() if now - m["seen"] < PARTY_ACTIVE_S],
             "chat": r["chat"][-50:],
             "reacts": [x for x in r.get("reacts", []) if now - x["at"] < 10]}
 
@@ -191,16 +198,29 @@ def party_create(b):
         return 200, {"code": code, **_party_view(parties[code], mid)}
 
 
+def _party_full(members, mid, now):
+    # A returning client can also reconnect via wait/update without a fresh join.
+    if mid in members and now - members[mid]["seen"] < PARTY_ACTIVE_S:
+        return False
+    return sum(now - m["seen"] < PARTY_ACTIVE_S for m in members.values()) >= PARTY_CAPACITY
+
+
 def party_join(b):
     code = str(b.get("code") or "").upper().strip()
     with party_cond:
         r = parties.get(code)
         if not r:
             return 404, {"error": "That room is closed"}
-        if len(r["members"]) >= 20 and b.get("me") not in r["members"]:
+        now = time.time()
+        members = r["members"]
+        for key in [k for k, m in members.items() if now - m["seen"] >= PARTY_REJOIN_S]:
+            del members[key]
+        mid = str(b.get("me") or "")
+        if _party_full(members, mid, now):
             return 403, {"error": "That room is full"}
-        mid = b.get("me") if b.get("me") in r["members"] else secrets.token_hex(8)
-        r["members"][mid] = {"name": _party_name(b.get("name")), "seen": time.time()}
+        if mid not in members:
+            mid = secrets.token_hex(8)
+        members[mid] = {"name": _party_name(b.get("name")), "seen": now}
         r["seq"] += 1
         party_cond.notify_all()
         return 200, {"code": code, **_party_view(r, mid)}
@@ -215,7 +235,10 @@ def party_update(b):
         if not r or mid not in r["members"]:
             return 404, {"error": "That room is closed"}
         m = r["members"][mid]
-        m["seen"] = time.time()
+        now = time.time()
+        if not b.get("leave") and _party_full(r["members"], mid, now):
+            return 403, {"error": "That room is full"}
+        m["seen"] = now
         if b.get("leave"):
             del r["members"][mid]
         elif b.get("say"):
@@ -252,7 +275,10 @@ def party_wait(qs):
             r = parties.get(code)
             if not r or mid not in r["members"]:
                 return 404, {"error": "That room is closed"}
-            r["members"][mid]["seen"] = time.time()
+            now = time.time()
+            if _party_full(r["members"], mid, now):
+                return 403, {"error": "That room is full"}
+            r["members"][mid]["seen"] = now
             left = deadline - time.time()
             if r["seq"] > since or left <= 0:
                 return 200, _party_view(r, mid)

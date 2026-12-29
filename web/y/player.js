@@ -1516,7 +1516,8 @@ export class Player {
     if (a === "cc") {
       const c = val === "" ? null : this.captionList()[+val];
       settings.captions = !!c;
-      if (c && !c.poll) settings.capLang = c.lang.slice(0, 2);
+      // The live transcript uses "auto", not a language code.
+      if (c && !c.poll && !c.liveCc && c.lang && c.lang !== "auto") settings.capLang = c.lang.split("-")[0];
       this.setCaption(c);
       return this.closeMenu();
     }

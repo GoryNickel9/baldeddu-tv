@@ -61,7 +61,7 @@ jobs:
         run: node --test tests/test_shorts_blocked.mjs tests/test_shorts_preload.mjs
 
       - name: SABR memory, stream cancellation, audio selection, seeking, buffers and mini player
-        run: node --expose-gc --test tests/test_sabr_stops.mjs tests/test_sabr_memory.mjs tests/test_sabr_seek.mjs tests/test_buffer_seek.mjs tests/test_mini_player.mjs tests/test_start_sound.mjs
+        run: node --expose-gc --test tests/test_sabr_stops.mjs tests/test_sabr_memory.mjs tests/test_sabr_seek.mjs tests/test_buffer_seek.mjs tests/test_mini_player.mjs tests/test_start_sound.mjs tests/test_caption_language.mjs
 
       - name: Link filter tests
         run: node tests/test_safe_href.mjs
