@@ -1,0 +1,141 @@
+<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interessi e canali · Baldeddu TV</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10131c;color:#f1f3fc;font:16px/1.48 system-ui,sans-serif}
+main{width:min(1140px,94%);margin:34px auto}h1{font-size:clamp(28px,5vw,44px);margin:6px 0;letter-spacing:-.04em}
+h2{font-size:18px;margin:0}header,b,output{color:#86e1cc}header{font-weight:700;font-size:13px;letter-spacing:.1em}
+p,small,summary{color:#bbc6de}small{display:block;font-size:14px}nav,.bar,footer,.line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{margin:22px 0 12px}button,input,select{background:#20283b;border:1px solid #39425a;color:inherit;padding:10px 12px;font:inherit;border-radius:10px;max-width:100%}
+button,select,summary{cursor:pointer}button:hover,button:focus,select:focus,input:focus{border-color:#86e1cc}
+button.active{background:#86e1cc;color:#102031;font-weight:650}button:disabled{opacity:.45;cursor:default}
+.bar>*{flex:1;min-width:170px}.line{justify-content:space-between;flex-wrap:nowrap}.line>div{flex:1;min-width:0}
+article,dialog,aside{background:#1b2131;border:1px solid #333d52;border-radius:14px;color:inherit;padding:17px;overflow-wrap:anywhere;min-width:0}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:12px;align-items:start}
+section.list{display:block}section.list article{margin-top:8px}
+article button,footer button{padding:6px 10px;font-size:14px}article .line+ .line,article details{border-top:1px solid #354057;margin-top:10px;padding-top:10px}
+progress{display:block;width:100%;height:8px;margin:8px 0;accent-color:#86e1cc}
+aside{margin:15px 0}output{display:block;padding:12px 0}footer{margin:14px 0;justify-content:center}
+dialog{max-width:min(460px,94vw)}dialog::backdrop{background:#060914cc}dialog input,dialog select{width:100%;margin-bottom:10px}
+.warn{color:#ffcb90}.tabs{display:flex;flex-wrap:wrap;gap:8px}#msg{color:#ffd196}#pager{margin-top:18px}button[hidden],select[hidden],input[hidden]{display:none}
+@media(max-width:600px){main{margin:18px auto}button,input,select{font-size:14px}article{padding:13px}.line{gap:4px}small{font-size:13px}}
+</style>
+<main><header>BALDEDDU TV · ANALISI PRIVATA · 14 DICEMBRE 2026</header>
+<h1>Interessi e canali</h1><p id="intro"></p>
+<details><summary>Metodo, limiti e costo della prova</summary><p id="method"></p>
+<p>La cronologia comprende il Takeout importato e le visualizzazioni su Baldeddu TV. Sono esclusi gli Shorts e le aperture da YouTube Music riconosciuti dal server. Il filtro «Possibili Shorts» segnala gli hashtag nelle descrizioni recuperate. Possono riferirsi ad altri video. Il formato di molte voci importate rimane incerto. Le categorie sono proposte da DeepSeek Flash e riviste prima della classificazione. La copertura non misura l’accuratezza.</p>
+<p>Le percentuali dei canali usano soltanto i video classificati della tua cronologia. Un video contribuisce a un solo tema. Con meno di tre video classificati il profilo resta indicativo. Le categorie non descrivono tutto il catalogo del canale.</p></details>
+<aside><strong>Anteprima locale</strong> · Nessuna modifica alla Home. Elimina rimuove un gruppo dalla proposta. Banna indica di escluderlo anche in futuro. I video rimangono consultabili. <span id="msg"></span>
+<nav style="margin:10px 0 0"><button id="undo">Annulla ultima</button><button id="export">Esporta scelte</button><button id="import">Importa scelte</button><input id="file" type="file" accept=".json" hidden></nav></aside>
+<div class="tabs"><button data-tab="cat">Categorie</button><button data-tab="ch">Canali</button><button data-tab="vid">Video</button><button data-tab="log">Modifiche</button></div>
+<nav class="bar"><input id="search" type="search" aria-label="Cerca" placeholder="Cerca"><select id="group" aria-label="Categoria"></select><select id="filter" aria-label="Filtro"></select><button id="clear">Azzera filtri</button></nav>
+<output aria-live="polite"></output><section></section><footer id="pager"></footer>
+<dialog><h2 id="subject"></h2><p id="hint"></p><select id="op" aria-label="Operazione"><option>Rinomina</option><option>Unisci</option><option>Elimina</option><option>Banna</option></select><input id="label" aria-label="Nuovo nome" maxlength="80"><select id="dest" aria-label="Destinazione"></select><p class="warn" id="err"></p><div class="line"><button id="cancel">Annulla</button><button id="apply" class="active">Applica alla prova</button></div></dialog>
+</main><script type="application/json" id="data">__DATA__</script>
+<script>
+'use strict';
+const $=q=>document.querySelector(q),D=JSON.parse($('#data').textContent),key='btv-review-__KEY__',fmt=n=>n.toLocaleString('it-IT');
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const base=[['Da verificare','Senza assegnazione'],...D.tree], sz=30, stats=D.stats;
+const opt=(v,l)=>'<option value="'+esc(v)+'">'+esc(l)+'</option>';
+let tab='cat',page=0,steps=[],tree,channels,topics,groups,counts,edit,chosen=null;
+const items=D.rows.filter(r=>r[2]).length;
+$('#intro').textContent=fmt(items)+' video classificati su '+fmt(D.rows.length)+' · '+fmt(D.rows.length-items)+' da verificare · '+fmt(D.names.length)+' canali, di cui '+D.names.filter(x=>x[1]).length+' iscrizioni.';
+$('#method').textContent=fmt(stats.missing)+' voci inizialmente prive di titolo. Secondo passaggio su '+fmt(stats.second)+' video, con '+fmt(stats.descriptions)+' descrizioni e '+fmt(stats.extra)+' assegnazioni aggiuntive. '+stats.markers+' possibili Shorts. '+stats.calls+' richieste con consumo noto, '+fmt(stats.tokens)+' token. Costo stimato '+(stats.nano/1e9).toFixed(4)+' USD alle tariffe della prova.'+(stats.unknown?' Risposte senza dati di consumo: '+stats.unknown:'');
+function project(changes){
+ const copy=base.map(([c,s])=>({c,s,state:''}));
+ for(const a of changes){
+  if(!Number.isInteger(a.id)||!a.id||!copy[a.id]||typeof a.sub!=='boolean'||!['Rinomina','Unisci','Elimina','Banna'].includes(a.op))throw Error('Modifica non valida');
+  const src=copy[a.id], field=a.sub?'s':'c', selected=copy.filter((t,i)=>i&&!t.state&&t.c===src.c&&(!a.sub||t.s===src.s));
+  if(!selected.length||src.state)throw Error('Gruppo non disponibile');
+  let value=a.value;
+  if(a.op==='Unisci'||a.op==='Rinomina'){
+   if(typeof value!=='string'||!value.trim()||value.length>80||value===base[0][0])throw Error('Nome non valido');
+   const exists=copy.some((t,i)=>i&&!t.state&&(!a.sub||t.c===src.c)&&t[field].toLowerCase()===value.toLowerCase());
+   if(a.op==='Rinomina'&&exists)throw Error('Nome già presente. Usa Unisci.');
+   if(a.op==='Unisci'&&!copy.some((t,i)=>i&&!t.state&&(!a.sub||t.c===src.c)&&t[field]===value&&t[field]!==src[field]))throw Error('Scegli una destinazione diversa');
+   selected.forEach(t=>t[field]=value);
+  }else selected.forEach(t=>t.state=a.op==='Banna'?'Bannato':'Eliminato');
+ }
+ return copy
+}
+function recalc(){
+ tree=project(steps);groups=new Map();topics=new Map();counts=new Map();
+ channels=D.names.map(([name,sub],id)=>({name,sub,id,n:0,ok:0,cats:new Map(),subs:new Map()}));
+ const add=(m,k)=>m.set(k,(m.get(k)||0)+1);
+ tree.forEach((t,id)=>{if(!id||t.state)return;if(!groups.has(t.c))groups.set(t.c,{id,subs:new Map()});groups.get(t.c).subs.set(t.s,id)});
+ for(const [,idx,k] of D.rows){
+  const t=tree[k],ch=channels[idx];if(ch)ch.n++;
+  if(t.state||!k)continue;
+  const code=groups.get(t.c).subs.get(t.s);
+  add(counts,t.c);add(topics,code);
+  if(ch){ch.ok++;add(ch.cats,t.c);add(ch.subs,code)}
+ }
+ channels.sort((a,b)=>b.n-a.n||a.name.localeCompare(b.name));
+ $('#undo').disabled=!steps.length;
+ $('#group').innerHTML=opt('','Tutte le categorie')+[...groups.keys()].sort().map(v=>opt(v,v)).join('');
+}
+function persist(){
+ try{localStorage.setItem(key,JSON.stringify(steps));$('#msg').textContent=steps.length+' modifiche in questo browser. Esporta per conservarle.'}
+ catch{$('#msg').textContent='Salvataggio locale non disponibile. Esporta le scelte.'}
+}
+const sorts=m=>[...m].sort((a,b)=>b[1]-a[1]);
+function change(next){
+ project(next);steps=next;recalc();persist();reset(tab)
+}
+function reset(next){
+ tab=next;page=0;chosen=null;$('#search').value='';$('#group').value='';
+ document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));
+ const options={cat:['Tutti i gruppi','Senza video'],ch:['Tutti i canali','Iscrizioni','Almeno 3 classificati','Dati insufficienti'],vid:['Tutti i video','Da verificare','Con descrizione','Gruppi rimossi','Possibili Shorts','Titolo non disponibile'],log:['Tutte le modifiche']}[tab];
+ $('#filter').innerHTML=options.map((l,i)=>opt(i,l)).join('');
+ $('#filter').hidden=tab==='log';$('#group').hidden=tab==='log';
+ $('#search').placeholder={ch:'Nome del canale',vid:'Titolo, canale o tema',cat:'Categoria o sottocategoria',log:'Cerca una modifica'}[tab];render()
+}
+function render(){
+ const q=$('#search').value.trim().toLowerCase(),f=+$('#filter').value,c=$('#group').value,match=v=>v.toLowerCase().includes(q);
+ const view=$('section');view.className=tab==='vid'?'list':'';
+ let rows=[],draw,title='';
+ if(tab==='cat'){
+ rows=[...groups].filter(([name,g])=>(!c||name===c)&&[...g.subs].some(([s,k])=>match(name+' '+s)&&(!f||!topics.get(k)))).sort((a,b)=>(counts.get(b[0])||0)-(counts.get(a[0])||0));
+ title=groups.size+' categorie · '+[...groups.values()].reduce((s,g)=>s+g.subs.size,0)+' sottocategorie';
+ draw=([name,g])=>'<article><div class="line"><div><h2>'+esc(name)+'</h2><small>'+fmt(counts.get(name)||0)+' video</small></div><button data-edit="'+g.id+'">Modifica</button></div>'+[...g.subs].filter(([s,k])=>match(name+' '+s)&&(!f||!topics.get(k))).sort((a,b)=>(topics.get(b[1])||0)-(topics.get(a[1])||0)).map(([s,k])=>'<div class="line"><div>'+esc(s)+'</div><button data-topic="'+k+'">'+(topics.get(k)||0)+' video</button><button data-sub="'+k+'" aria-label="Modifica '+esc(s)+'">⋯</button></div>').join('')+'</article>';
+ }else if(tab==='ch'){
+ rows=channels.filter(x=>match(x.name)&&(!c||x.cats.has(c))&&(!f||[x.sub,x.ok>=3,x.ok<3][f-1]));
+ title=fmt(rows.length)+' canali · '+fmt(rows.filter(x=>x.ok>=3).length)+' con almeno 3 video classificati';
+ draw=x=>'<article><div class="line"><div><h2>'+esc(x.name)+'</h2><small>'+(x.sub?'Iscrizione · ':'')+x.ok+' classificati su '+x.n+'</small></div><button data-channel="'+x.id+'">Video</button></div>'+(x.ok<3?'<p class="warn">Dati insufficienti</p>':'')+sorts(x.cats).slice(0,3).map(([v,n])=>'<div>'+esc(v)+' · '+Math.round(n*100/x.ok)+'%<progress max="'+x.ok+'" value="'+n+'"></progress></div>').join('')+(x.ok?'<details><summary>Tutti i temi</summary>'+sorts(x.subs).map(([id,n])=>'<p>'+esc(tree[id].c)+' / '+esc(tree[id].s)+' · '+n+'</p>').join('')+'</details>':'')+'</article>';
+ }else if(tab==='vid'){
+ rows=D.rows.filter(([v,i,k,method,short])=>{const t=tree[k];return (!chosen||(chosen.idx!=null?i===chosen.idx:!t.state&&t.s===chosen.s&&t.c===chosen.c))&&(!c||t.c===c)&&(!f||[!k,method==='descrizione',!!t.state,short,method==='indisponibile'][f-1])&&match([v,D.names[i]?.[0],t.c,t.s].join(' '))});
+ title=fmt(rows.length)+' video'+(chosen?' · '+(chosen.s||D.names[chosen.idx][0]):'');
+ draw=([v,i,k,m,short])=>'<article><strong>'+esc(v)+'</strong><small>'+esc(D.names[i]?.[0]||'Canale non disponibile')+' · '+esc(m)+(short?' · Possibile Short':'')+'</small><b>'+esc((tree[k].state?tree[k].state+' · ':'')+tree[k].c+' / '+tree[k].s)+'</b></article>';
+ }else{
+ rows=steps.filter(x=>match(x.op+' '+x.name+' '+x.value));title=rows.length+' modifiche';
+ draw=x=>'<article>'+esc(x.op+' · '+x.name+(x.value?' → '+x.value:''))+'</article>'
+ }
+ $('output').textContent=title;
+ view.innerHTML=rows.slice(page*sz,(page+1)*sz).map(draw).join('')||'<p>Nessun risultato.</p>';
+ $('#pager').innerHTML=rows.length>sz?'<button data-page="-1" '+(!page?'disabled':'')+'>Indietro</button> '+(page+1)+' / '+Math.ceil(rows.length/sz)+' <button data-page="1" '+((page+1)*sz>=rows.length?'disabled':'')+'>Avanti</button>':'';
+}
+function openEdit(id,sub){
+ const t=tree[id],name=sub?t.s:t.c;
+ edit={id,sub,name};$('#subject').textContent=name;$('#label').value=name;$('#op').value='Rinomina';
+ $('#dest').innerHTML=[...(sub?groups.get(t.c).subs:groups).keys()].filter(v=>v!==name).map(v=>opt(v,v)).join('');
+ $('#hint').textContent=(sub?'Sottocategoria di '+t.c:'La scelta vale per tutte le sottocategorie')+' · '+(sub?topics.get(id)||0:counts.get(name)||0)+' video';
+ $('#op').onchange();$('dialog').showModal()
+}
+$('#op').onchange=()=>{$('#err').textContent='';$('#label').hidden=$('#op').value!=='Rinomina';$('#dest').hidden=$('#op').value!=='Unisci'};
+$('#cancel').onclick=()=>$('dialog').close();
+$('#apply').onclick=()=>{const op=$('#op').value;try{change([...steps,{...edit,op,value:op==='Rinomina'?$('#label').value.trim():op==='Unisci'?$('#dest').value:''}]);$('dialog').close()}catch(e){$('#err').textContent=e.message}};
+$('#undo').onclick=()=>change(steps.slice(0,-1));
+$('#clear').onclick=()=>reset(tab);
+$('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({key,steps},null,2)],{type:'application/json'}));a.download='Baldeddu-TV-scelte.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$('#import').onclick=()=>$('#file').click();
+$('#file').onchange=async e=>{try{const file=e.target.files[0];if(file.size>500000)throw Error();const v=JSON.parse(await file.text());if(v.key!==key||!Array.isArray(v.steps)||v.steps.length>1500||v.steps.some(a=>typeof a.name!=='string'||typeof a.value!=='string'))throw Error();if(!steps.length||confirm('Sostituire le scelte attuali?'))change(v.steps)}catch{$('#msg').textContent='File non valido per questa prova.'}e.target.value=''};
+document.addEventListener('click',e=>{const d=e.target.dataset;
+ if(d.tab)reset(d.tab);
+ if(d.edit)openEdit(+d.edit,false);if(d.sub)openEdit(+d.sub,true);
+ if(d.topic||d.channel){reset('vid');chosen=d.topic?tree[+d.topic]:{idx:+d.channel};render();$('.tabs').scrollIntoView()}
+ if(d.page){page+=+d.page;render();$('.tabs').scrollIntoView()}
+});
+for(const el of [$('#search'),$('#group'),$('#filter')])el.oninput=()=>{page=0;render()};
+try{const saved=JSON.parse(localStorage.getItem(key)||'[]');project(saved);steps=saved}catch{}
+recalc();reset('cat');persist();
+</script></html>

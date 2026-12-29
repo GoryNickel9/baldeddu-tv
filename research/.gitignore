@@ -1,0 +1,25 @@
+# Only version the research source and the two empty report templates.
+*
+!/.gitignore
+!/README.md
+!/paths.py
+!/__init__.py
+!/conftest.py
+!/requirements.txt
+!/goal90/
+!/offline/
+!/taxonomy/
+!/tests/
+!/tools/
+!/goal90/offline_goal90_*.py
+!/goal90/GOAL-90.md
+!/offline/offline_*.py
+!/taxonomy/topic_*.py
+!/taxonomy/taxonomy_report.py
+!/taxonomy/topic_audit_requirements.txt
+!/taxonomy/topic_audit.html
+!/taxonomy/taxonomy_report.html
+!/tests/test_*.py
+!/tools/deepseek_metadata.py
+!/tools/set_deepseek_key.ps1
+!/tools/set_youtube_data_key.ps1

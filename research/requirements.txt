@@ -1,0 +1,5 @@
+# Core libraries for the offline unit tests. No models or API clients required.
+numpy
+scipy
+scikit-learn
+threadpoolctl

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interessi video · Baldeddu TV</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10131a;color:#ecf0f8;font:16px/1.5 system-ui,sans-serif}
+main{width:min(1040px,94%);margin:40px auto}h1{font-size:clamp(28px,5vw,46px);margin:8px 0;letter-spacing:-.04em}
+p,small,summary{color:#bec9dc}small{display:block;font-size:13px}header{color:#84dec8;letter-spacing:.1em;font-size:13px;font-weight:700}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:24px 0 12px}button,input{font:inherit;border:1px solid #3c465e;color:inherit;background:#1a2130;border-radius:10px;padding:8px 12px;max-width:100%}
+button,summary{cursor:pointer}button[aria-pressed=true]{background:#98e6d3;color:#0f2527}button b{margin-left:6px}
+label{display:flex;gap:10px;align-items:center;flex-wrap:wrap}output{color:#98e6d3;font-size:14px}
+table{width:100%;border-collapse:collapse;text-align:left;margin:16px 0}td,th{padding:12px;border-bottom:1px solid #313949;vertical-align:top;overflow-wrap:anywhere}
+th{position:sticky;top:0;background:#222937;font-size:14px}td:first-child{width:27%}td:nth-child(3){width:34%}
+tr[data-action=Escludi] b{color:#ffae93}tr[data-action=Mantieni] b{color:#98e6d3}tr[data-action=Verifica] b{color:#f3d288}
+@media(max-width:620px){td,th{padding:7px 3px;font-size:13px}small{font-size:12px}main{margin:20px auto}}
+</style>
+<main><header>BALDEDDU TV · HOME · SIMULAZIONE LOCALE</header>
+<h1>Interessi video</h1>
+<p>Il profilo contiene <strong>@total@ voci</strong>. Applicando solo le esclusioni proposte ne resterebbero <strong>@after@</strong>. Nessun punteggio è cambiato.</p>
+<p>Tra le voci da verificare, @missing@ non compaiono nei titoli esaminati. Possono provenire dai tag o avere una grafia diversa. Le scelte manuali restano protette.</p>
+<details><summary>Come leggere i risultati</summary>
+<p>Il confronto cerca parole intere e frasi in @videos@ video distinti classificati come ordinari. Alcuni contenuti importati potrebbero non avere il formato corretto. La colonna Video conta le corrispondenze nella cronologia, senza indicare quale video abbia generato il punteggio.</p>
+<p>Il modello italiano spaCy it_core_news_sm @version@ ha analizzato @sampled@ titoli distinti, inclusi i controlli, usando fino a sei esempi per voce. Le parentesi indicano il numero di titoli per uso grammaticale. I tag isolati, le sigle e i testi in altre lingue richiedono cautela.</p>
+<p>Per proporre un verbo da escludere, il modello e il dizionario italiano simplemma devono concordare. Per le forme coniugate occorrono almeno due titoli. Per un infinito basta un titolo. Mantieni indica un uso nominale plausibile. La grammatica da sola non misura il tuo interesse per il tema.</p>
+<p>Controllo separato dal profilo. @controls@</p></details>
+<nav aria-label="Filtra le proposte"><button aria-pressed="true" data-group="">Tutte <b>@total@</b></button>@buttons@</nav>
+<label>Cerca <input id="query" type="search" placeholder="Termine o motivo"><output aria-live="polite"></output></label>
+<table><thead><tr><th>Interesse e punteggio</th><th>Video</th><th>Proposta e motivo</th><th>Uso nei titoli</th></tr></thead><tbody>@rows@</tbody></table>
+</main>
+<script>
+const query=document.querySelector('input'), buttons=[...document.querySelectorAll('button')], rows=[...document.querySelectorAll('tbody tr')];
+function filter(group) {
+ let n=0;
+ for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.group===group));
+ for(const row of rows){
+   row.hidden=!!(group && row.dataset.action!==group)||!row.textContent.toLowerCase().includes(query.value.toLowerCase().trim());
+   if(!row.hidden)n++;
+ }
+ document.querySelector('output').textContent=n+' di '+rows.length;
+}
+for(const b of buttons)b.onclick=()=>filter(b.dataset.group);
+query.oninput=()=>filter(document.querySelector('[aria-pressed=true]').dataset.group);
+filter('');
+</script></html>
