@@ -19,6 +19,8 @@
 !/taxonomy/topic_audit_requirements.txt
 !/taxonomy/topic_audit.html
 !/taxonomy/taxonomy_report.html
+!/taxonomy/PROVA-TASSONOMIA.md
+!/taxonomy/VERIFICA-INTERESSI.md
 !/tests/test_*.py
 !/tools/deepseek_metadata.py
 !/tools/set_deepseek_key.ps1

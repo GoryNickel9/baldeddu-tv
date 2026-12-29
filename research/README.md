@@ -6,7 +6,7 @@ Questa cartella raccoglie gli studi sulla classificazione dei video e sulla tass
 | --- | --- |
 | `offline/` | Campionamento, classificazione, confronti e generazione di report |
 | `goal90/` | Protocollo [90/90](goal90/GOAL-90.md) ed esperimenti riservati al Raspberry Pi |
-| `taxonomy/` | Controlli degli interessi e modelli HTML con segnaposto |
+| `taxonomy/` | [Revisione della tassonomia](taxonomy/PROVA-TASSONOMIA.md) e [verifica grammaticale degli interessi](taxonomy/VERIFICA-INTERESSI.md) |
 | `tools/` | Raccolta di metadati e configurazione delle credenziali tramite SSH |
 | `tests/` | Test locali su dati sintetici |
 
