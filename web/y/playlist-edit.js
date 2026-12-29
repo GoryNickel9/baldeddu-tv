@@ -47,8 +47,22 @@ export function updateSavedList(pl, change, playing) {
 // visible. A late read must never undo a confirmed edit or a route change.
 export function playlistSync(read, cache) {
   const open = new Map();
+  // Keep writes ordered across route changes, even without an active observer.
+  const pending = new Map();
+  function write(key, save) {
+    const previous = pending.get(key) || Promise.resolve();
+    const result = previous.then(save);
+    const done = () => { if (pending.get(key) === tail) pending.delete(key); };
+    const tail = result.then(done, done);
+    pending.set(key, tail);
+    return result;
+  }
+  async function settled(key) {
+    if (key == null) await Promise.all(pending.values());
+    else while (pending.has(key)) await pending.get(key);
+  }
   async function poll(key, entry) {
-    if (entry.busy) return;
+    if (entry.busy || pending.has(key)) return;
     entry.busy = true;
     const version = entry.version;
     let result;
@@ -61,6 +75,7 @@ export function playlistSync(read, cache) {
     for (const apply of entry.listeners) apply(change);
   }
   return {
+    write, settled,
     observe(key, apply) {
       const entry = open.get(key) || { listeners: new Set(), version: 0 };
       open.set(key, entry);

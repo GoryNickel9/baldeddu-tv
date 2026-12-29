@@ -613,6 +613,7 @@ export async function loadPlaylist(id, seed) {
   // WL / LL / my playlists (HP…) / YouTube playlists (PL…, RD… mixes)
   if (id === "WL" || id === "LL") {
     await state.libReady;
+    await savedLists.settled(id === "WL" ? "wl" : "likes");
     const items = id === "WL" ? state.lib.wl : state.lib.likes;
     return { id, mine: true, title: id === "WL" ? $t("나중에 볼 동영상") : $t("좋아요 표시한 동영상"), author: $t("나"), videos: remember(items.map(normVideo)) };
   }
@@ -620,6 +621,7 @@ export async function loadPlaylist(id, seed) {
     return { id, mine: true, title: $t("현재 재생목록"), author: $t("나"), videos: remember(queue.get().map(normVideo)) };
   }
   if (/^HP/.test(id)) {
+    await savedLists.settled(id);
     const p = await lib("pl?id=" + encodeURIComponent(id));
     return { id, mine: true, title: p.title, author: $t("나"), updated: p.updated, videos: remember(p.items.map(normVideo)) };
   }
@@ -1117,8 +1119,10 @@ export async function saved(page, m, alive) {
   }));
   fillProgress(page);
 }
-export async function playlists(page) {
+export async function playlists(page, m, alive) {
   await state.libReady;
+  await savedLists.settled();
+  if (!alive()) return;
   const L = state.lib;
   const pls = Object.entries(L.playlists).sort((a, b) => (b[1].updated || 0) - (a[1].updated || 0));
   page.innerHTML = `<div class="feedhead"><h2>${$t("재생목록")}</h2><button class="pill ghost newpl">${$t("{0} 새 재생목록", icon("add"))}</button></div><div class="vgrid">${

@@ -4,7 +4,7 @@ import { trackHints } from "./personal.js";
 import { isShortVideo, isRegularVideo, mediaFlags, isVideoItem } from "./media-kind.js";
 import { thumbSlot } from "./dearrow.js";
 // Watch page, Shorts, mini player
-import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito } from "./util.js";
+import { $, $$, el, esc, icon, api, lib, settings, toast, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, thumb, normVideo, metaOf, pickThumb, fmtSubs, safeHtml, linkify, parseT, copy, PUBLIC, siteName, incognito, kept } from "./util.js";
 import { videoInfo, videoInfoFast, prefetch, player, state, card, norm, remember, known, fillProgress, infinite, avatar, subBtn, navigate, videoMenu, shareDialog, saveDialog, downloadDialog, keysDialog, setList, inList, queue, setPosCache, hasPos, ensurePos, posToken, applyPosFetched, getPos, isWatched, setWatched, onWatchedChange, pageCleanup, popup, syncWatchedMenuItem, mi } from "./core.js";
 import { WATCHED_RATIO, nextRelated, MAX_RELATED_VIDEOS, takeRelated, resumeSecond } from "./watched.js";
 import { loadPlaylist, plFill, plTotal, unseenFilter } from "./pages.js";
@@ -377,6 +377,7 @@ export async function watch(page, m, alive) {
       if (!document.hidden && player.canPrepareDash()) player.init().catch(() => {});
       // Start both reads together. Only apply the result to the still-active route.
       if (resume && !known.get(id)?.live) position = fetchPosition();
+      if (!known.get(id)?.live) kept().catch(() => {});
       info = await firstVideoInfo(full, id);
       metadataMs = performance.now() - began;
     }
@@ -434,12 +435,32 @@ export async function watch(page, m, alive) {
   W.pl = null; W.plWait = false; W.plSeq++;
   if (!same || W.plEnded !== id) W.plEnded = null;   // the same one again (the mini player opened): its end still counts
   queue.started(W.v, listId === "QUEUE");
-  if (listId) {
-    try {
-      const loaded = await loadPlaylist(listId, seed);
+  // Start the stream as soon as its resume point is known. A slow list
+  // only delays navigation, including autoplay if a short clip ends first.
+  const listSeq = W.plSeq;
+  const pendingList = listId && loadPlaylist(listId, seed).catch(() => null);
+  W.plWait = !!pendingList;
+  // start position: ?t= > resume point > beginning
+  if (!same) {
+    let start = tParam;
+    if (resume && !info.liveNow) {
+      const { token, response } = position || fetchPosition();
+      const result = await response;
       if (!alive()) return;
-      W.pl = loaded;
-    } catch { }
+      if (result) applyPosFetched(id, result[id] || null, token);
+      start = resumeSecond(getPos(id), info.lengthSeconds);
+    }
+    if (!alive()) return;
+    player.load(info, { start: start || 0, requestedAt, metadataMs });
+  } else {
+    if (tParam != null) player.seek(tParam);
+  }
+
+  if (pendingList) {
+    const loaded = await pendingList;
+    if (W.plSeq !== listSeq || W.id !== id || (!alive() && player.mode !== "mini")) return;
+    W.plWait = false;
+    W.pl = loaded;
     if (W.pl) {
       const pl = W.pl;
       let shown = pl.videos.length;
@@ -481,28 +502,21 @@ export async function watch(page, m, alive) {
   }
   queue.otherList = !!W.pl && W.pl.id !== "QUEUE";   // a playlist plays its own order: no "Play next" (core.js)
   try { if (sessionStorage.getItem("yt.queueNext") === id) sessionStorage.removeItem("yt.queueNext"); } catch { }   // the "Play next" one has come
-  if (!alive()) return;
 
-  // start position: ?t= > resume point > beginning
-  if (!same) {
-    let start = tParam;
-    if (resume && !info.liveNow) {
-      const { token, response } = position || fetchPosition();
-      const result = await response;
-      if (!alive()) return;
-      if (result) applyPosFetched(id, result[id] || null, token);
-      start = resumeSecond(getPos(id), info.lengthSeconds);
-    }
-    if (!alive()) return;
-    player.next = nextItem()?.v || null;
-    player.hasPrev = !!prevItem();
-    player.load(info, { start: start || 0, requestedAt, metadataMs });
-  } else {
-    player.next = nextItem()?.v || null;
-    player.hasPrev = !!prevItem();
-    if (tParam != null) player.seek(tParam);
-  }
+  const next = nextItem();
+  player.next = next?.v || null;
+  player.hasPrev = !!prevItem();
   player.setIcons();
+  if (pendingList && player.info?.videoId === id) player.mediaSession();
+  if (!W.plWait && W.plEnded === id && player.ended && next) {
+    W.plEnded = null;
+    return goWatch(next.href);
+  }
+  if (!alive()) {
+    if (W.pl) mini().querySelector(".mp-a").textContent = plLine(W.pl);
+    syncMiniBtns();
+    return;
+  }
   if (!info.liveNow && !hasPos(id)) ensurePos(id);
 
   const queued = player.next;

@@ -294,9 +294,13 @@ setInterval(refreshLists, 3000);
 document.addEventListener("visibilitychange", refreshLists);
 addEventListener("focus", refreshLists);
 
-export async function setList(list, v, on, quiet) {
+export function setList(list, v, on, quiet) {
+  return savedLists.write(list, () => saveListItem(list, v, on, quiet));
+}
+async function saveListItem(list, v, on, quiet) {
   try {
     const r = await lib("list", { method: "POST", body: { list, video: metaOf(v), on } });
+    await state.libReady; // Apply the edit after any older library snapshot.
     if (list === "wl" || list === "likes") {
       state.lib[list] = state.lib[list].filter((x) => x.id !== v.id);
       if (on) state.lib[list].unshift(metaOf(v));
