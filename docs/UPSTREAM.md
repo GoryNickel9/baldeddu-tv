@@ -645,21 +645,40 @@ The proxy kept one TLS connection for both pieces. In the separate public RSS ch
 
 For a synthetic 12-hour HLS replay with 8,640 pieces, compressing batches of 64 reduced peak Python allocations from 24.11 MiB to 1.09 MiB compared with assembling the full playlist before compression. The 12,113,730-byte playlist compressed to 102,943 bytes. These values measure the test operation only. Playback immediately after a real broadcast and playback on physical TVs remain unverified.
 
+## 2026-12-29 — TubeHaus main review closed through `e585a9d1`
+
+All [23 commits since `bddf86bd`](https://github.com/biolend83/tubehaus/compare/bddf86bd...e585a9d1) are closed. Version 1.0.39 covered four (`5658ca81`, `cffde0ff`, `f5fddce7` and the existing behavior for `034ce4d3`). Version 1.0.41 adapted six (`cb11b72c`, `4958dff6`, `98216a4a`, `3d7cfaa5`, `a4cdfca1` and `c844c9c9`).
+
+The maintainer excluded the remaining 13 commits from future comparisons. This decision supersedes earlier recommendations for these changes.
+
+| Excluded commits | Scope |
+| --- | --- |
+| `979f48c6` (#721), `144eee13` | Separate expired-URL resume test and native HLS quality selection on iPhone and iPad. |
+| `30b407a5` (#578) | The desktop exclusion covers the entire change, including the LG TV controls. |
+| `38dd5c4e`, `49654a75` | One-time module migration scripts and the ignore rule for their output. |
+| `29a599e9`, `ef6b3486` (#734) | Stream worker connection reuse and WARP retries. The fork lacks the worker pool and the Pi has WARP disabled. |
+| `eade9880`, `bdae9e5c` | Public-instance error logging and per-member library encryption. |
+| `35fb1875`, `a3f9d328` ([#756](https://github.com/biolend83/tubehaus/pull/756)) | Music listening rooms and missing dates on Home keyword results. Keep the existing Home behavior. |
+| `8059fed7` ([#747](https://github.com/biolend83/tubehaus/pull/747)) | Playlist row removal and focus handling after deletion. |
+| `e585a9d1` ([#750](https://github.com/biolend83/tubehaus/pull/750)) | Guest access to rooms. The member count fix in #735 leaves guest permissions unchanged. |
+
+The `ours` merge records TubeHaus ancestry and retains the first parent's tree. Only this review log differs from `server-v1.0.41`. Decisions on `android-app` remain unchanged.
+
 ## Next comparison
 
 **Published in 1.0.39.** Close `5658ca81` (#744), `cffde0ff` and `f5fddce7` on TubeHaus `main`. Skip equivalent fixes for SABR window cleanup, startup audio and Shaka 4.16.61 under other hashes or release notes. Also skip duplicate proposals for watched-ID retention, separate resume history, Home and Related filtering, first-page rotation and extra candidates. Keep `034ce4d3` (#464) marked as already covered. Revisit only new behavior or a reproduced regression.
 
-**Included in 1.0.41.** Skip `cb11b72c`, `4958dff6` (DASH and HLS only), `98216a4a`, `3d7cfaa5`, `a4cdfca1` (#735) and `c844c9c9` (#729), including equivalent changes under new hashes. Keep the remaining December 26–27 proposals deferred, including the optional resume test (`979f48c6`). Revisit only on request, new behavior or a new regression. Excluded and already covered entries stay closed. The review limits below do not authorize a merge.
+**Included in 1.0.41.** Skip `cb11b72c`, `4958dff6` (DASH and HLS only), `98216a4a`, `3d7cfaa5`, `a4cdfca1` (#735) and `c844c9c9` (#729), including equivalent changes under new hashes. Revisit only on request, new behavior or a new regression. Keep the deferred Android proposals from December 26–27 open.
 
 **Published in 1.0.38.** Close `62211b4b`, `62d78bbc`, `6946d0f4` and `bddf86bd`. Skip equivalent proposals for sign-in routes, first-owner verification, Googlevideo mirror limits and SABR buffer retention, even under new commit IDs. The 1.0.37 reader already released written buffers. The 1.0.38 release added regression coverage. Revisit only new behavior or a reproduced regression.
 
 **Published in 1.0.37.** Do not propose `5b1a8e14`, `29dd0491` (#716), `dc0305b8` (#715), `1d5c7802` (#683), `87370f48`, `4acf41cb` (#705/#706), `983374d5` or Android `bdf55476` again. Match by behavior even if a later commit or release uses a different SHA. Revisit only new behavior or a reproduced regression.
 
-**Review boundaries.** All main proposals through `bddf86bd` are closed. Skip the 18 excluded changes through `24ebe8f4` even if they reappear under new hashes or in release notes. Keep the outstanding Android options from December 24 and 25 visible. Earlier decisions through December 22 remain closed on both branches.
+**Review boundaries.** All `main` proposals through `e585a9d1` are closed. Skip the 13 exclusions above and the 18 earlier exclusions through `24ebe8f4` even if they reappear under new hashes or in release notes. Keep the outstanding Android options from December 24 and 25 visible. Earlier decisions through December 22 remain closed on both branches.
 
 Do not propose the 1.0.35 Shorts channel filter (#679, `4bad2d5a`) or the cache limits from `f889041d` again, even under new commit IDs. Revisit them only for new behavior or a reproduced regression.
 
-Review only commits after [`35fb1875`](https://github.com/biolend83/tubehaus/commit/35fb18753f904fc8369b2468bf34507ed77c8494) on `main` and after [`710175be`](https://github.com/biolend83/tubehaus/commit/710175be35a24c882d6ed81f869dfc3887453c77) on `android-app`. Keep #732 pending a decision. Skip duplicates of closed proposals, including changes republished under new hashes.
+Review only commits after [`e585a9d1`](https://github.com/biolend83/tubehaus/commit/e585a9d1853fd37f855d24cb8cc6e516294a0a59) on `main` and after [`710175be`](https://github.com/biolend83/tubehaus/commit/710175be35a24c882d6ed81f869dfc3887453c77) on `android-app`. Keep #732 pending a decision. Skip duplicates of closed proposals, including changes republished under new hashes.
 
 The 1.0.30 review is closed. Keep all 144 remaining TubeHaus commits through `41edb3dc` on main and `ab535258` on android-app off the candidate list, regardless of priority. This decision does not change which features shipped. For future comparisons, skip any commit that mentions "desktop" anywhere in its Git message, title, area or review note, regardless of case, even if it also affects other platforms.
 
