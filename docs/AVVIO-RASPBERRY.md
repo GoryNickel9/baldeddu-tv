@@ -1,5 +1,17 @@
 # Avvio dei video sul Raspberry
 
+## Avvio dalla playlist web
+
+Il player prepara fino a due righe visibili dopo 500 ms di pausa. Sulla Home attende 220 ms. Il passaggio del mouse sul titolo, sulla miniatura o su un video nel pannello del player ha precedenza dopo 200 ms. Una pressione sul link avvia subito la preparazione. Il risparmio dati e la navigazione in incognito dell’app disattivano il precaricamento multimediale. La preparazione può trasferire segmenti anche senza un clic.
+
+Per misurare il tempo dal clic al primo fotogramma, usa una coppia di container temporanei senza account, raggiungibili dal tunnel locale sulla porta 19087. Configura Chromium e Playwright Core come indicato sotto. Lo script crea una playlist di prova e la elimina alla fine. Usa una libreria vuota perché la riproduzione può aggiornare la cronologia.
+
+```powershell
+node scripts/measure-playlist-startup.mjs ZK3O402wf1c QVKj3LADCnA FX4C-JpTFgY
+```
+
+La prova usa le righe della playlist a 1440 × 900. Prima attiva subito il titolo. Poi attende 1,5 s con il puntatore sulla miniatura, sul titolo e infine fuori dalla lista. Solo la prova della miniatura disattiva DeArrow. I tempi dei manifest sono relativi al clic, quindi un valore negativo indica una richiesta anticipata. La misura del primo fotogramma esclude il tempo di attesa prima del clic. Riavvia il backend di prova prima di ogni serie per confrontare versioni diverse. L’opzione `--local` serve per l’anteprima dei moduli web locali e modifica il comportamento della cache di Chromium.
+
 ## Precaricamento dei due video visibili
 
 La versione A usa il player di `15d5f08c`, che già preparava il video dopo 350 ms sulla miniatura. B aggiunge la selezione dei primi due video visibili, l’inizializzazione parallela di Shaka e la preparazione alla pressione del pulsante. Se al rilascio Shaka ha già avviato il caricamento, il player lo riusa. Nella prima prova sui tre video il browser richiedeva due volte lo stesso manifest. La verifica mirata dopo la correzione ha contato una richiesta per video.

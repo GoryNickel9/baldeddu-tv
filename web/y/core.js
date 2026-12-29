@@ -1085,6 +1085,7 @@ function restoreScroll() {
 }
 export async function render() {
   const seq = ++renderSeq;
+  dispatchEvent(new CustomEvent("routing"));
   while (pageCleanup.length) try { pageCleanup.pop()(); } catch { }
   closePopup();
   const path = location.pathname;
@@ -1222,7 +1223,8 @@ async function hoverPreview(th, id) {
   th._sbT = setInterval(show, 700);
 }
 export function initCardHover() {
-  installVideoPreloads({ player, videoInfo, kept, settings, incognito, tv: TV_DEVICE, isHome: () => state.route === "home" });
+  installVideoPreloads({ player, videoInfo, kept, settings, incognito, tv: TV_DEVICE,
+    isHome: () => state.route === "home", isPlaylist: () => state.route === "playlist" });
   document.addEventListener("pointerover", (e) => {
     const th = e.target.closest(".card .th");
     if (settings.hideThumbs || (settings.dearrow && settings.daHover)) return;

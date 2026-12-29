@@ -2,15 +2,22 @@ import { ShortPreloads } from "./shorts-preload.js";
 
 const LIMIT = 2;
 const SETTLE_MS = 220;
-const HOVER_MS = 350;
+// Let an explicit choice win before spending bandwidth on two playlist rows.
+const PLAYLIST_SETTLE_MS = 500;
+const HOVER_MS = 200;
 const KEEP_MS = 30000;
 const REGULAR = '.card[data-vid]:not(.short):not(.pl):not([data-da-type="short"]):not([data-da-type="live"]):not([data-da-type="upcoming"])';
 
-// The Home feed already supplies the ranking. Preserve its order and avoid
+// DeArrow may hide the thumbnail entirely. The title and the watch
+// panel's playlist link are equally valid targets, unlike the channel link.
+const VIDEO_LINK = `${REGULAR} a[href^="/watch?"], .plp-it[data-vid][href^="/watch?"]`;
+
+// Home and playlist pages already supply the order. Avoid
 // thumbnails obscured by the sticky header, menus or an off-screen refresh.
-export function visibleVideos(doc, width, height) {
+export function visibleVideos(doc, width, height, playlist = false) {
   const ids = [];
-  for (const card of doc.querySelectorAll(`#page [data-ctx="home"] ${REGULAR}.grid`)) {
+  const selector = playlist ? `#page .plrow ${REGULAR}.row` : `#page [data-ctx="home"] ${REGULAR}.grid`;
+  for (const card of doc.querySelectorAll(selector)) {
     // DeArrow can hide the original thumbnail while keeping the title visible.
     const th = card.querySelector(".th:not([hidden])") || card.querySelector("a.t");
     if (!th) continue;
@@ -26,7 +33,7 @@ export function visibleVideos(doc, width, height) {
   return ids;
 }
 
-export function installVideoPreloads({ player, videoInfo, kept, settings, incognito, tv, isHome }) {
+export function installVideoPreloads({ player, videoInfo, kept, settings, incognito, tv, isHome, isPlaylist = () => false }) {
   const allowed = () => !document.hidden && !settings.dataSaver && !navigator.connection?.saveData &&
     navigator.onLine !== false && !incognito.on && player.canPrepareDash() &&
     player.mode !== "shorts" && !player.attempt?.finishStartup;
@@ -35,13 +42,14 @@ export function installVideoPreloads({ player, videoInfo, kept, settings, incogn
     return allowed() && !saved[id] ? info : null;
   });
   let settle, hover, expiry, generation = 0;
-  let predicted = [];
+  let predicted = [], pointed = null;
   function clear() {
     generation++;
     clearTimeout(settle);
     clearTimeout(hover);
     clearTimeout(expiry);
     predicted = [];
+    pointed = null;
     queue.clear();
   }
   async function warm(ids) {
@@ -56,29 +64,36 @@ export function installVideoPreloads({ player, videoInfo, kept, settings, incogn
     clearTimeout(expiry);
     expiry = setTimeout(clear, KEEP_MS);
   }
+  const canPredict = () => (isHome() || isPlaylist()) && !tv && allowed() && !player.info;
   function schedule() {
     clearTimeout(settle);
-    if (!isHome() || tv || !allowed() || player.info) return;
+    if (!canPredict()) return;
     settle = setTimeout(() => {
-      if (!isHome() || !allowed() || player.info) return;
-      const ids = visibleVideos(document, innerWidth, innerHeight);
+      if (!canPredict() || pointed?.isConnected) return;
+      const ids = visibleVideos(document, innerWidth, innerHeight, isPlaylist());
       if (ids.join() === predicted.join()) return;
       predicted = ids;
       warm(ids);
-    }, SETTLE_MS);
+    }, isPlaylist() ? PLAYLIST_SETTLE_MS : SETTLE_MS);
   }
   const observer = new MutationObserver(schedule);
-  window.addEventListener("routed", () => {
+  // A slow page can finish rendering after the pointer is already on a
+  // playable link. Release the previous page before new links are inserted.
+  window.addEventListener("routing", () => {
     observer.disconnect();
     clearTimeout(settle);
     clearTimeout(hover);
+    pointed = null;
     predicted = [];
-    if (isHome() && !tv) {
+    if (location.pathname !== "/watch") clear();
+  });
+  window.addEventListener("routed", () => {
+    if ((isHome() || isPlaylist()) && !tv) {
       observer.observe(document.querySelector("#page"), {
         childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"],
       });
       schedule();
-    } else if (location.pathname !== "/watch") clear();
+    }
   });
   window.addEventListener("scroll", schedule, { passive: true });
   window.addEventListener("resize", schedule);
@@ -97,25 +112,30 @@ export function installVideoPreloads({ player, videoInfo, kept, settings, incogn
   function prioritize(id) {
     clearTimeout(settle);
     if (queue.entries.get(id)?.state === "ready") return;
-    const next = [id, ...predicted.filter(other => other !== id)].slice(0, LIMIT);
-    warm(next);
+    warm([id, ...predicted.filter(other => other !== id)].slice(0, LIMIT));
   }
   document.addEventListener("pointerover", e => {
     if (e.pointerType !== "mouse" || !allowed()) return;
-    const th = e.target.closest(`${REGULAR} .th`);
-    if (!th || th.contains(e.relatedTarget)) return;
-    const id = th.closest("[data-vid]").dataset.vid;
-    if (player.info?.videoId === id || queue.entries.has(id)) return;
+    const link = e.target.closest(VIDEO_LINK);
+    if (!link || link.contains(e.relatedTarget)) return;
+    const id = link.closest("[data-vid]").dataset.vid;
+    if (player.info?.videoId === id) return;
     clearTimeout(hover);
-    hover = setTimeout(() => { if (th.isConnected && allowed()) prioritize(id); }, HOVER_MS);
+    hover = setTimeout(() => {
+      if (!link.isConnected || !allowed()) return;
+      pointed = link;
+      prioritize(id);
+    }, HOVER_MS);
   });
   document.addEventListener("pointerout", e => {
-    const th = e.target.closest(".card .th");
-    if (th && !th.contains(e.relatedTarget)) clearTimeout(hover);
+    const link = e.target.closest(VIDEO_LINK);
+    if (!link || link.contains(e.relatedTarget)) return;
+    clearTimeout(hover);
+    pointed = null;
   });
   document.addEventListener("pointerdown", e => {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !allowed()) return;
-    const link = e.target.closest(`${REGULAR} a[href^="/watch?"]`);
+    const link = e.target.closest(VIDEO_LINK);
     if (!link) return;
     clearTimeout(hover);
     const id = link.closest("[data-vid]").dataset.vid;

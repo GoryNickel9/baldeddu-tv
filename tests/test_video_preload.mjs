@@ -12,7 +12,7 @@ function thumbnail(id, top) {
     getBoundingClientRect: () => ({ top, left: 0, width: 100, height: 100 }),
   };
 }
-function fixture(t, { tv = false, incognito = false, dataSaver = false } = {}) {
+function fixture(t, { tv = false, incognito = false, dataSaver = false, home = true, playlist = false } = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const buttons = ["a","b","c"].map((id, i) => thumbnail(id, i * 120));
   const doc = Object.assign(new EventTarget(), {
@@ -40,7 +40,7 @@ function fixture(t, { tv = false, incognito = false, dataSaver = false } = {}) {
       },
     },
   };
-  installVideoPreloads({ player, tv, isHome: () => true, settings: {dataSaver},
+  installVideoPreloads({ player, tv, isHome: () => home, isPlaylist: () => playlist, settings: {dataSaver},
     incognito: {on: incognito}, kept: async () => ({}),
     videoInfo: async () => ({adaptiveFormats:[{}]}) });
   win.dispatchEvent(new Event("routed"));
@@ -52,7 +52,15 @@ function fixture(t, { tv = false, incognito = false, dataSaver = false } = {}) {
     });
     doc.dispatchEvent(event);
   }
-  return { player, doc, started, destroyed, down };
+  const link = { isConnected: true, contains: () => false, closest: () => ({dataset:{vid:"c"}}) };
+  function pointer(type, pointerType = "mouse") {
+    const event = new Event(type);
+    Object.defineProperties(event, {
+      pointerType: { value: pointerType }, target: { value: {closest: () => link} },
+    });
+    doc.dispatchEvent(event);
+  }
+  return { player, doc, win, started, destroyed, down, pointer };
 }
 
 test("skip occluded, duplicate and offscreen thumbnails in feed order", () => {
@@ -120,3 +128,67 @@ for (const option of ["tv", "dataSaver", "incognito"]) {
     assert.deepEqual(started, []);
   });
 }
+
+test("finishing a slow route preserves a hover, leaving it releases the handle", async t => {
+  const { win, pointer, started, destroyed } = fixture(t, { home: false });
+  location.pathname = "/playlist";
+  pointer("pointerover");
+  t.mock.timers.tick(100);
+  win.dispatchEvent(new Event("routed"));
+  t.mock.timers.tick(110);
+  await tick();
+  assert.deepEqual(started, ["/api/p/dash/c.mpd"]);
+  win.dispatchEvent(new Event("routing"));
+  assert.deepEqual(destroyed, started);
+});
+
+test("a Home refresh retains the pointed video until the watch route adopts it", async t => {
+  const { win, pointer, player, started } = fixture(t);
+  pointer("pointerover");
+  t.mock.timers.tick(210);
+  await tick();
+  win.dispatchEvent(new Event("resize"));
+  t.mock.timers.tick(250);
+  await tick();
+  assert.deepEqual(started, ["/api/p/dash/c.mpd"]);
+  location.pathname = "/watch";
+  win.dispatchEvent(new Event("routing"));
+  assert.ok(player.hoverPreloads.take("c", player.sp, 1080));
+});
+
+test("short passes and touch scrolling do not prepare media", async t => {
+  const { pointer, started } = fixture(t, { home: false });
+  pointer("pointerover");
+  t.mock.timers.tick(150);
+  pointer("pointerout");
+  pointer("pointerover", "touch");
+  t.mock.timers.tick(600);
+  await tick();
+  assert.deepEqual(started, []);
+});
+
+test("playlist rows use the same two-video budget as Home", async t => {
+  const { started, doc } = fixture(t, { home: false, playlist: true });
+  const query = doc.querySelectorAll;
+  doc.querySelectorAll = selector => {
+    assert.match(selector, /\.plrow /);
+    return query();
+  };
+  t.mock.timers.tick(400);
+  await tick();
+  assert.deepEqual(started, []);
+  t.mock.timers.tick(150);
+  await tick();
+  assert.deepEqual(started, ["/api/p/dash/a.mpd", "/api/p/dash/b.mpd"]);
+});
+
+test("playlist hover beats prediction and shares one manifest with pointerdown", async t => {
+  const { pointer, down, started } = fixture(t, { home: false, playlist: true });
+  pointer("pointerover");
+  t.mock.timers.tick(210);
+  await tick();
+  down(0);
+  t.mock.timers.tick(500);
+  await tick();
+  assert.deepEqual(started, ["/api/p/dash/c.mpd"]);
+});
