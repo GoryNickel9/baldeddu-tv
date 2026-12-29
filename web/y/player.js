@@ -239,6 +239,10 @@ export class Player {
     this.loop();
   }
 
+  canPrepareDash() {
+    return !((IPHONE || IPAD) && settings.nativeIphone) && !(this.native && this.info);
+  }
+
   async init() {
     // Hover and a foreground click can race while Shaka attaches.
     if (this.initializing) return this.initializing;
@@ -467,7 +471,8 @@ export class Player {
       // Hover prepares time zero only. Never replace a resume point or explicit seek.
       if (!preloads && !this.live && !start && !settings.dataSaver &&
           this.hoverPreloads?.language === settings.audioLang) preloads = this.hoverPreloads;
-      const prepared = !this.live && preloads?.take(info.videoId, this.sp, this.capHeight());
+      const prepared = !this.live && preloads?.take(info.videoId, this.sp, this.capHeight(),
+        preloads === this.hoverPreloads);
       this.hoverPreloads?.clear();
       attempt.phase = prepared ? "preload" : "manifest";
       try {

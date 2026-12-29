@@ -372,6 +372,9 @@ export async function watch(page, m, alive) {
       // both asked for at once: when the full one is kept (here or on the server) it is the one that wins
       const began = performance.now();
       full = videoInfo(id);
+      // Start attachment during metadata and resume I/O, even on direct links.
+      // loadSource awaits the same initialization and reports any persistent error.
+      if (!document.hidden && player.canPrepareDash()) player.init().catch(() => {});
       // Start both reads together. Only apply the result to the still-active route.
       if (resume && !known.get(id)?.live) position = fetchPosition();
       info = await firstVideoInfo(full, id);

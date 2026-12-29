@@ -102,18 +102,20 @@ export class ShortPreloads {
 
   clear() { this.retain([]); }
 
-  take(id, sp, limit) {
+  take(id, sp, limit, allowPending = false) {
     const entry = this.entries.get(id);
     if (!entry) return null;
     this.entries.delete(id);
     clearTimeout(entry.timer);
-    // waitForFinish() can still be fetching the manifest after preload()
-    // returned a handle. Never make the visible slide inherit that wait.
-    if (entry.state !== "ready" || entry.sp !== sp || entry.limit !== limit) {
+    // Shorts skip unfinished swipes. A regular video may adopt the handle
+    // created on pointerdown instead of starting the same manifest twice.
+    const pending = allowPending && entry.state === "loading" && entry.manager;
+    if ((!pending && entry.state !== "ready") || entry.sp !== sp || entry.limit !== limit) {
       if (entry.manager) this.outcome?.(false);
       release(entry.manager);
       return null;
     }
+    if (pending) entry.manager.configure?.("abrFactory", entry.baseFactory);
     return entry.manager || null;
   }
 
@@ -189,6 +191,7 @@ export class ShortPreloads {
         return;
       }
       entry.manager = manager;
+      entry.baseFactory = baseFactory;
       await manager.waitForFinish();
       if (!current()) return;
       // load() inherits this config. Use the normal ABR factory once selection is complete.

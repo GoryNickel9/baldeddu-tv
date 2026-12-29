@@ -242,9 +242,13 @@ Per verificare le tracce dirette di un video pubblico, esegui `python -B scripts
 
 ### Tempi di avvio nel browser
 
-Se il mouse resta sulla miniatura di un video per 350 ms, il browser può scaricare in anticipo il manifest DASH, i dati di inizializzazione e il primo segmento per traccia. Mantiene una sola anteprima per volta, fino a 30 secondi. Questo consuma banda anche se poi scegli un altro video. Il precaricamento multimediale delle miniature è disattivato con Risparmio dati, in incognito nell’app e nelle schede nascoste.
+Sulla Home, dopo 220 ms senza scorrimento o modifiche alla griglia, il browser prepara i primi due video visibili nell’ordine della pagina. Conta il centro della miniatura o, se DeArrow la nasconde, quello del titolo. Quando scorri, il browser scarta le preparazioni uscite dalla selezione. Esclude Shorts, dirette e video programmati. La selezione automatica si ferma sui browser TV e mentre il mini player ha un video aperto.
 
-Al clic, il browser chiede la posizione di ripresa insieme ai dati del video, se la ripresa è attiva. Se devi ripartire da un punto diverso da zero oppure l’anteprima è ancora in preparazione, il player carica direttamente il video dalla posizione richiesta. Il passaggio del mouse da solo non registra una visione.
+Il passaggio del mouse sulla miniatura per 350 ms dà priorità a quel video. La pressione sul titolo o sulla miniatura anticipa la preparazione senza aspettare il rilascio. Il browser può scaricare il manifest DASH, i dati di inizializzazione e il primo segmento per traccia. Conserva fino a due preparazioni per 30 secondi dall’ultima richiesta. Questo consuma banda anche se non apri nessun video. Risparmio dati, modalità in incognito dell’app e scheda nascosta disattivano il precaricamento multimediale.
+
+All’apertura, il browser inizializza Shaka mentre chiede i dati del video e, se abilitata, la posizione di ripresa. Per gli avvii da zero riusa anche una preparazione DASH ancora in corso, se Shaka ha già restituito il riferimento al caricamento. Se il passaggio al player si blocca per 2,5 secondi, riprova con il caricamento normale. Una posizione diversa da zero ha sempre la precedenza. La sola preparazione non registra una visione.
+
+I [risultati sul Raspberry](AVVIO-RASPBERRY.md) includono anche il costo di lasciare la Home aperta senza scegliere un video.
 
 #### Prova locale del precaricamento
 

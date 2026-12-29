@@ -142,6 +142,30 @@ test("a rejected Shorts preload switches directly to the compatibility manifest"
   assert.deepEqual(p.events.map(e => e.event), ["start"]);
 });
 
+test("regular click adopts the pending pointerdown manager without a duplicate manifest", async () => {
+  const p = player(noop);
+  let finish, destroyed = 0;
+  const manifests = [], restored = [];
+  const handle = {
+    configure: (key, value) => restored.push([key, value]),
+    waitForFinish: () => new Promise(resolve => { finish = resolve; }),
+    async destroy() { destroyed++; },
+  };
+  p.sp.preload = async url => { manifests.push(url); return handle; };
+  p.hoverPreloads = new ShortPreloads(async () => ({ adaptiveFormats: [{}] }));
+  p.hoverPreloads.warm(p.sp, [info.videoId], 1080);
+  await tick();
+  assert.equal(await p.load(info), true);
+  finish();
+  await tick();
+  assert.deepEqual(manifests, ["/api/p/dash/fake.mpd"]);
+  assert.deepEqual(p.requests, [handle]);
+  assert.deepEqual(restored, [["abrFactory", noop]]);
+  assert.equal(destroyed, 0);
+  assert.equal(p.hoverPreloads.entries.size, 0);
+  assert.deepEqual(p.events.map(e => [e.format, e.event]), [["video", "start"]]);
+});
+
 test("pending manager is discarded on swipe and cannot change the active load", async () => {
   let finish, destroyed = 0;
   const outcomes = [];

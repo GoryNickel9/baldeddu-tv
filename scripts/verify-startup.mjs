@@ -83,6 +83,7 @@ try {
   const id = "testvideo01";
   const manifest = `/api/p/dash/${id}.mpd`;
   const benchmark = process.argv.includes("--benchmark");
+  const predictive = process.argv.includes("--predictive");
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   files.set(manifest, files.get("/test.mpd"));
   tab.on("pageerror", e => errors.push(e.message));
@@ -90,7 +91,7 @@ try {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     const path = url.pathname;
-    if (path === "/watch" || path === "/results") return route.fulfill({ path: fileURLToPath(new URL("../web/index.html", import.meta.url)) });
+    if (path === "/watch" || path === "/results" || path === "/") return route.fulfill({ path: fileURLToPath(new URL("../web/index.html", import.meta.url)) });
     if (benchmark) {
       if (path === "/api/p/yt/pos" && url.searchParams.get("ids") === id) {
         requests.push("resume");
@@ -112,13 +113,65 @@ try {
     if (path.startsWith("/api/v1/videos/")) {
       requests.push(path);
       if (benchmark) await delay(250);
-      return route.fulfill({ json: { videoId: id, title: "Test", lengthSeconds: 1, adaptiveFormats: [{ itag: 1 }] } });
+      return route.fulfill({ json: { videoId: path.split("/").pop(), title: "Test", lengthSeconds: 1, adaptiveFormats: [{ itag: 1 }] } });
     }
     if (path === manifest) requests.push(path);
     const entry = files.get(path);
     return entry ? route.fulfill({ contentType: entry[0], body: entry[1] }) : route.fulfill({ json: {} });
   });
-  if (benchmark) {
+  if (predictive) {
+    const ids = [id, "testvideo02", "testvideo03"];
+    for (const key of ids) files.set(`/api/p/dash/${key}.mpd`, files.get("/test.mpd"));
+    await tab.route("**/api/p/yt/feed*", route => route.fulfill({ json: {
+      items: ids.map(id => ({ id, title: id, lengthSeconds: 240, published: 1700000000 })),
+    }}));
+    await tab.addInitScript(() => {
+      localStorage.setItem("yt.settings", JSON.stringify({ hideThumbs: false }));
+      addEventListener("routed", () => { window.rendered = true; });
+    });
+    await tab.goto(origin + "/?chip=recent");
+    await tab.waitForFunction(() => window.rendered);
+    assert.equal(await tab.locator("#page .card.grid").count(), 3);
+    await tab.addStyleTag({ content: `
+      #page .vgrid { display:block; min-height:2000px; }
+      #page .card.grid { width:230px; height:300px; }
+    ` });
+    await tab.evaluate(async () => {
+      window.p = (await import("/y/core.js")).player;
+      window.settings = (await import("/y/util.js")).settings;
+      window.p.video.muted = true;
+      window.readyIds = () => [...window.p.hoverPreloads.entries].filter(([,e]) => e.state === "ready").map(([key]) => key);
+      dispatchEvent(new Event("resize"));
+    });
+    await tab.waitForFunction(() => window.readyIds().length === 2, null, {timeout: 3000}).catch(async e => {
+      console.log(requests, errors, await tab.evaluate(async () => ({
+        visible: (await import("/y/video-preload.js")).visibleVideos(document,innerWidth,innerHeight),
+        boxes: [...document.querySelectorAll(".card.grid .th")].map(el => el.getBoundingClientRect().toJSON()),
+        state: [...window.p.hoverPreloads.entries].map(([id,e]) => [id,e.state]),
+      })));
+      throw e;
+    });
+    assert.deepEqual(await tab.evaluate(() => window.readyIds()), ids.slice(0,2));
+    assert.ok(!requests.some(r => r.includes(ids[2])));
+    await tab.evaluate(() => scrollTo(0, 260));
+    await tab.waitForFunction(() => window.readyIds().includes("testvideo03"), null, {timeout:5000});
+    assert.deepEqual(await tab.evaluate(() => window.readyIds()), ids.slice(1));
+    await tab.evaluate(() => { window.settings.dataSaver = true; });
+    assert.deepEqual(await tab.evaluate(() => window.readyIds()), []);
+    await tab.evaluate(() => {
+      window.settings.dataSaver = false;
+      document.querySelector('[data-vid="testvideo02"] a.t').dispatchEvent(new PointerEvent("pointerdown", {bubbles:true, button:0}));
+    });
+    await tab.waitForFunction(() => window.readyIds().includes("testvideo02"), null, {timeout:5000});
+    await tab.evaluate(() => {
+      window.p.video.requestVideoFrameCallback(() => window.didPlay = true);
+      document.querySelector('[data-vid="testvideo02"] a.t').click();
+    });
+    await tab.waitForFunction(() => window.didPlay, null, {timeout:5000});
+    assert.deepEqual(await tab.evaluate(() => window.readyIds()), []);
+    assert.deepEqual(errors, []);
+    console.log("Predictive Home, scroll, data saver, pointerdown and first frame passed");
+  } else if (benchmark) {
     for (const hover of [0, 1500]) {
       const samples = [];
       for (let i = 0; i < 7; i++) {
