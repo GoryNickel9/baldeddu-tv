@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,7 +91,7 @@ fun WatchScreen(app: AppState) {
         Empty(tr("Nothing is playing"))
         return
     }
-    val set = app.store.settings.value
+    val set by app.store.settings.state.collectAsState()
     val token = pb.details?.commentsToken?.takeIf { !set.hideComments }
     val relatedLibrary by app.store.lib.state.collectAsState()
     val hasRelated = !set.hideRelated || pb.queue.isNotEmpty()
@@ -146,12 +148,15 @@ fun WatchScreen(app: AppState) {
             // tablets and the desktop: the video and its details on the left; up next or the comments on the right
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 if (tablet) {
-                    // tablets: the video as large as the screen allows, with only its title under it;
-                    // the description, buttons and channel move into the panel (Details)
+                    // Measure the details first. On short screens they scroll without moving the player.
                     Column(Modifier.weight(1f).fillMaxHeight().padding(12.dp), verticalArrangement = Arrangement.Center) {
-                        PlayerBox(app, sideGestures = true)
-                        if (set.underVideo != 2) Text(titleOf(v, app), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 10.dp))
+                        PlayerBox(app, sideGestures = true, size = Modifier.weight(1f, fill = false)
+                            .align(Alignment.CenterHorizontally).aspectRatio(ratio))
+                        if (set.underVideo != 2) key(v.id, set.underVideo) {
+                            LazyColumn(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight / 3)) {
+                                under(app, v, flush = true)
+                            }
+                        }
                     }
                 } else {
                     // a computer, as YouTube's website: the comments under the video and its details, up next beside
@@ -202,7 +207,8 @@ fun WatchScreen(app: AppState) {
                     // with the count, as the phone's panel has it (Discord: a tablet never showed it)
                     if (token != null && !deskComments) add("comments" to (pb.details?.takeIf { it.commentsToken == token }?.commentsCount.orEmpty()
                         .takeIf { it.isNotEmpty() && !set.calm }?.let { tr("Comments") + " " + it } ?: tr("Comments")))
-                    if (tablet && set.underVideo != 2) add("details" to tr("Details"))
+                    // In title-only mode the full details are still available on demand.
+                    if (tablet && set.underVideo == 1) add("details" to tr("Details"))
                     // the transcript as a tab next to the others; alone (up next and comments hidden) only
                     // when asked for, or it would fill the side of every video with no way to close it
                     if (hasCaptions && (isNotEmpty() || transcriptOpen)) add("transcript" to tr("Transcript"))
@@ -211,7 +217,8 @@ fun WatchScreen(app: AppState) {
                     val shown = side.takeIf { s -> tabs.any { it.first == s } } ?: tabs.first().first
                     Column(Modifier.width(sideWidth).padding(top = 8.dp, end = 8.dp).riseIn(v.id)) {
                         if (tabs.size > 1) {
-                            Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 for ((k, label) in tabs) Chip(shown == k, onClick = { side = k }, label = label)
                             }
                         }

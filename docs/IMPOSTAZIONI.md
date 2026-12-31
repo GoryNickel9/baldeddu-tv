@@ -54,6 +54,14 @@ Per il filtro, lo stesso contenuto conta al massimo una volta ogni 20 minuti anc
 
 Il conteggio parte con l’aggiornamento. Le statistiche precedenti non vengono convertite. I risultati già in cache possono restare visibili fino al prossimo caricamento. Se la raccolta è disattivata, il profilo può ancora usare il precedente contatore di personalizzazione. Il motore locale di emergenza non applica le nuove sospensioni.
 
+## Sotto il video sui tablet Android
+
+Apri **Impostazioni → Contenuti e pause**. Nella sezione **Modalità immersiva**, la scelta **Sotto il video** vale anche con il tablet in orizzontale.
+
+1. **Tutto** mostra le voci attive sotto il video. Puoi nascondere singolarmente il titolo, i dati del canale e i pulsanti. Se lo spazio è ridotto, scorri i dettagli lasciando il video in vista.
+2. **Solo il titolo** lascia il titolo sotto il video. Nel layout a due colonne puoi aprire **Dettagli** nel pannello laterale.
+3. **Solo il player** nasconde le informazioni sotto il video e la scheda **Dettagli**. Le preferenze per i correlati e i commenti restano indipendenti.
+
 ## Playlist e Correlati nel player
 
 Per rimuovere un video dalla playlist aperta, usa il cestino accanto al titolo sul web o la **×** su Android. Se rimuovi il video che stai guardando, la riproduzione continua. La modifica vale solo per la lista aperta. In **Video piaciuti** togli anche il Mi piace.
