@@ -693,7 +693,13 @@ TubeHaus stable releases remain at server 3.1.1 and app 3.1.0. The five approved
 
 **#766 on Raspberry Pi 5.** Run `python3 scripts/benchmark_feed.py BASE CANDIDATE` with two source trees differing only in the feed patch. On ARM64 Python 3.13.5, nine alternating trials of 100 refreshes each used 40 channels, 15 RSS items and 30 simulated Live entries per channel. Median time per 40-channel refresh rose from 0.490 to 0.957 ms. The patch recovered 40 of 40 missing durations versus zero before. Both made 40 simulated tab calls and no per-video requests. Separate traced Python allocation peaks were 142,304 and 142,992 bytes. These timings exclude the network.
 
-Review only commits after [`e585a9d1`](https://github.com/biolend83/tubehaus/commit/e585a9d1853fd37f855d24cb8cc6e516294a0a59) on `main` and after [`710175be`](https://github.com/biolend83/tubehaus/commit/710175be35a24c882d6ed81f869dfc3887453c77) on `android-app`. Keep #732 pending a decision. Skip duplicates of closed proposals, including changes republished under new hashes.
+### 2027-01-01 — TubeHaus main review closed through `c5cd3069`
+
+All [seven main commits](https://github.com/biolend83/tubehaus/compare/e585a9d1...c5cd3069) are closed. Server/web 1.0.44 includes #762, #765, #766, #777 and #778. The validation results above apply to those five changes.
+
+Exclude main [`6f903414` (#759)](https://github.com/biolend83/tubehaus/pull/759) and [`c5cd3069` (#780)](https://github.com/biolend83/tubehaus/pull/780) because both TV reviews mention desktop. The same exclusion applies to android-app [`243410d2` (#702)](https://github.com/biolend83/tubehaus/pull/702) by title. No code or tests from these three commits were imported. The history-only merge covers main alone. Server read-ahead (#529) remains disabled.
+
+Review only commits after [`c5cd3069`](https://github.com/biolend83/tubehaus/commit/c5cd3069dc22c88765854e37b5acdfe2119a5527) on `main` and after [`243410d2`](https://github.com/biolend83/tubehaus/commit/243410d22565285abd62f0795530921f3851a4e3) on `android-app`. Skip the five changes in 1.0.44 unless a regression appears. Keep #732 pending a decision. Skip duplicates of closed proposals, including changes republished under new hashes.
 
 The 1.0.30 review is closed. Keep all 144 remaining TubeHaus commits through `41edb3dc` on main and `ab535258` on android-app off the candidate list, regardless of priority. This decision does not change which features shipped. For future comparisons, skip any commit that mentions "desktop" anywhere in its Git message, title, area or review note, regardless of case, even if it also affects other platforms.
 
