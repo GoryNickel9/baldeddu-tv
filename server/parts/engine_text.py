@@ -2,9 +2,10 @@
 # ---- numbers and times in YouTube's texts, in the languages it writes them in ----
 _MULT = {"k": 1e3, "m": 1e6, "b": 1e9, "천": 1e3, "만": 1e4, "억": 1e8, "千": 1e3, "万": 1e4, "萬": 1e4, "亿": 1e8, "億": 1e8,
          "mil": 1e3, "mio": 1e6, "mln": 1e6, "mrd": 1e9, "tys": 1e3, "тыс": 1e3, "тис": 1e3, "млн": 1e6, "млрд": 1e9, "lakh": 1e5, "crore": 1e7,
-         "jt": 1e6, "rb": 1e3, "bin": 1e3, "mn": 1e6, "md": 1e9,
+         "mi": 1e6, "bi": 1e9, "jt": 1e6, "rb": 1e3, "bin": 1e3, "mn": 1e6, "md": 1e9,
          "ألف": 1e3, "آلاف": 1e3, "مليون": 1e6, "ملايين": 1e6, "مليار": 1e9, "مليارات": 1e9}
-_NUM = re.compile(r"(\d+(?:[.,  ]\d+)*)\s*(lakh|crore|mil|mio|mln|mrd|tys|тыс|тис|млн|млрд|jt|rb|bin|mn|md|ألف|آلاف|مليون|ملايين|مليارات|مليار|[kmb천만억千万萬亿億])?(?![a-z])", re.I)
+# "mi" is a million in Portuguese, but Italian likes read "1.234 Mi piace"
+_NUM = re.compile(r"(\d+(?:[.,  ]\d+)*)\s*(lakh|crore|mil|mio|mln|mrd|tys|тыс|тис|млн|млрд|mi\b(?!\s+piace|[\u0300-\u036f])|bi\b(?![\u0300-\u036f])|jt|rb|bin|mn|md|ألف|آلاف|مليون|ملايين|مليارات|مليار|[kmb천만억千万萬亿億])?(?![a-z])", re.I)
 
 # hl=ar writes "25 مليون مشاهدة" (25M views), "717 ألف مشترك" (717K subscribers); some regions in Arabic-Indic digits
 # with their own decimal and thousands marks ("١٫٢ ألف")
@@ -32,11 +33,11 @@ def eng_count(text):
 
 
 _AGO_UNITS = [(r"second|sec|초|秒|segundo|seconde|sekunde|секунд|detik|saniye|सेकंड|সেকেন্ড|giây|sekund|ثاني|ثوان", 1),
-              (r"minute|min|분|分|minuto|минут|хв|menit|dakika|मिनट|মিনিট|phút|دقيق|دقائق", 60),
+              (r"minute|min(?!ggu)|분|分|minuto|минут|хв|menit|dakika|मिनट|মিনিট|phút|دقيق|دقائق", 60),
               (r"hour|시간|時間|小时|小時|hora|heure|stunde|час|годин|jam|saat|घंट|ঘণ্টা|giờ|godz|ساع|or[ae]$|h$", 3600),
               (r"day|일|日|天|día|dia|jour|tag|день|дня|дней|дні|дн|hari|gün|दिन|দিন|ngày|dzie|dni|giorn[oi]|يوم|أيام|ايام|gg?$", 86400),
               (r"week|주|週|周|semana|semaine|woche|недел|тиж|minggu|hafta|सप्ताह|हफ़्त|সপ্তাহ|tuần|tydz|tygod|settiman|أسبوع|أسابيع|اسبوع|اسابيع|sett$", 7 * 86400),
-              (r"month|개월|달|か月|ヶ月|个月|個月|mes|mois|monat|месяц|міс|bulan|ay|माह|महीन|মাস|tháng|miesi|شهر|أشهر|اشهر", 30 * 86400),
+              (r"month|개월|달|か月|ヶ月|个月|個月|mes|mês|mois|monat|месяц|міс|bulan|ay|माह|महीन|মাস|tháng|miesi|شهر|أشهر|اشهر", 30 * 86400),
               (r"year|년|年|año|ano|an|jahr|год|лет|рік|рок|р\b|tahun|yıl|वर्ष|साल|বছর|năm|rok|lat|سن|عام|أعوام|اعوام", 365 * 86400)]
 # YouTube's short English ages, next to a video since December 2026: "13d ago", "2w ago", "3mo ago", "1y ago".
 # Only with the "ago": "1D" alone can be a channel's name

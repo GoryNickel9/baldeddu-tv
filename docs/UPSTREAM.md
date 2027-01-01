@@ -678,6 +678,21 @@ The `ours` merge records TubeHaus ancestry and retains the first parent's tree. 
 
 Do not propose the 1.0.35 Shorts channel filter (#679, `4bad2d5a`) or the cache limits from `f889041d` again, even under new commit IDs. Revisit them only for new behavior or a reproduced regression.
 
+### 2027-01-01 — Review against Baldeddu TV 1.0.43 (`0abd69df`)
+
+TubeHaus stable releases remain at server 3.1.1 and app 3.1.0. The five approved main changes are included in [server/web 1.0.44](RELEASE-1.0.44.md).
+
+| Branch and commit | Decision and checks |
+|---|---|
+| main `9743433a` [#762](https://github.com/biolend83/tubehaus/pull/762) | **High, web security.** The link filter now rejects mixed leading separators. The Node regression test also checks valid internal links. |
+| main `06b35a3b` [#765](https://github.com/biolend83/tubehaus/pull/765) | **Medium, backup compatibility.** Server backups already exported blocked channels. Restore them without replacing local names. Tests cover round trips, malformed data, public mode, Takeout and the 5,000 limit. |
+| main `8c9754b4` [#766](https://github.com/biolend83/tubehaus/pull/766) | **Medium, subscriptions.** Reuse the Live tab's durations for archived streams without extra per-video requests. Tests cover overlapping RSS refresh, active and scheduled streams, known durations and Shorts. |
+| main `6ff67700` [#777](https://github.com/biolend83/tubehaus/pull/777) and `2fc1ff06` [#778](https://github.com/biolend83/tubehaus/pull/778) | **Low, localization.** Portuguese counts and months, Indonesian weeks. Localized tests passed, including Italian “Mi piace” and decomposed accents. |
+
+**Validation.** An isolated copy of `0abd69df` with these changes passed 724 Python tests (5 skipped) and 148 Node tests (1 skipped). The working tree with the separate changes passed 55 focused Python tests and the link filter suite. The sequential streaming tests passed. Server read-ahead (#529) remains disabled. Live YouTube playback was outside the test scope.
+
+**#766 on Raspberry Pi 5.** Run `python3 scripts/benchmark_feed.py BASE CANDIDATE` with two source trees differing only in the feed patch. On ARM64 Python 3.13.5, nine alternating trials of 100 refreshes each used 40 channels, 15 RSS items and 30 simulated Live entries per channel. Median time per 40-channel refresh rose from 0.490 to 0.957 ms. The patch recovered 40 of 40 missing durations versus zero before. Both made 40 simulated tab calls and no per-video requests. Separate traced Python allocation peaks were 142,304 and 142,992 bytes. These timings exclude the network.
+
 Review only commits after [`e585a9d1`](https://github.com/biolend83/tubehaus/commit/e585a9d1853fd37f855d24cb8cc6e516294a0a59) on `main` and after [`710175be`](https://github.com/biolend83/tubehaus/commit/710175be35a24c882d6ed81f869dfc3887453c77) on `android-app`. Keep #732 pending a decision. Skip duplicates of closed proposals, including changes republished under new hashes.
 
 The 1.0.30 review is closed. Keep all 144 remaining TubeHaus commits through `41edb3dc` on main and `ab535258` on android-app off the candidate list, regardless of priority. This decision does not change which features shipped. For future comparisons, skip any commit that mentions "desktop" anywhere in its Git message, title, area or review note, regardless of case, even if it also affects other platforms.

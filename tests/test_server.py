@@ -2636,6 +2636,32 @@ class ImportExport(unittest.TestCase):
         self.assertEqual(ts.ytlib_import({"text": "hello world"})[0], 400)
         self.assertEqual(ts.ytlib_import({"text": "{\"a\": 1}"})[0], 400)
 
+    def test_blocked_channels_come_back_from_a_backup(self):
+        a, b, c = ("UC" + x * 22 for x in "abc")
+        ts.jsave(ts.YTLIB, {"blocked": {a: "Loud", b: "Louder"}})
+        backup = json.loads(ts.ytlib_export("tubehaus")[2])
+        self.assertEqual(backup["blocked"], {a: "Loud", b: "Louder"})
+        with patch.object(ts, "PUBLIC_MODE", True):
+            self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[0], 400)
+        # into an empty library, from a backup with nothing else in it
+        ts.jsave(ts.YTLIB, {})
+        code, r = ts.ytlib_import({"text": json.dumps(backup)})
+        self.assertEqual((code, r.get("blocked")), (200, 2))
+        self.assertEqual(ts.ytlib_get()["blocked"], {a: "Loud", b: "Louder"})
+        # added to those hidden here, whose names stay; anything that isn't a channel is left out
+        ts.jsave(ts.YTLIB, {"blocked": {a: "Mine"}})
+        backup["blocked"] = {a: "Theirs", c: None, "nope": "Bad", "../../etc/passwd": "Bad"}
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[1].get("blocked"), 1)
+        self.assertEqual(ts.ytlib_get()["blocked"], {a: "Mine", c: c})
+        # at most 5,000, as when they are hidden one by one
+        ts.jsave(ts.YTLIB, {"blocked": {"UC%022d" % i: "x" for i in range(4999)}})
+        backup["blocked"] = {a: "Loud", b: "Louder"}
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[1].get("blocked"), 1)
+        self.assertEqual(len(ts.ytlib_get()["blocked"]), 5000)
+        # a damaged list doesn't stop the rest of the backup
+        backup.update(blocked=["x"], likes=[{"id": "lllllllllll", "title": "L"}])
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[0], 200)
+
     def test_backup_round_trip(self):
         # This test checks stored data. A real feed refresh outlives the fixture.
         with patch.object(ts.threading.Thread, "start"):
@@ -4708,6 +4734,45 @@ class FeedLive(unittest.TestCase):
             return (code, {"videos": videos or []} if code == 200 else {"error": "nope"})
         ts.eng_api_now = api
 
+    def test_ended_stream_gets_its_length_from_the_live_tab(self):
+        rss = [{"id": "past0000001", "len": 0, "lenAsked": True},
+               {"id": "live0000001", "len": 0}, {"id": "soon0000001", "len": 0},
+               {"id": "short000001", "short": True, "len": 0}, {"id": "old00000001", "len": 90}]
+        self.addCleanup(ts.yt_feed.__setitem__, "items", ts.yt_feed["items"])
+        ts.yt_feed["items"] = {self.CID: rss}
+        self.fake([{"videoId": "past0000001", "lengthSeconds": 11560},
+                   {"videoId": "live0000001", "lengthSeconds": 100, "liveNow": True},
+                   {"videoId": "soon0000001", "lengthSeconds": 120, "isUpcoming": True},
+                   {"videoId": "short000001", "lengthSeconds": 15},
+                   {"videoId": "old00000001", "lengthSeconds": 180}])
+        ts.yt_feed_live(self.CID)
+        self.assertEqual([e["len"] for e in rss], [11560, 0, 0, 0, 90])
+        self.addCleanup(setattr, ts, "_inv", ts._inv)
+        ts._inv = lambda path, *a, **k: self.calls.append(path)
+        refreshed = [{"id": "past0000001", "short": False}]
+        ts._feed_lengths(self.CID, refreshed)
+        self.assertEqual(refreshed[0]["len"], 11560)
+        self.assertEqual(self.calls, [self.CID])
+
+    def test_an_rss_refresh_keeps_a_length_found_while_it_was_running(self):
+        self.addCleanup(ts.yt_feed.__setitem__, "items", ts.yt_feed["items"])
+        ts.yt_feed["items"] = {self.CID: [{"id": "past0000001", "len": 0, "lenAsked": True}]}
+        self.fake([{"videoId": "past0000001", "lengthSeconds": 11560}])
+        self.addCleanup(setattr, ts, "get", ts.get)
+        self.addCleanup(setattr, ts, "_inv", ts._inv)
+        self.addCleanup(ts.RSS_DOWN.update, ts.RSS_DOWN.copy())
+        ts.RSS_DOWN["until"] = 0
+        ts.get = lambda *a: (b'<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">'
+                             b'<entry><yt:videoId>past0000001</yt:videoId></entry>'
+                             b'<entry><yt:videoId>new00000001</yt:videoId></entry></feed>')
+
+        def lengths(*a):
+            ts.yt_feed_live(self.CID)  # RSS already copied the zero, then asked about the new upload
+            return b'{"videos":[{"videoId":"new00000001","lengthSeconds":35}]}'
+        ts._inv = lengths
+        ts.yt_feed_one(self.CID)
+        self.assertEqual([v["len"] for v in ts.yt_feed["items"][self.CID]], [11560, 35])
+
     def test_live_now_is_on_top_and_an_rss_copy_is_not_shown_twice(self):
         now = time.time()
         self.fake([{"videoId": "live0000001", "title": "24/7 radio", "author": "Chan", "liveNow": True, "viewCount": 347},
@@ -4990,6 +5055,11 @@ class Engine(unittest.TestCase):
                         ("2.3 млн просмотров", 2300000), ("구독자 123만명", 1230000),
                         ("13 тис. переглядів", 13000), ("1,7 млн переглядів", 1700000),
                         ("12.616 visualizzazioni", 12616), ("7,5K visualizzazioni", 7500), ("1,1\xa0Mln di visualizzazioni", 1100000),
+                        # hl=pt; "mi" is a million there, not in hl=it's likes or at the start of a word
+                        ("26,8\xa0mi de inscritos", 26800000), ("694\xa0mi de visualizações", 694000000),
+                        ("1,4\xa0bi de visualizações", 1400000000), ("56.925.840 Mi piace", 56925840), ("12 miễn phí", 12),
+                        # the same with the accent as a character of its own
+                        ("12 bi\u0301ceps", 12), ("12 mi\u0300", 12),
                         # hl=ar, also in Arabic-Indic digits
                         ("25 مليون مشاهدة", 25000000), ("717 ألف مشترك", 717000), ("1.2 مليار مشاهدة", 1200000000),
                         ("3 آلاف مشاهدة", 3000), ("١٫٢ ألف مشاهدة", 1200), ("٨٥٠ مشاهدة", 850), ("1,234 مشاهدة", 1234)):
@@ -5002,6 +5072,8 @@ class Engine(unittest.TestCase):
                           ("5분 전", 300), ("1年前", 365 * 86400), ("hace 2 horas", 7200),
                           ("2 дні тому", 2 * 86400), ("17 год тому", 17 * 3600), ("1 год назад", 365 * 86400),
                           ("3 тижні тому", 21 * 86400), ("1 міс. тому", 30 * 86400), ("2 р. тому", 2 * 365 * 86400),
+                          # hl=id: "minggu" is a week, not a minute; hl=pt: "mês" is a month
+                          ("3 minggu yang lalu", 21 * 86400), ("há 1 mês", 30 * 86400), ("há 2 meses", 60 * 86400), ("5 min. fa", 300),
                           # as YouTube writes them with hl=hi, bn, vi, pl
                           ("12 घंटे पहले", 12 * 3600), ("1 दिन पहले", 86400), ("4 सप्ताह पहले", 28 * 86400),
                           ("2 माह पहले", 60 * 86400), ("10 वर्ष पहले", 3650 * 86400), ("46 मिनट पहले स्ट्रीम किया गया", 46 * 60),

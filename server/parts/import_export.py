@@ -279,7 +279,7 @@ def ytlib_parse_import(text, name=""):
     OPML or a plain list of video links into one shape. [name], the file's name, only names a
     Takeout playlist or a list of links. Pure, so it can be tested."""
     out = {"format": None, "subs": {}, "hist": [], "playlists": [], "wl": [], "likes": [], "dislikes": [],
-           "pos": {}, "shorts": None, "groups": [], "hidden": []}
+           "pos": {}, "shorts": None, "groups": [], "hidden": [], "blocked": {}}
     text = text.lstrip("﻿").strip()
 
     def sub(cid, name="", thumb=""):
@@ -343,6 +343,10 @@ def ytlib_parse_import(text, name=""):
         out["likes"] = [m for m in (meta(x) for x in data.get("likes") or []) if m]
         out["dislikes"] = [x for x in data.get("dislikes") or [] if isinstance(x, str) and VID.fullmatch(x)]
         out["hidden"] = _hide([], _hidden_ids(data.get("hidden")))
+        blocked = data.get("blocked")
+        if isinstance(blocked, dict):
+            out["blocked"] = {cid: (name[:200] if isinstance(name, str) and name else cid)
+                              for cid, name in blocked.items() if UCID.fullmatch(cid)}
         for pid, p in (data.get("playlists") or {}).items():
             out["playlists"].append({"id": pid, "title": str(p.get("title", ""))[:150],
                                      "items": [m for m in (meta(x) for x in p.get("items") or []) if m]})
@@ -438,7 +442,8 @@ def ytlib_import(b):
     if len(text) + len(extra) > env_int("HT_MAX_IMPORT_CHARS", 40_000_000):
         return 413, {"error": "This file is too big"}
     p = ytlib_parse_import(text, str(b.get("name") or ""))
-    if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"], p["hidden"], p.get("takeoutIds"))):
+    if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"], p["hidden"],
+                                  p.get("takeoutIds"), own_lib() and p["blocked"])):
         return 400, {"error": "Couldn't find anything to import in this file"}
     if PUBLIC_MODE or guest() or b.get("dry"):
         return 200, dict(p, dry=True)       # the browser merges it into its own library
@@ -487,6 +492,13 @@ def ytlib_import(b):
             d[lst] = (d[lst] + added)[:5000]
             n[lst] = max(0, len(d[lst]) - before)      # the new ones that fit
         d["dislikes"] = list(dict.fromkeys(d["dislikes"] + p["dislikes"]))
+        # Merge channel blocks without replacing local names or evicting existing blocks.
+        for cid, name in p["blocked"].items():
+            if len(d["blocked"]) >= 5000:
+                break
+            if cid not in d["blocked"]:
+                d["blocked"][cid] = name
+                n["blocked"] = n.get("blocked", 0) + 1
         # "Not interested" (#622): both lists, at most 5,000; the library's own count as the newest, so when both
         # are too many the backup's oldest are left out, not what was hidden here. One in both lists goes in as the
         # library's, or the cap could drop it from where the backup had it
