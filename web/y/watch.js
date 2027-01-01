@@ -404,6 +404,10 @@ export async function watch(page, m, alive) {
         const i = at < 0 && savedListKey(pl) ? index : (at >= 0 ? at : index) + 1;
         if (pl && i < pl.videos.length) {
           const href = `/watch?v=${pl.videos[i].id}&list=${encodeURIComponent(pl.id)}&index=${i + 1}`;
+          if (/members[- ]only|riservat[oi] (?:solo )?agli abbonati/i.test(e.message || "")) {
+            goWatch(href);
+            return;
+          }
           const timer = setTimeout(() => { if (alive() && location.search.includes(`v=${id}`)) goWatch(href); }, 4000);
           player.showErr(`${msg} · ${$t("다음 영상으로 넘어가요")}`, $t("다음 영상"), () => { clearTimeout(timer); goWatch(href); });
           return;

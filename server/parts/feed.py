@@ -159,7 +159,7 @@ def with_live(items, cids):
         elif vid in upcoming:
             entry = dict(entry, upcoming=True)
         live.append(entry)
-    return live
+    return [entry for entry in live if not members_only(entry["id"])]
 
 
 @ch_unkept

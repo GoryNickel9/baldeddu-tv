@@ -385,6 +385,8 @@ def eng_video(vid, hl="", gl="", fast=False):
     ps = d.get("playabilityStatus") or {}
     if not client:
         reason = ps.get("reason") or _txt(_first(ps.get("errorScreen") or {}, "reason")) or "This video is unavailable"
+        if re.search(r"members[- ]only|riservat[oi] (?:solo )?agli abbonati", reason, re.I):
+            member_videos.put(vid, True)
         log("engine", "video %s %s: %s" % (vid, ps.get("status"), reason[:80]), t0, every=0)
         raise EngError(reason, 403 if ps.get("status") == "LOGIN_REQUIRED" else 404 if ps.get("status") in ("ERROR", "UNPLAYABLE") else 500)
     vd, sd = d.get("videoDetails") or {}, d.get("streamingData") or {}

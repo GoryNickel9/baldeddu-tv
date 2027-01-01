@@ -200,7 +200,7 @@ def _feed_lengths(cid, out):
         for k in ("len", "lenAsked"):
             if k in o:
                 e[k] = o[k]
-    need = [e for e in out if "len" not in e and not e["short"]]
+    need = [e for e in out if "len" not in e and not e["short"] and not members_only(e["id"])]
     if need:
         try:
             d = json.loads(_inv(f"/api/v1/channels/{cid}/videos", 20))
@@ -209,10 +209,14 @@ def _feed_lengths(cid, out):
             log("ytfeed", f"{cid} lengths FAIL {repr(ex)[:100]}")
             return
         for e in need:
-            e["len"] = got.get(e["id"], 0)
+            # Leave length unknown so the tab is checked again after the badge expires.
+            if not members_only(e["id"]):
+                e["len"] = got.get(e["id"], 0)
     # not on the first page of the tab: the video itself, once (a live stays 0), a few per refresh
     recent = time.time() - 14 * 86400
     for e in [e for e in out if not e.get("len") and not e["short"] and not e.get("lenAsked") and e["published"] > recent]:
+        if members_only(e["id"]):
+            continue
         if _FEED_ASK["left"] <= 0:
             break
         _FEED_ASK["left"] -= 1

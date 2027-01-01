@@ -699,6 +699,12 @@ All [seven main commits](https://github.com/biolend83/tubehaus/compare/e585a9d1.
 
 Exclude main [`6f903414` (#759)](https://github.com/biolend83/tubehaus/pull/759) and [`c5cd3069` (#780)](https://github.com/biolend83/tubehaus/pull/780) because both TV reviews mention desktop. The same exclusion applies to android-app [`243410d2` (#702)](https://github.com/biolend83/tubehaus/pull/702) by title. No code or tests from these three commits were imported. The history-only merge covers main alone. Server read-ahead (#529) remains disabled.
 
+[#772](https://github.com/biolend83/tubehaus/issues/772#issuecomment-8258146120) closed after a successful rerun with another IP address. [#771](https://github.com/biolend83/tubehaus/pull/771) closed without merging. Keep the existing playback client order.
+
+### Baldeddu TV 1.0.45 — Channel memberships
+
+[Server/web 1.0.45](RELEASE-1.0.45.md) includes the fork's members-only filter. The server caches restrictions for one hour and skips restricted entries in subscriptions, Home and playlists. The web player advances immediately on recognized membership errors. The feed test covers expiry and public titles. The offline browser check covers playlist navigation. Keep server read-ahead (#529) disabled.
+
 Review only commits after [`c5cd3069`](https://github.com/biolend83/tubehaus/commit/c5cd3069dc22c88765854e37b5acdfe2119a5527) on `main` and after [`243410d2`](https://github.com/biolend83/tubehaus/commit/243410d22565285abd62f0795530921f3851a4e3) on `android-app`. Skip the five changes in 1.0.44 unless a regression appears. Keep #732 pending a decision. Skip duplicates of closed proposals, including changes republished under new hashes.
 
 The 1.0.30 review is closed. Keep all 144 remaining TubeHaus commits through `41edb3dc` on main and `ab535258` on android-app off the candidate list, regardless of priority. This decision does not change which features shipped. For future comparisons, skip any commit that mentions "desktop" anywhere in its Git message, title, area or review note, regardless of case, even if it also affects other platforms.

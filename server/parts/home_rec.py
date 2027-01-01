@@ -269,7 +269,7 @@ def home_rank(d, libv, pools, n, now=None, rnd=None):
     best, order, affinity = {}, {}, {}
     pilot, used = _pilot_home(d, now, pools), set()
     for v in (v for pool in pools for v in pool):
-        if not v or v["id"] in skip or v.get("authorId") in libv["blocked"]:
+        if not v or v["id"] in skip or v.get("authorId") in libv["blocked"] or members_only(v["id"]):
             continue
         c = d["ch"].get(v.get("authorId"), 0)
         if v.get("authorId") not in subs and c <= -3:      # channels you keep clicking away (tired or not)

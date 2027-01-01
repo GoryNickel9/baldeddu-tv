@@ -106,6 +106,25 @@ def _video(vid, title, author="", author_id="", length=0, views_text="", publish
             **({"experimentThumb": alt} if alt else {}), "liveNow": live, "isUpcoming": upcoming, "short": short, "authorThumbnails": avatar or []}
 
 
+# RSS omits access badges. Remember explicit restrictions across channel, feed
+# and player requests, but retry later for uploads released to everyone.
+member_videos = Cache("member_videos", 1, 3600, count_keys=True)
+
+
+def members_only(vid, *sources):
+    if not isinstance(vid, str) or not VID_RE.fullmatch(vid):
+        return False
+    if member_videos.get(vid):
+        return True
+    for source in sources:
+        for key in ("badgeStyle", "style", "iconType"):
+            if any(isinstance(s, str) and ("MEMBERS" in s or s == "SPONSORS_ONLY")
+                   for s in _all(source, key)):
+                member_videos.put(vid, True)
+                return True
+    return False
+
+
 def topic_item(kind, v, lists=False):
     """One item of a browse answer as Invidious would give it, or None (ads, channels, oddities).
     lists: a video's related list, which also keeps albums and mixes, each with its "kind" (and a mix its "seed")"""
@@ -116,7 +135,7 @@ def topic_item(kind, v, lists=False):
         author, cid = _byline(v.get("longBylineText") or v.get("ownerText") or v.get("shortBylineText") or {})
         badges = [b for b in _all(v.get("badges") or [], "style") if isinstance(b, str)]
         overlays = [b for b in _all(v.get("thumbnailOverlays") or [], "style") if isinstance(b, str)]
-        if any("MEMBERS" in b for b in badges):
+        if members_only(vid, v.get("badges"), v.get("thumbnailOverlays")):
             return None                     # members only: it won't play without their account
         live = "BADGE_STYLE_TYPE_LIVE_NOW" in badges or "LIVE" in overlays
         upcoming = "UPCOMING" in overlays or bool(v.get("upcomingEventData"))
@@ -133,6 +152,8 @@ def topic_item(kind, v, lists=False):
         if not isinstance(cid_, str) or _dig(v, "metadata", "feedAdMetadataViewModel"):
             return None
         meta = _dig(v, "metadata", "lockupMetadataViewModel") or {}
+        if members_only(cid_, meta, v.get("contentImage")):
+            return None
         title = _txt(meta.get("title"))
         rows = []
         for row in _dig(meta, "metadata", "contentMetadataViewModel", "metadataRows") or []:

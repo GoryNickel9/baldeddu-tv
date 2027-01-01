@@ -40,6 +40,9 @@ try {
       json = { ok: true };
     }
     if (path === "/api/p/yt/pos") json = { [first.id]: [position, 600] };
+    if (path === "/api/v1/videos/" + second.id) {
+      return route.fulfill({ status: 404, json: { error: "Join this channel to get access to members-only content like this video." } });
+    }
     if (path === "/api/v1/videos/" + first.id) json = {
       ...first, videoId: first.id, lengthSeconds: 600, adaptiveFormats: [], relatedVideos: [],
     };
@@ -67,6 +70,10 @@ try {
   }, first.id);
   await page.waitForFunction(() => window.startAt !== undefined);
   assert.equal(await page.evaluate(() => window.startAt), position);
+  items = [second, first];
+  await page.goto(origin + "/watch?v=" + second.id + "&list=WL&index=1");
+  await page.waitForURL(url => url.searchParams.get("v") === first.id && url.searchParams.get("index") === "2",
+    { timeout: 3000 });
   assert.deepEqual(errors, []);
   console.log("Subscription order, remote insert/clear, local insert and fresh resume OK");
 } finally {

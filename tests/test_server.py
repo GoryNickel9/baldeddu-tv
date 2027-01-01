@@ -7119,6 +7119,30 @@ class FeedPersist(unittest.TestCase):
         ts.feed_save([], os.path.join(self.dir, "new.json"))
         self.assertFalse(os.path.exists(os.path.join(self.dir, "new.json")))
 
+    def test_badge_excludes_rss_and_playlist_until_public_release(self):
+        self.fake()
+        restricted, public = "rss00000001", "rss00000002"
+        row = {"metadataParts": [{"badge": {"badgeStyle": "BADGE_STYLE_TYPE_MEMBERS_ONLY"}}]}
+        meta = {"metadata": {"contentMetadataViewModel": {"metadataRows": [row]}}}
+        card = {"lockupViewModel": {"contentId": restricted, "metadata": {"lockupMetadataViewModel": meta}}}
+        normal = {"videoRenderer": {"videoId": public, "title": {"simpleText": "Members only?"}}}
+
+        def channel(path, *args):
+            self.assertTrue(path.endswith("/videos"))
+            return json.dumps({"videos": ts.eng_items([card, normal])})
+
+        ts._inv = channel
+        with patch.object(ts, "CACHES", {}), patch.object(ts, "member_videos", ts.Cache("test_members", 1, 60)):
+            ts.yt_feed_one(self.CID)
+            items = ts.yt_feed["items"][self.CID]
+            self.assertEqual([e["id"] for e in ts.with_live(items, [self.CID])], [public])
+            self.assertIsNone(ts._plvideo({"videoId": restricted}))
+            self.assertEqual([v["videoId"] for v in ts.eng_items([card, normal])], [public])
+            self.assertNotIn("len", items[0])
+            with patch.object(ts.time, "time", return_value=time.time() + 61):
+                self.assertIsNotNone(ts._plvideo({"videoId": restricted}))
+                self.assertEqual(len(ts.with_live(items, [self.CID])), 2)
+
     def test_after_a_restart_a_known_channel_asks_no_channel_page(self):
         self.write({"updated": time.time() - 3600, "items": {self.CID: [
             self.entry("rss00000001", len=600), self.entry("rss00000002", len=0, lenAsked=True)]}})

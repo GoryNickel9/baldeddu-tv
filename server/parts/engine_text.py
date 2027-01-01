@@ -133,7 +133,7 @@ def eng_vitem(v, author="", author_id=""):
 def _plvideo(v):
     """playlistVideoRenderer / playlistPanelVideoRenderer"""
     vid = v.get("videoId")
-    if not isinstance(vid, str) or not VID_RE.fullmatch(vid):
+    if not isinstance(vid, str) or not VID_RE.fullmatch(vid) or members_only(vid, v.get("badges"), v.get("thumbnailOverlays")):
         return None
     author, cid = _byline(v.get("shortBylineText") or v.get("longBylineText") or {})
     length = int(v.get("lengthSeconds") or 0) or _secs(_txt(v.get("lengthText")))
