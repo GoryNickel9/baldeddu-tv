@@ -115,7 +115,7 @@ class Queue(unittest.TestCase):
         worker.ingest(self.db, self.root, self.now)
         with patch.object(worker.time, "time", return_value=self.now):
             worker.classify(s, worker.select_batch(self.db, self.now), 10)
-        s.policy.assert_called_once_with(self.now, 10, True)
+        s.policy.assert_not_called()
         worker.export_index(self.db, s.out)
         worker.publish(s, self.now, 10)
         data = ts.jload(str(self.root / "current.json"), {})
@@ -128,3 +128,20 @@ class Queue(unittest.TestCase):
         self.assertFalse(worker.permitted(s, self.now))
         self.assertFalse(worker.select_batch(self.db, self.now))
         self.assertFalse(list(self.root.glob("job-*.json")))
+
+    def test_only_failed_fallback_resets_progress(self):
+        for unavailable in (False, True):
+            with self.subTest(unavailable=unavailable):
+                s = SimpleNamespace(db=self.db, link=Mock(), policy=Mock(),
+                                    fetch=lambda ids: {"v": [1]}, public=lambda x: x)
+                s.link.nextprobe = self.now + 30 if unavailable else 0
+                s.link.score.side_effect = TimeoutError()
+                with patch.object(worker.time, "time", return_value=self.now):
+                    with self.assertRaises(TimeoutError):
+                        worker.classify(s, ["v"], 10)
+                if unavailable:
+                    s.policy.assert_called_once_with(self.now, 10, fault=True)
+                else:
+                    s.policy.assert_not_called()
+                s.link.stop.assert_called_once()
+                self.assertEqual(self.db.execute("SELECT COUNT(*) FROM scores").fetchone()[0], 0)

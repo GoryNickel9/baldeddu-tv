@@ -14,6 +14,12 @@ Il programma `scripts/v7_prefetch.py` si installa accanto a `pilot/service.py` e
 
 Il servizio riserva ciascuna richiesta prima della connessione, compresi i tentativi falliti. Il limite è 200 richieste in 24 ore mobili. Le ultime 45 sono riservate ai lavori urgenti. Il servizio raggruppa al massimo 40 ID e li classifica in blocchi da 20. Il server rinnova ogni 30 secondi il permesso di elaborare nuovi lavori, valido per 90 secondi. Una revoca esplicita svuota i lavori in sospeso. I processi V7 mantengono il limite di 1 GB per macchina.
 
+## Avanzamento del pilota
+
+Per passare dal 10% al 25% servono almeno 24 ore nella fase, 30 richieste Home distinte e 20 richieste in cui V7 ha contribuito all'ordinamento. La preparazione in background non conta come richiesta Home.
+
+Se IONOS non risponde e il Raspberry completa la classificazione, il pilota conserva tempo e contatori. Se anche il Raspberry fallisce durante l'indisponibilità di IONOS, riparte il conteggio della fase corrente. Gli errori di recupero dei metadati o di scrittura restano nei log e il servizio attende cinque minuti prima di riprovare. A ogni passaggio di fase i contatori ripartono da zero.
+
 ## Misura
 
 La tabella `first_block` di `pilot/cache.db` conserva per 30 giorni i conteggi delle prime 20 posizioni delle risposte reali. Il rapporto fra la somma di `ready` e la somma di `eligible` misura quante posizioni idonee avevano già una categoria nella cache al momento dell’ordinamento. Senza posizioni idonee la misura è indisponibile. Il client può riordinare i risultati. La disponibilità di una categoria non dimostra che V7 l’abbia utilizzata, che l’utente abbia visto il video o che la classificazione fosse corretta.

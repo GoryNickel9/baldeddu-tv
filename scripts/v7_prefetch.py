@@ -103,9 +103,15 @@ def classify(s, ids, configured):
     try:
         for i in range(0, len(jobs), 20):
             part = jobs[i:i+20]
-            results, route = s.link.score([r for _, r in part])
-            if route != "ionos":
-                s.policy(time.time(), configured, True)
+            rows = [r for _, r in part]
+            try:
+                results, route = s.link.score(rows)
+            except Exception:
+                # link.score tries the Pi internally while IONOS is unavailable.
+                # Only a failed classification during that outage resets the ramp.
+                if s.link.nextprobe:
+                    s.policy(time.time(), configured, fault=True)
+                raise
             for (vid, row), res in zip(part, results):
                 _, leaf, _ = s.link.apply(s.profile, json.dumps(row), res)
                 record(s.db, vid, time.time(), leaf, route)
@@ -199,7 +205,6 @@ def run():
         except Exception as exc:
             s.link.stop()
             s.link.log("failure", error=type(exc).__name__)
-            s.policy(time.time(), configured, True)
             heartbeat = 0
             time.sleep(300)
         time.sleep(2)
