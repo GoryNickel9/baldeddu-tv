@@ -705,7 +705,45 @@ Exclude main [`6f903414` (#759)](https://github.com/biolend83/tubehaus/pull/759)
 
 [Server/web 1.0.45](RELEASE-1.0.45.md) includes the fork's members-only filter. The server caches restrictions for one hour and skips restricted entries in subscriptions, Home and playlists. The web player advances immediately on recognized membership errors. The feed test covers expiry and public titles. The offline browser check covers playlist navigation. Keep server read-ahead (#529) disabled.
 
-Review only commits after [`c5cd3069`](https://github.com/biolend83/tubehaus/commit/c5cd3069dc22c88765854e37b5acdfe2119a5527) on `main` and after [`243410d2`](https://github.com/biolend83/tubehaus/commit/243410d22565285abd62f0795530921f3851a4e3) on `android-app`. Skip the five changes in 1.0.44 unless a regression appears. Keep #732 pending a decision. Skip duplicates of closed proposals, including changes republished under new hashes.
+### 2027-01-02 — TubeHaus 3.1.2 against Baldeddu TV `e47fddef`
+
+[Server 3.1.2](https://github.com/biolend83/tubehaus/releases/tag/v3.1.2) covers 21 of the [25 new main commits](https://github.com/biolend83/tubehaus/compare/c5cd3069...a8fdfc95) through `4eab7669`. [App 3.1.2](https://github.com/biolend83/tubehaus/releases/tag/app-v3.1.2) covers all [18 new android-app commits](https://github.com/biolend83/tubehaus/compare/243410d2...5b4c9f25). The two counts are separate. Six main commits and four Android commits shipped in 1.0.46.
+
+#### Published in [Baldeddu TV 1.0.46](https://github.com/GoryNickel9/baldeddu-tv/releases/tag/app-v1.0.46)
+
+[Commit `b943c8bd`](https://github.com/GoryNickel9/baldeddu-tv/commit/b943c8bd) shipped on the Raspberry Pi and in the signed Android APK. See the [release notes](RELEASE-1.0.46.md) and [validation report](VALIDATION-1.0.46.md). Keep these ten ports out of future recommendations, including equivalent changes under new commit IDs. Revisit only new behavior or a reproduced regression.
+
+| Branch | TubeHaus commit | Shipped behavior |
+|---|---|---|
+| main | `7119d14a` | Video rooms mark each viewer's own playback commands and reactions without exposing other participants' identifiers. |
+| main | `bdff4b93` | Server and web prefer plain audio while preserving languages available only with voice boost or DRC. |
+| main | `8e1ad20f` | SABR resumes interrupted segments and retries from the start when offsets disagree. Server read-ahead (#529) remains disabled. |
+| main | `d1cf4472` | Shorts vary channels and topics across batches while retaining the fork's filters and personal ranking (#576). |
+| main | `e9667590` | Live playback adjusts the presentation delay and skips the retry pause when new media arrives. |
+| main | `8ea9f308` | The server handles live chat emoji, Shorts ages and view counts next to channel names containing digits. |
+| android-app | `8005b1ef` | Android applies the same language-preserving audio selection to direct and server playback. |
+| android-app | `86193818` | Android separates Shorts ages from views and avoids counting digits in channel names as views. The server handles chat emoji. |
+| android-app | `6d272e24` | Android adjusts background autoplay, car repeat handling and Fire TV search visibility. |
+| android-app | `963fff89` | Full-screen controls accommodate large text. |
+
+#### Other January 2 decisions
+
+| Branch and revision | Assessment |
+|---|---|
+| main `57386e5c` | **Medium.** Consider saving finished broadcasts once they become videos if automatic saving is enabled. |
+| main `a85a6359`, `cf1a2a73` | **Medium.** Related pagination already exists. Check continuation handling and concurrent viewer counts. Test TV client compatibility before changing the Samsung identifier. |
+| main `9cb1a98a`, `a50e905a` | **Low.** Shared playlist notifications and next-video wording. Preserve custom playlist sync. |
+| main `0d54ace8`, `a49f2d0c`, `27854183`, `20a5b676`, `5b8dae60`, `b0ae43b5`, `4f71caef` | Existing public worker exclusion applies to the single Pi. No worker deployment or tunnel changes. |
+| main `c19d1567`, `c83d78b7`, `4eab7669`, `c198f640` | Skip packaging, release metadata and previously excluded guest-room behavior. |
+| main after the stable tag | **Medium, development only.** Check [#787](https://github.com/biolend83/tubehaus/pull/787) (`2f835f43`) for duplicate live CORS headers on the fork. Low priority for TV notification scrolling (`a8fdfc95`). Exclude `2193b79d` under the desktop review-note rule. |
+| android-app `00ac9e58` | **Medium.** Check the permission hint for remote control of another device. |
+| android-app `5f4c5b66`, `c3c641fe` | Tablet layout already addressed in 1.0.43. Translation depends on #732, which remains pending a physical device test. ADB previously detected no device. |
+| android-app `87b7c649`, `5b4c9f25`, `bf298bf0`, `cfbaabab` | Defer Hindi changes and associated tests, F-Droid packaging and release metadata. Keep the fork's updater. |
+| android-app `fb0c2ae1`, `ae07f857`, `8a0f1ea3`, `abd7b8a9`, `39445958`, `e29b7b86`, `3a50f51e` | Skip desktop references, desktop UI branding and Music. Do not copy generated bundles. |
+
+**Initial review before 1.0.46.** Twelve focused tests passed on the unchanged fork. Selected upstream room, resume and audio diffs passed whitespace checks. No new code, hardware tests or merge. No new [TubeHaus advisory](https://github.com/biolend83/tubehaus/security/advisories) or direct dependency match in the reviewed GitHub updates since January 1. Dependabot remains disabled, so transitive coverage is incomplete.
+
+Review only commits after [`a8fdfc95`](https://github.com/biolend83/tubehaus/commit/a8fdfc95c9b94554231fe6e00d77843d886b75ea) on `main` and after [`5b4c9f25`](https://github.com/biolend83/tubehaus/commit/5b4c9f2569e3eb55d9248a6890e76c40c03206e1) on `android-app`. Keep only unresolved January 2 proposals and #732 visible until decided. Skip duplicates of closed proposals.
 
 The 1.0.30 review is closed. Keep all 144 remaining TubeHaus commits through `41edb3dc` on main and `ab535258` on android-app off the candidate list, regardless of priority. This decision does not change which features shipped. For future comparisons, skip any commit that mentions "desktop" anywhere in its Git message, title, area or review note, regardless of case, even if it also affects other platforms.
 
