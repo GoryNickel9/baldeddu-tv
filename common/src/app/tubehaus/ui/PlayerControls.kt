@@ -813,9 +813,10 @@ private fun TouchOverlay(
                     .padding(horizontal = 16.dp, vertical = 8.dp) else it },
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TimePills(app, st, dragging, remaining, toLive = { player.seekTo(st.durationMs); poke() }) { remaining = !remaining; poke() }
-                Spacer(Modifier.weight(1f))
-                if (st.speed != 1f) Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                Box(Modifier.weight(1f).padding(end = 6.dp)) {
+                    TimePills(app, st, dragging, remaining, toLive = { player.seekTo(st.durationMs); poke() }) { remaining = !remaining; poke() }
+                }
+                if (st.speed != 1f) Text("${st.speed}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     modifier = Modifier.padding(end = 6.dp).height(28.dp).clip(CircleShape).background(PILL).clickable(onClick = openSettings).wrapContentHeight().padding(horizontal = 12.dp))
                 FullscreenButton(app, fullscreen)
             }
@@ -939,15 +940,15 @@ private fun TimePills(app: AppState, st: PlayerState, dragging: Float?, remainin
                 Text(tr("LIVE"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp))
                 if (!edge) Text(" -" + durationMs(behind), color = Color(0xB3FFFFFF), fontSize = 12.sp)
             } else {
-                Text(if (remaining) "-" + durationMs(maxOf(0L, st.durationMs - pos)) else durationMs(pos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text(" / " + durationMs(st.durationMs), color = Color(0xB3FFFFFF), fontSize = 12.sp)
+                Text(if (remaining) "-" + durationMs(maxOf(0L, st.durationMs - pos)) else durationMs(pos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(" / " + durationMs(st.durationMs), color = Color(0xB3FFFFFF), fontSize = 12.sp, maxLines = 1)
             }
         }
         if (chapter != null && chapter.title.isNotEmpty()) Row(
-            Modifier.height(28.dp).clip(CircleShape).background(PILL).clickable { app.chaptersOpen = true }.padding(start = 12.dp, end = 8.dp),
+            Modifier.weight(1f, fill = false).height(28.dp).clip(CircleShape).background(PILL).clickable { app.chaptersOpen = true }.padding(start = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(chapter.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+            Text(chapter.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 160.dp))
             Icon(Sym.ChevronRight.outline, null, tint = Color(0xB3FFFFFF), modifier = Modifier.size(16.dp))
         }
     }

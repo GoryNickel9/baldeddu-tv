@@ -241,7 +241,7 @@ object YouTube {
         // without an index, which the DASH manifest can't use; its HLS playlist is whole (it ends), so play that (#454)
         val postLive = vd.at("isPostLiveDvr").bool && hls != null
         val formats = if (postLive) emptyList()
-            else sd.at("adaptiveFormats").arr.mapIndexedNotNull { i, f -> format(f, unlocked(i)) }.filter { !it.drc }
+            else sd.at("adaptiveFormats").arr.mapIndexedNotNull { i, f -> format(f, unlocked(i)) }.preferPlainAudio()
         if (formats.isEmpty() && hls == null) throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
         val caps = d.at("captions.playerCaptionsTracklistRenderer.captionTracks").arr.mapNotNull { t ->
             val url = t.at("baseUrl").str ?: return@mapNotNull null
@@ -298,7 +298,7 @@ object YouTube {
             audioTrack = f.at("audioTrack.id").str,
             audioTrackName = f.at("audioTrack.displayName").str,
             audioDefault = f.at("audioTrack.audioIsDefault").str?.let { it == "true" } ?: true,
-            drc = f.at("isDrc").bool,
+            drc = f.at("isDrc").bool || f.at("isVb").bool,     // steady volume and voice boost: neither is the plain sound
             xtags = f.at("xtags").str?.let(::xtags),
         )
     }

@@ -174,10 +174,14 @@ def _party_state(b, old=None):
 
 def _party_view(r, mid):
     now = time.time()
-    return {"seq": r["seq"], "state": r["state"], "me": mid, "now": now,
+    # Member IDs authorize actions. Never send another participant's ID.
+    def for_viewer(item):
+        return {**{k: v for k, v in item.items() if k != "from"}, "mine": item.get("from") == mid}
+
+    return {"seq": r["seq"], "state": for_viewer(r["state"]), "me": mid, "now": now,
             "members": [m["name"] for k, m in r["members"].items() if now - m["seen"] < PARTY_ACTIVE_S],
             "chat": r["chat"][-50:],
-            "reacts": [x for x in r.get("reacts", []) if now - x["at"] < 10]}
+            "reacts": [for_viewer(x) for x in r.get("reacts", []) if now - x["at"] < 10]}
 
 
 def party_create(b):

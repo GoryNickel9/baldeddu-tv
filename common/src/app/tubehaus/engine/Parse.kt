@@ -199,7 +199,7 @@ private fun lockup(v: JsonElement): Item? {
         }
         // where the views and the date sit differs by page and by YouTube's experiments: look for them by
         // what they say first, by position second
-        val parts = rows?.flatten().orEmpty()
+        val parts = rows.flatten().let { if (rows.size > 1) it.drop(1) else it }
         val viewsText = parts.firstOrNull { VIEWS.containsMatchIn(it) } ?: stats.getOrNull(0) ?: ""
         val dateText = parts.firstOrNull { it != viewsText && AGO.containsMatchIn(it) } ?: stats.getOrNull(1)?.takeIf { it != viewsText } ?: ""
         // the duration isn't always the first badge (a "New" or "4K" one can come first) (#452)
@@ -250,7 +250,9 @@ private fun shortsLockup(v: JsonElement): Video? {
         ?: v.at("entityId").str?.substringAfterLast('-')?.takeIf { ID.matches(it) }
         ?: return null
     val views = v.at("overlayMetadata.secondaryText").text ?: ""
-    return Video(id, v.at("overlayMetadata.primaryText").text ?: "", viewsText = views, views = countOf(views), short = true)
+    // (in search the age stands in the same text: "2.7M views · 1 day ago")
+    return Video(id, v.at("overlayMetadata.primaryText").text ?: "", viewsText = views.substringBefore(" · "), views = countOf(views.substringBefore(" · ")),
+        publishedText = views.substringAfter(" · ", ""), short = true)
 }
 
 private fun channelRenderer(v: JsonElement): Channel? {

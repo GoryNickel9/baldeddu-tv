@@ -217,7 +217,7 @@ object ServerVideo {
         d.at("error").str?.let { throw YtError(it, YtError.Kind.UNAVAILABLE) }
         val live = d.at("liveNow").bool
         val hls = d.at("hlsUrl").str?.takeIf { it.isNotBlank() }?.let { local(b, it) }
-        val formats = d.at("adaptiveFormats").arr.mapNotNull { format(b, it) }.filter { !it.drc }
+        val formats = d.at("adaptiveFormats").arr.mapNotNull { format(b, it) }.preferPlainAudio()
         if (formats.isEmpty() && hls == null) throw YtError("No playable streams", YtError.Kind.UNAVAILABLE)
         // A saved copy still plays while YouTube processes a replay without a DASH index.
         val saved = if (preferKept && !live) keptFile(id) else null
@@ -363,7 +363,7 @@ object ServerVideo {
             audioTrackName = f.at("audioTrack.displayName").str
                 ?: lang?.let { Sys.languageName(it, L.lang) + if (original) " " + tr("(original)") else "" },
             audioDefault = f.at("audioTrack.isDefault").str?.let { it == "true" } ?: true,
-            drc = "drc" in tags,
+            drc = tags["drc"] == "1" || tags["vb"] == "1" || f.at("isDrc").bool || f.at("isVb").bool,
         )
     }
 }

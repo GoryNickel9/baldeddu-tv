@@ -293,3 +293,9 @@ data class PlaylistPage(
 class YtError(message: String, val kind: Kind = Kind.OTHER) : Exception(message) {
     enum class Kind { UNAVAILABLE, AGE, LOGIN, NETWORK, OTHER }
 }
+
+/** Prefer unprocessed video audio while keeping languages offered only with DRC or voice boost. */
+internal fun List<Format>.preferPlainAudio(): List<Format> {
+    val plain = filter { !it.isVideo && !it.drc }.map { it.audioTrack }.toSet()
+    return filter { it.isVideo || !it.drc || it.audioTrack !in plain }
+}

@@ -94,8 +94,8 @@ async function poll() {
       if (d.now) P.skew = d.now - Date.now() / 1000;
       const moved = d.state && (!P.state || d.state.at !== P.state.at);
       P.seq = d.seq; P.members = d.members; P.chat = d.chat;
-      for (const x of d.reacts || []) if (x.at > P.reactAt) { P.reactAt = x.at; if (x.from !== P.me) float(x.e); }
-      if (moved) { P.state = d.state; if (d.state.from !== P.me) apply(d.state); }
+      for (const x of d.reacts || []) if (x.at > P.reactAt) { P.reactAt = x.at; if (!x.mine) float(x.e); }
+      if (moved) { P.state = d.state; if (!d.state.mine) apply(d.state); }
       paint();
     } catch (e) {
       if (e.status === 404) { P.code = ""; keep(); P.box?.remove(); P.box = null; toast($t("같이 보기 방이 닫혔어요")); break; }

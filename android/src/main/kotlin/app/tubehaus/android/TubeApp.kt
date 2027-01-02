@@ -194,6 +194,8 @@ class AndroidPlatform(private val app: Application) : Platform {
         get() = foreground.value
         set(v) { foreground.value = v; if (playerLazy.isInitialized()) androidPlayer.onScreen(v) }
     override val preloadVisibleVideos get() = appOnScreen && !tv
+    override val inSight: Boolean get() = appOnScreen
+    override val keyboardOnTop: Boolean by lazy { isTv && android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true) }
     override val player: VideoPlayer get() = androidPlayer
 
     /** lets multicast packets in while looking for Cast devices (Android drops them otherwise) */

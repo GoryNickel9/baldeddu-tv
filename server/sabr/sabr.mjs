@@ -18,10 +18,11 @@
 // cookies. It runs as YouTube's page runs it (bound to the challenge, integrity token from att/log): in JSDOM
 // or with Chrome or Chromium on the machine (HT_SABR_CHROME, or found in the usual places) in a headless browser.
 //
-// The npm libraries (jsdom, bgutils-js, googlevideo: MIT) are bundled in vendor.mjs, so nothing is
+// The npm libraries (jsdom, bgutils-js, googlevideo: MIT) are bundled in vendor-sabr.mjs and vendor.mjs, so nothing is
 // downloaded when this runs (see build-vendor.mjs). yt-dlp's EJS solver (server/ejs, Unlicense) solves n.
-import { USER_AGENT, SabrStream, buildSabrFormat } from "./vendor.mjs";
+import { USER_AGENT, SabrStream, buildSabrFormat } from "./vendor-sabr.mjs";
 import { makeJsdomMinter } from "./botguard.mjs";
+import { resumable } from "./resume.mjs";
 import vm from "node:vm";
 import { playerOptions, fetchPlayer, MissingPlayerResponse, sessionFresh } from "./player-options.mjs";
 
@@ -189,7 +190,8 @@ function pick(s, itag, xtags) {
   if (exact) return exact;
   const same = [...s.formats.values()].filter((x) => String(x.itag) === String(itag));
   const original = (x) => { try { return /original/.test(atob(decodeURIComponent(x.xtags).replace(/-/g, "+").replace(/_/g, "/"))); } catch { return false; } };
-  return same.find((x) => x.audioTrack?.audioIsDefault) || same.find((x) => !x.xtags || original(x)) || same[0];
+  const plain = same.filter((x) => !x.isDrc && !x.isVb), of = plain.length ? plain : same;   // not the steady volume or voice boost copy
+  return of.find((x) => x.audioTrack?.audioIsDefault) || of.find((x) => !x.xtags || original(x)) || of[0];
 }
 const options = playerOptions({
   async warm(learn) {
@@ -433,6 +435,7 @@ async function fetchFrom(t, n, back, run) {
     },
   });
   if (run.replaced || t.run !== run || t.dead) { stream.abort().catch(() => {}); return run; }   // taken over while it was being made
+  resumable(stream, (h, n) => log("format", t.vid, t.key, "cut off in piece", h.segmentNum, "- went on after", n, "of", h.segmentLengthBytes, "bytes"));
   run.stream = stream; run.startMs = startMs;
   // YouTube's first word on the token: 1 = taken; anything else = turned down (a new minter for the next fetch)
   stream.on("streamProtectionStatusUpdate", (p) => {
@@ -832,7 +835,7 @@ async function liveRun(L) {
       poToken: await m.m.mintAsWebsafeString(L.vid),
       callbacks: { onMintPoToken: async () => (await getMinter()).m.mint(L.vid), onReloadPlayerResponse: () => reloaded(L.vid) },
       fetchFunction: async (u, o = {}) => {
-        // at the live edge the library asks again at once: at most one request a second
+        // straight on after an answer with a new piece, as YouTube's own player (it holds the next one back until it is made); else at most one request a second
         const gap = 1000 - (Date.now() - L.last);
         if (gap > 0) await new Promise((r) => setTimeout(r, gap));
         L.last = Date.now();
@@ -855,6 +858,7 @@ async function liveRun(L) {
     sb.finalizeSegment = (id) => {
       const p = sb.pendingSegments.get(id);
       cur = p ? { ...p.mediaHeader, num: p.segmentNumber, ms: p.durationMs, start: p.startTimeMs, type: p.type } : null;
+      if (p?.segmentNumber > 0) L.last = 0;   // a new piece: no pause before the next request (fetchFunction)
       try { return fin(id); } finally { cur = null; }
     };
     for (const kind of ["video", "audio"]) {

@@ -333,9 +333,13 @@ class CarPlayer(private val ctx: Context, exo: Player, private val lib: CarLibra
     override fun seekToPreviousMediaItem() { if (app.playback.canPrevious) app.playback.previous() else super.seekToPreviousMediaItem() }
     override fun hasPreviousMediaItem(): Boolean = app.playback.canPrevious || super.hasPreviousMediaItem()
 
+    // A car's repeat-all command would repeat the only item in ExoPlayer.
+    // User-selected looping still goes directly through AndroidPlayer.
+    override fun setRepeatMode(repeatMode: Int) = Unit
+
     private fun withNext(c: Player.Commands): Player.Commands =
         if (wrappedPlayer.mediaItemCount == 0) c
-        else c.buildUpon().addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+        else c.buildUpon().remove(Player.COMMAND_SET_REPEAT_MODE).addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
             .let { if (app.playback.canPrevious) it.addAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) else it }
             .build()
 

@@ -431,7 +431,8 @@ def _personal_wants_it(d, out, italian):
     return italian < int((len(out) + 1) * p["cfg"][p["kind"]] / 100 + 0.5)
 
 
-def _personal_shorts(d, ranked, n, rnd):
+def _personal_shorts(d, ranked, n, rnd, before=()):
+    history = list(before)
     # Five source weights are targets, not a reason to return an empty page.
     groups = {k: [] for k in PERSONAL_SHORT}
     for _, v in ranked:
@@ -463,12 +464,12 @@ def _personal_shorts(d, ranked, n, rnd):
         choice = None
         wanted = _personal_wants_it(d, out, italian)
         for i, v in enumerate(pool):
-            cid = v.get("authorId") or v["id"]
+            cid = _sh_key(v)
             count = counts.get(cid, 0)
             if count >= 2:
                 continue
             mismatch = wanted is not None and _personal_italian(v["recReason"]["lang"]) != wanted
-            cost = (count, mismatch, i)
+            cost = (count, mismatch, _sh_recent(v, history), i)
             if choice is None or cost < choice:
                 choice = cost
         if choice is None:
@@ -479,7 +480,8 @@ def _personal_shorts(d, ranked, n, rnd):
             continue
         credit[lane] -= sum(PERSONAL_SHORT[k] for k in available)
         v = pool.pop(choice[-1])
-        cid = v.get("authorId") or v["id"]
+        cid = _sh_key(v)
+        history.append((cid, _sh_topics(v)))
         counts[cid] = counts.get(cid, 0) + 1
         italian += int(_personal_italian(v["recReason"]["lang"]))
         out.append(dict(v, why=v["src"], mixSource=lane))

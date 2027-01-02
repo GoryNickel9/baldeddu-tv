@@ -44,7 +44,7 @@ class SabrStream {
   }
   async abort() { this.dead = true; for (const k of ["video", "audio"]) try { this.trackCollection[k].output.controller.error(new Error("Stream aborted")); } catch { } }
 }
-const build = new Function("SabrStream", "buildSabrFormat", "prepare", "fetch", "Deno", "tracks", "sessions", "forbidden", "fkey", "log", "wake", "timeOf", "learnIndex",
+const build = new Function("resumable", "SabrStream", "buildSabrFormat", "prepare", "fetch", "Deno", "tracks", "sessions", "forbidden", "fkey", "log", "wake", "timeOf", "learnIndex",
   "getMinter", "turnedDown", "reloaded", "minter", "UA", "DIR", "AHEAD", "NEAR", "IDLE_MS", "DISK_MAX", "SESSION_MS", "setInterval", "lives", "liveSweep",
   code + "\nreturn { ensure, until, sweep, track, want };");
 const tracks = new Map(), logs = [];
@@ -59,7 +59,7 @@ const fh = {
   close() {},
 };
 const wake = (t) => { const w = t.waiters; t.waiters = []; for (const f of w) f(); };
-const S = build(SabrStream, (f) => ({ ...f, hasAudio: false }), async () => ({ formats: new Map([["1", { itag: 1, mimeType: "video/mp4" }]]), sabrUrl: "", ustreamer: "", ver: "1" }),
+const S = build((s) => s, SabrStream, (f) => ({ ...f, hasAudio: false }), async () => ({ formats: new Map([["1", { itag: 1, mimeType: "video/mp4" }]]), sabrUrl: "", ustreamer: "", ver: "1" }),
   async () => ({ status: 200 }), { open: async () => fh, SeekMode: { Start: 0 }, remove: async () => { } }, tracks, new Map(), new Map(), (f) => String(f.itag),
   (...a) => logs.push(a.join(" ")), wake, (t, n) => Math.max(0, (n - 1000) / PIECE) * 1000, () => { },
   async () => null, () => { }, async () => ({}), null, "", "", 24e6, 6e6, 20 * 60e3, 3e9, 4 * 3600e3, () => { }, new Map(), () => { });

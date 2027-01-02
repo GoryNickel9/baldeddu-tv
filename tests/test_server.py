@@ -1039,6 +1039,42 @@ class WatchedState(unittest.TestCase):
             t.join(5)
 
 class ShortsRecommender(unittest.TestCase):
+    def test_next_shorts_are_judged_by_title_and_channel_name(self):
+        # #576: YouTube's next Shorts come as ids; their names are looked up, then the same filters apply to them
+        import random
+        names = {"aaaaaaaaaaa": ("Something", "Dog Shorts"), "bbbbbbbbbbb": ("Volcano erupts", "Earth"), "ccccccccccc": None}
+        with patch.object(ts, "CACHES", {}), patch.object(ts, "_SH_NAMES", ts.Cache("names", 1, 60)):
+            for vid, info in names.items():
+                ts._SH_NAMES.put(vid, info or ("", ""))
+            items = ts._sh_named([{"id": v, "src": "reel", "title": "", "authorId": ""} for v in names], {"Dog Shorts": self.DOG})
+        self.assertEqual([v.get("by") for v in items], [self.DOG, "name:Earth", None])
+        d = {"seen": {}, "ch": {self.DOG: -3}, "kw": {}}
+        self.assertEqual({v["id"] for v in ts.shorts_rank(d, items, 5, rnd=random.Random(1))}, {"bbbbbbbbbbb", "ccccccccccc"})
+        self.assertEqual({v["id"] for v in ts.shorts_rank(d, items, 5, rnd=random.Random(1), blocked=["name:Earth"])}, {"ccccccccccc"})
+
+    def test_a_copy_of_a_disliked_short_stays_away(self):
+        import random
+        # Title learning is opt-in in the fork. Use the actual split profile.
+        state = {ts.FORMAT_KEY: {"short": ts._format_bucket(), "long": ts._format_bucket()}}
+        signal = ts._rec_event(dict(id="aaaaaaaaaaa", authorId=self.CAT, author="x", kind="short",
+                                    title="Cheap jacket market prices haul", watched=1, len=30, disliked=True), 100)
+        ts._format_record(state, signal, 100)
+        d = dict(state[ts.FORMAT_KEY]["short"], seen={})
+        items = [{"id": "ddddddddddd", "title": "Cheap jacket market prices haul 2", "authorId": self.DOG, "src": "pop"},
+                 {"id": "eeeeeeeeeee", "title": "Volcano market", "authorId": self.DOG, "src": "pop"}]
+        self.assertEqual([v["id"] for v in ts.shorts_rank(d, items, 5, rnd=random.Random(1))], ["eeeeeeeeeee"])
+
+    def test_one_channel_or_topic_doesnt_go_on_in_the_next_batch(self):
+        import random
+        d = {"seen": {}, "ch": {self.CAT: 5}, "kw": {}}
+        cats = [{"id": "c%010d" % i, "title": "#homelander", "authorId": self.CAT, "src": "chan"} for i in range(4)]
+        rest = [{"id": "o%010d" % i, "title": "", "authorId": "UC%022d" % i, "src": "kw"} for i in range(5)]
+        before = [[self.CAT, ["homelander"]]] * 2
+        out = ts.shorts_rank(d, cats + rest, 5, rnd=random.Random(1), before=before)
+        self.assertEqual({v["id"] for v in out}, {v["id"] for v in rest})
+        # nothing else to show: the same channel again rather than an empty page
+        self.assertEqual(len(ts.shorts_rank(d, cats, 5, rnd=random.Random(1), before=before)), 2)
+
     def test_id_only_reel_cannot_bypass_another_pools_filters(self):
         # #576: the same Short can arrive with channel/tags in search and without either in a reel.
         import random
@@ -5251,6 +5287,40 @@ class PlaylistPages(unittest.TestCase):
 
 
 class TopicPages(unittest.TestCase):
+    def test_chat_keeps_standard_and_custom_emoji(self):
+        runs = [{"text": "Hi "}, {"emoji": {"emojiId": "🙂"}},
+                {"emoji": {"emojiId": "internal", "isCustomEmoji": True, "shortcuts": [":hello:"]}}]
+        item = {"liveChatTextMessageRenderer": {"message": {"runs": runs}}}
+        action = {"addChatItemAction": {"item": item}}
+        data = {"continuationContents": {"liveChatContinuation": {"actions": [action]}}}
+        with patch.object(ts, "it_call", return_value=data):
+            self.assertEqual(ts.eng_chat("a" * 30, False, 0, "it", "IT")["items"][0]["text"], "Hi 🙂:hello:")
+
+    def test_room_views_only_contain_the_viewers_own_identifier(self):
+        room = {"seq": 7, "state": {"from": "first-id", "v": "abcdefghijk"}, "chat": [],
+                "members": {}, "reacts": [{"from": "second-id", "at": time.time(), "e": "🙂"}]}
+        for viewer, other in (("first-id", "second-id"), ("second-id", "first-id")):
+            view = ts._party_view(room, viewer)
+            self.assertNotIn(other, json.dumps(view))
+            self.assertEqual(view["me"], viewer)
+            self.assertEqual(view["state"]["mine"], viewer == "first-id")
+            self.assertEqual(view["reacts"][0]["mine"], viewer == "second-id")
+        self.assertEqual(room["state"]["from"], "first-id")
+
+    def test_a_number_in_the_channels_name_is_not_the_views(self):
+        # next to a video, December 2026: the channel's name is not linked
+        part = lambda *t: {"metadataParts": [{"text": {"content": x}} for x in t]}
+        v = {"lockupViewModel": {"contentId": "a" * 11, "contentType": "LOCKUP_CONTENT_TYPE_VIDEO", "metadata": {"lockupMetadataViewModel": {
+            "title": {"content": "Film"}, "metadata": {"contentMetadataViewModel": {"metadataRows": [part("Q36BN"), part("17만", "12년 전")]}}}}}}
+        it = ts.eng_items(v)[0]
+        self.assertEqual((it["author"], it["viewCount"], it["publishedText"]), ("Q36BN", 170000, "12년 전"))
+
+    def test_a_shorts_age_in_search(self):
+        v = {"shortsLockupViewModel": {"onTap": {"innertubeCommand": {"reelWatchEndpoint": {"videoId": "a" * 11}}},
+                                       "overlayMetadata": {"primaryText": {"content": "Short"}, "secondaryText": {"content": "2.7M views · 1 day ago"}}}}
+        it = ts.eng_items(v)[0]
+        self.assertEqual((it["viewCountText"], it["viewCount"], it["publishedText"]), ("2.7M views", 2700000, "1 day ago"))
+
     """YouTube's topic pages (Live, ...): shelves read from its browse answer."""
 
     def answer(self):
@@ -7389,6 +7459,14 @@ class HlsMasterWarmup(unittest.TestCase):
 
 
 class DrcAudioFallbackTest(unittest.TestCase):
+    def test_voice_boost_copy_is_not_the_plain_sound(self):
+        # YouTube lists a sound up to three times under one itag; the voice boost copy can have the highest bitrate
+        plain = {"itag": 140, "mimeType": 'audio/mp4; codecs="mp4a.40.2"', "bitrate": 130992, "url": "/companion/sabr?v=vb000000001&itag=140"}
+        boost = dict(plain, isVb=True, bitrate=131018, url=plain["url"] + "&xtags=" + self._b64_xtags(vb="1"))
+        self.assertEqual(ts._non_drc_first([boost, plain]), [plain])
+        self.assertEqual(ts._non_drc_first([boost]), [boost])
+        self.assertTrue(ts._atrack(ts._fmt(boost))["drc"])
+
     def setUp(self):
         self._old_video_json = ts._video_json
 

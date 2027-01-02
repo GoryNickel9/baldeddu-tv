@@ -285,7 +285,6 @@ export class Player {
       },
       manifest: {
         retryParameters: { maxAttempts: 5, baseDelay: 500, backoffFactor: 2, timeout: 20000 },
-        hls: { liveSegmentsDelay: 20 },
       },
       // Never lower the quality on its own. Assume a huge bandwidth so the very first pick is the best quality
       abr: { enabled: false, defaultBandwidthEstimate: 1e9 },
@@ -459,6 +458,8 @@ export class Player {
     }
     if (!native) {
       this.releaseNative();
+      // how far behind live: in seconds, as a piece is 1 s long in one stream and 5 s in another (20 pieces were up to 100 s)
+      this.sp.configure("manifest.defaultPresentationDelay", !this.live ? 0 : /_LATENCY_(ULTRA_)?LOW$/.test(info.latencyClass || "") ? 20 : 30);
       this.sp.configure("manifest.retryParameters", this.live
         ? { maxAttempts: 5, timeout: 20000 } : { maxAttempts: 1, timeout: DASH_MANIFEST_MS });
       this.sp.configure("streaming.bufferingGoal", this.live ? 30 : +settings.buffer || (TV_DEVICE ? 20 : settings.dataSaver ? 30 : 120));

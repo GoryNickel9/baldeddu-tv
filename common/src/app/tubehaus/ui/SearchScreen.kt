@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -71,6 +72,7 @@ fun SearchScreen(app: AppState, initial: String) {
     var filters by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var searchFocused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -133,7 +135,7 @@ fun SearchScreen(app: AppState, initial: String) {
             IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
             // a round, filled field (Material 3's search bar), not a boxed outline
             SearchField(text, { text = it; if (it.isEmpty()) runCatching { focus.requestFocus() } }, tr("Search YouTube"),
-                Modifier.weight(1f).padding(end = 8.dp).focusRequester(focus), onSearch = { submit(text) })
+                Modifier.weight(1f).padding(end = 8.dp).focusRequester(focus).onFocusChanged { searchFocused = it.hasFocus }, onSearch = { submit(text) })
         }
     }
 
@@ -260,6 +262,11 @@ fun SearchScreen(app: AppState, initial: String) {
                 }),
             )
         }
+        }
+        // The Fire TV keyboard covers the top search field and the first suggestions.
+        if (app.platform.keyboardOnTop && searchFocused && text.isNotBlank()) {
+            Text((listOf(text) + suggestions.take(3)).distinct().joinToString("   ·   "),
+                modifier = Modifier.fillMaxWidth().padding(16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (bottom) SearchBox(Modifier.imePadding())
     }

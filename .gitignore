@@ -29,6 +29,9 @@ compose.override.yaml
 .gradle/
 build/
 */build/
+!/server/sabr/build/
+/server/sabr/build/*
+!/server/sabr/build/entry-sabr.mjs
 local.properties
 .idea/
 *.iml
